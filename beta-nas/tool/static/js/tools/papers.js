@@ -2,6 +2,7 @@
 import { $, esc, icon, toast, modal, closePanel } from "../ui.js";
 import { api, state } from "../state.js";
 import { pageHead } from "../main.js";
+import { vueThemes } from "../themes.js";
 
 let timer = null, cats = [], filters = { category: "", year: "", q: "" };
 const fmtDate = d => d ? new Date(d + "T12:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" }) : "";
@@ -10,7 +11,7 @@ const catOf = name => cats.find(c => c[0] === name) || ["Autres", "file", ""];
 const daysLeft = d => Math.round((new Date(d + "T12:00") - new Date(new Date().toDateString() + " 12:00")) / 86400000);
 
 export async function render(root, parts) {
-  const tab = ["docs", "echeances", "doc", "nas"].includes(parts[0]) ? parts[0] : "inbox";
+  const tab = ["docs", "echeances", "doc", "nas", "themes"].includes(parts[0]) ? parts[0] : "inbox";
   const [d, nasEtat] = await Promise.all([api("/api/papers?status=inbox"), api("/api/explorateur").catch(() => null)]);
   cats = d.categories;
   root.innerHTML = pageHead("paperasse", `<a class="btn ghost" href="#/scanner?dest=paperasse">${icon("scan")}Scanner</a>
@@ -18,6 +19,7 @@ export async function render(root, parts) {
     <div id="pp-processing"></div>
     <nav class="tabs"><a href="#/paperasse" class="${tab === "inbox" ? "on" : ""}">${icon("inbox")}À valider ${d.counts.inbox ? `<span class="count">${d.counts.inbox}</span>` : ""}</a>
       <a href="#/paperasse/docs" class="${tab === "docs" || tab === "doc" ? "on" : ""}">${icon("folder")}Documents</a>
+      <a href="#/paperasse/themes" class="${tab === "themes" ? "on" : ""}">${icon("chart")}Par thème</a>
       <a href="#/paperasse/echeances" class="${tab === "echeances" ? "on" : ""}">${icon("calendar")}Échéances</a>
       ${nasEtat ? `<a href="#/paperasse/nas" class="${tab === "nas" ? "on" : ""}">${icon("search")}Sur le NAS ${nasEtat.total ? `<span class="count nas-count">${nasEtat.total}</span>` : ""}</a>` : ""}</nav>
     <div id="pp-body"></div>`;
@@ -30,6 +32,7 @@ export async function render(root, parts) {
   if (tab === "docs") docs($("#pp-body"), d);
   if (tab === "doc") { docs($("#pp-body"), d); detail(parts[1]); }
   if (tab === "echeances") deadlines($("#pp-body"));
+  if (tab === "themes") vueThemes($("#pp-body"), "paperasse", parts[1]);
   if (tab === "nas") nas($("#pp-body"), nasEtat, root, parts);
 }
 

@@ -2,16 +2,19 @@
 import { $, esc, icon, toast, modal, closePanel } from "../ui.js";
 import { api } from "../state.js";
 import { pageHead } from "../main.js";
+import { vueThemes } from "../themes.js";
 
+let themeId = null;
 let data = null, tab = "apercu", month = null, txFilter = { q: "", category: "" };
 const euros = (n, dec = true) => (n ?? 0).toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: dec ? 2 : 0 });
 const monthName = m => { const s = new Date(m + "-15").toLocaleDateString("fr-FR", { month: "long", year: "numeric" }); return s.charAt(0).toUpperCase() + s.slice(1); };
 const shift = (m, n) => { const d = new Date(m + "-15"); d.setMonth(d.getMonth() + n); return d.toISOString().slice(0, 7); };
 const catOf = name => data.categories.find(c => c.name === name) || { icon: "file", color: "" };
-const TABS = [["apercu", "Aperçu", "pie"], ["operations", "Opérations", "list"], ["economies", "Économies", "sparkles"], ["objectifs", "Objectifs", "star"], ["fixes", "Charges fixes", "refresh"], ["documents", "Documents", "file"], ["reglages", "Réglages", "settings"]];
+const TABS = [["apercu", "Aperçu", "pie"], ["operations", "Opérations", "list"], ["themes", "Par thème", "folder"], ["economies", "Économies", "sparkles"], ["objectifs", "Objectifs", "star"], ["fixes", "Charges fixes", "refresh"], ["documents", "Documents", "file"], ["reglages", "Réglages", "settings"]];
 
 export async function render(root, parts, query) {
   tab = TABS.some(t => t[0] === parts[0]) ? parts[0] : "apercu";
+  themeId = parts[0] === "themes" ? parts[1] : themeId;
   const bk = { ok: ["Banque reliée : les opérations arrivent dans le Budget", "ok"], refus: ["Accès refusé dans l'appli de la banque", "err"], expire: ["Délai dépassé, recommence", "err"], erreur: ["La banque n'a pas répondu, réessaie", "err"] }[query?.banque];
   if (bk) { setTimeout(() => toast(...bk), 400); history.replaceState(null, "", "#/budget/reglages"); }
   if (query?.q != null) { txFilter = { q: query.q, category: "", all: true }; history.replaceState(null, "", "#/budget/operations"); }
@@ -32,8 +35,8 @@ async function load() {
 function paint() {
   const el = $("#bg-body");
   if (!el) return;
-  if (!data.count && !data.papiers_count && !["reglages", "objectifs", "documents"].includes(tab)) return el.innerHTML = emptyState();
-  ({ apercu, operations, economies, objectifs, fixes, documents, reglages })[tab](el);
+  if (!data.count && !data.papiers_count && !["reglages", "objectifs", "documents", "themes"].includes(tab)) return el.innerHTML = emptyState();
+  ({ apercu, operations, economies, objectifs, fixes, documents, reglages, themes: e => vueThemes(e, "budget", themeId) })[tab](el);
 }
 
 function emptyState() {

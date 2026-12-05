@@ -2445,3 +2445,28 @@ body {
 .ip-adr dd { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .ip-adr code { word-break: break-all; font-size: .82rem; }
 @media (max-width: 420px) { .ip-grille { grid-template-columns: 1fr; } }
+
+/* Onglets par thème (Budget et Paperasse) */
+.th-onglets { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 10px; margin-bottom: 8px; scrollbar-width: thin; }
+.th-onglet { display: flex; align-items: center; gap: 8px; flex: none; padding: 8px 12px 8px 8px; border-radius: 14px; border: 1px solid var(--border);
+  background: var(--card, rgba(255,255,255,.6)); color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.th-onglet .tile { width: 30px; height: 30px; }
+.th-onglet b { display: block; font-size: .88rem; white-space: nowrap; }
+.th-onglet small { white-space: nowrap; }
+.th-onglet.on { border-color: var(--accent, #2b7bff); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #2b7bff) 30%, transparent); }
+.th-onglet.vide { opacity: .55; }
+.th-tete { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 12px; }
+.th-tete .bg-kpis { flex: 1; margin: 0; }
+.th-mois { display: flex; align-items: flex-end; gap: 6px; height: 120px; padding: 12px 14px 8px; margin-bottom: 12px; }
+.th-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 4px; }
+.th-col i { display: block; width: 100%; max-width: 28px; min-height: 2px; border-radius: 6px 6px 2px 2px; background: var(--accent, #2b7bff); }
+.th-col small { font-size: .7rem; color: var(--muted); }
+.th-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+.th-ops, .th-papiers { display: grid; gap: 2px; max-height: 70vh; overflow: auto; }
+.th-op, .th-papier { display: flex; align-items: center; gap: 10px; padding: 8px 6px; border-radius: 10px; color: inherit; text-decoration: none; }
+a.th-op:hover, .th-papier:hover { background: rgba(127,127,127,.08); }
+.th-op .grow, .th-papier .grow { min-width: 0; display: grid; }
+.th-op small, .th-papier small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.th-op .pos { color: var(--ok, #16a34a); }
+.th-papier img { width: 38px; height: 50px; object-fit: cover; border-radius: 6px; flex: none; background: rgba(127,127,127,.1); }
+@media (max-width: 420px) { .th-cols { grid-template-columns: 1fr; } }

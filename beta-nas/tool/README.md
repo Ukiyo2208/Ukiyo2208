@@ -307,6 +307,16 @@ lien qui expire (1, 7 ou 30 jours) et un mot de passe facultatif.
 **À la voix.** « Retrouve ma dernière facture EDF », « où est ma fiche de paie de mars » (micro de Bêta Tool, Bêta,
 Raccourcis) : seulement parmi les papiers visibles par le compte.
 
+## Onglets par thème (Budget et Paperasse)
+
+Budget et Paperasse ont les mêmes onglets « Par thème » (`tool/themes.py`, `static/js/themes.js`) : Logement &
+maison, Énergie & eau, Internet & téléphone, Assurances, Santé, Transports & véhicule, Abonnements, Impôts,
+Enfants & école, Courses & achats, Sorties & loisirs, Travail & revenus, Banque & épargne, Identité & famille,
+Autres. Chaque onglet regroupe les catégories des deux outils et montre tout ce qui s'y rapporte : opérations des
+relevés (et factures de Paperasse pas encore prélevées), total par mois, factures à payer et papiers rangés
+(seulement ceux que le compte peut voir), avec un filtre par année et un lien vers le même onglet de l'autre outil.
+`GET /api/themes`, `GET /api/themes/<id>?annee=AAAA`.
+
 ## Traduction
 
 Les modèles [Argos Translate](https://www.argosopentech.com) (MIT) sont téléchargés depuis l'outil (onglet Langues,

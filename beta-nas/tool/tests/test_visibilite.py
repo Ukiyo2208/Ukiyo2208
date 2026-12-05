@@ -246,3 +246,26 @@ def test_webdav_mes_fichiers_et_papiers():
         assert settings.enabled("paperasse")
     finally:
         store.save("users", avant)
+
+
+def test_onglets_par_theme_communs(famille):
+    import budget
+    import themes
+    assert themes.theme_papier({"type": "Facture d'énergie", "category": "Factures"}) == "energie"
+    assert themes.theme_papier({"type": "Facture", "category": "Factures", "issuer": "Orange"}) == "telecom"
+    assert themes.theme_papier({"type": "Devis", "category": "Maison"}) == "logement"
+    assert themes.theme_papier({"type": "Fiche de paie", "category": "Travail"}) == "travail"
+    assert themes.theme_budget("Courses") == "achats" and themes.theme_budget("Énergie") == "energie"
+    papier("Factures", "maman", type="Facture d'énergie", issuer="EDF", date=date.today().isoformat(), amount=70.0)
+    store.save(budget.key("maman"), {**budget.EMPTY, "accounts": [{"id": "c1", "name": "Courant"}],
+                                     "tx": [{"id": "t1", "date": date.today().isoformat(), "label": "PRLV ENGIE", "amount": -55.5, "account": "c1", "category": "Énergie", "note": ""}]})
+    c = appli()
+    c.register_blueprint(themes.bp)
+    cl = c.test_client()
+    lst = {t["id"]: t for t in cl.get("/api/themes", headers={"X-Compte": "maman"}).get_json()["themes"]}
+    assert lst["energie"]["papiers"] >= 1 and lst["energie"]["montant"] >= 125.5
+    d = cl.get("/api/themes/energie", headers={"X-Compte": "maman"}).get_json()
+    labels = {o["label"] for o in d["operations"]}
+    assert "PRLV ENGIE" in labels and any("EDF" in x for x in labels)  # relevé + facture pas encore prélevée
+    assert any(p.get("issuer") == "EDF" for p in d["papiers"]) and d["sorties"] >= 125.5
+    assert cl.get("/api/themes/inconnu", headers={"X-Compte": "maman"}).status_code == 400
