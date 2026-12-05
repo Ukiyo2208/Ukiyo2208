@@ -358,7 +358,7 @@ def papers_taxes():
     """Taxes foncières trouvées dans Paperasse : [{year, amount, issuer, id, due, paid}]."""
     try:
         import paperasse
-        docs = paperasse.load()["docs"].values()
+        docs = paperasse.pour_moi()
     except Exception:  # noqa: BLE001
         return []
     out = []

@@ -458,7 +458,7 @@ def all_events(user, start, end):
         import paperasse
         import settings
         if settings.enabled("paperasse"):
-            for doc in paperasse.load()["docs"].values():
+            for doc in paperasse.visibles(user):
                 if doc.get("due") and start.date().isoformat() <= doc["due"] < end.date().isoformat():
                     out.append({"uid": "paperasse-" + doc["id"], "cal": "_paperasse", "color": "#f59e0b", "allday": True, "readonly": True,
                                 "title": f"À payer : {doc.get('issuer') or doc.get('title')}" + (f" ({doc['amount']:.2f} €)".replace(".", ",") if doc.get("amount") else ""),

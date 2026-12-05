@@ -2414,3 +2414,11 @@ body {
 .pp-retri-l img { width: 40px; height: 54px; object-fit: cover; border-radius: 4px; background: #fff; flex: none; }
 .pp-retri-l span { display: grid; gap: 2px; min-width: 0; } .pp-retri-l small { font-size: .82rem; }
 
+
+/* Budget › Documents : les papiers « Banque » de Paperasse */
+.bg-doc-an { font-size: .85rem; margin: 14px 0 6px; color: var(--muted); }
+.bg-docs { display: grid; gap: 4px; }
+.bg-doc { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; color: inherit; text-decoration: none; }
+.bg-doc:hover { background: var(--hover, rgba(127,127,127,.08)); }
+.bg-doc .grow { min-width: 0; display: grid; }
+.bg-doc small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -319,12 +319,12 @@ def route_retrier():
         if not _retri["en_cours"]:
             _retri.update(en_cours=True, fait=0, total=0, resultat=None)
             threading.Thread(target=_lancer_retri, args=(ia,), daemon=True).start()
-    return jsonify(_retri)
+    return jsonify(_filtre(_retri, ("propositions",)))
 
 
 @bp.get("/api/papers/retrier")
 def route_retrier_etat():
-    return jsonify(_retri)
+    return jsonify(_filtre(_retri, ("propositions",)))
 
 
 @bp.post("/api/papers/retrier/appliquer")
@@ -336,7 +336,7 @@ def route_retrier_appliquer():
     faits = 0
     for doc_id in choix[:2000]:
         p = props.get(doc_id)
-        if not p or doc_id not in _docs():
+        if not p or not _vu(doc_id):
             continue
         champs = {k: v["apres"] for k, v in p["changes"].items()}
         if p.get("nouveau_nom"):
@@ -348,18 +348,34 @@ def route_retrier_appliquer():
 
 # --- Routes -------------------------------------------------------------------------------------------
 
+def _vu(doc_id):
+    """Le compte de la requête peut-il voir ce papier ? (papiers privés d'un autre compte : non)"""
+    import paperasse
+    d = _docs().get(doc_id)
+    return bool(d) and paperasse.peut_voir(d, g.user)
+
+
+def _filtre(etat, cles):
+    """Copie de l'état sans les papiers que ce compte ne peut pas voir."""
+    res = etat.get("resultat")
+    if not isinstance(res, dict):
+        return etat
+    res = {k: ([x for x in v if _vu(x.get("id"))] if k in cles and isinstance(v, list) else v) for k, v in res.items()}
+    return {**etat, "resultat": res}
+
+
 @bp.post("/api/papers/rangements")
 def route_lancer():
     with _verrou:
         if not _etat["en_cours"]:
             _etat.update(en_cours=True, etape="Démarrage", resultat=None)
             threading.Thread(target=_lancer, args=(g.user["name"],), daemon=True).start()
-    return jsonify(_etat)
+    return jsonify(_filtre(_etat, ("deplaces", "a_reclasser")))
 
 
 @bp.get("/api/papers/rangements")
 def route_etat():
-    return jsonify(_etat)
+    return jsonify(_filtre(_etat, ("deplaces", "a_reclasser")))
 
 
 @bp.post("/api/papers/reclasser")
@@ -370,7 +386,7 @@ def route_reclasser():
     connus = reconnaissance.appris().get("emetteurs", {})
     faits = 0
     for doc_id in ids[:1000]:
-        d = _docs().get(doc_id)
+        d = _docs().get(doc_id) if _vu(doc_id) else None
         v = connus.get(reconnaissance.cle((d or {}).get("issuer")))
         if d and v and v["category"] != d.get("category"):
             paperasse.file_doc(doc_id, {"category": v["category"]})
@@ -380,7 +396,7 @@ def route_reclasser():
 
 @bp.get("/api/papers/doublons")
 def route_doublons():
-    return jsonify(groupes=doublons())
+    return jsonify(groupes=[gr for gr in doublons() if all(_vu(d["id"]) for d in gr["docs"])])
 
 
 @bp.post("/api/papers/doublons/supprimer")
@@ -390,7 +406,7 @@ def route_supprimer_doublons():
     ids = (request.get_json(silent=True) or {}).get("ids") or []
     n = 0
     for doc_id in ids[:1000]:
-        if doc_id in _docs():
+        if _vu(doc_id):
             paperasse.supprimer(doc_id)
             n += 1
     return jsonify(supprimes=n)

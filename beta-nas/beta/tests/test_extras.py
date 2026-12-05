@@ -126,7 +126,8 @@ def test_commandes_reconnues():
     assert r("éteins le chauffe-eau").action == "eteindre"
     assert r("règle le déshumidificateur à 45 %").valeur == 45
     for phrase in ("ajoute du lait à la liste de courses", "rappelle-moi d'appeler le garage demain à 9h",
-                   "rendez-vous chez le dentiste mardi à 14h", "qu'est-ce que j'ai demain", "où en sont mes colis"):
+                   "rendez-vous chez le dentiste mardi à 14h", "qu'est-ce que j'ai demain", "où en sont mes colis",
+                   "retrouve ma facture EDF", "où est ma fiche de paie de mars"):
         assert r(phrase).type == "beta_tool" and r(phrase).capacite == commandes.PERSO, phrase
     assert r("allume la lumière du salon") is None and r("quelle heure est-il") is None
 

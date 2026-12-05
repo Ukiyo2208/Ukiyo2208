@@ -14,9 +14,13 @@ from datetime import date, datetime
 
 CATEGORIES = [
     ("Factures", "receipt", "bleu"), ("Impôts", "landmark", "rose"), ("Banque", "chart", "vert"), ("Travail", "briefcase", "violet"),
-    ("Santé", "heart", "rose"), ("Logement", "home", "ambre"), ("Assurances", "shield", "bleu-vert"), ("Véhicule", "car", ""),
+    ("Santé", "heart", "rose"), ("Logement", "home", "ambre"), ("Maison", "key", "ambre"), ("Abonnements", "refresh", "violet"),
+    ("Assurances", "shield", "bleu-vert"), ("Véhicule", "car", ""),
     ("Identité & famille", "user", "violet"), ("Scolarité", "notebook", "vert"), ("Achats & garanties", "cart", "ambre"), ("Autres", "file", ""),
 ]
+# Qui voit un papier par défaut (Paperasse, d'après sa catégorie) : « prive » = seulement son propriétaire,
+# « parents » = les comptes parents (pas les enfants), « famille » = tout le monde, enfants compris.
+VISIBILITE = {"Travail": "prive", "Santé": "prive", "Banque": "prive", "Scolarité": "famille"}
 CATEGORY_NAMES = [c[0] for c in CATEGORIES]
 
 # (libellé du type, catégorie, {mot-clé: poids})
@@ -30,12 +34,27 @@ TYPES = [
     ("Taxe d'habitation", "Impôts", {"taxe d'habitation": 6}),
     ("Relevé de compte", "Banque", {"releve de compte": 4, "releve bancaire": 4, "iban": 2, "solde crediteur": 3, "solde debiteur": 3, "nouveau solde": 3, "ancien solde": 3, "bic": 1}),
     ("Prêt / crédit", "Banque", {"offre de pret": 5, "tableau d'amortissement": 5, "taeg": 3, "credit immobilier": 4, "mensualite": 2}),
-    ("Fiche de paie", "Travail", {"bulletin de paie": 6, "bulletin de salaire": 6, "salaire brut": 3, "net a payer avant impot": 4, "cotisations salariales": 3, "conges payes": 2, "net imposable": 2}),
+    ("Fiche de paie", "Travail", {"bulletin de paie": 6, "bulletin de salaire": 6, "fiche de paie": 6, "salaire brut": 3, "salaire de base": 3,
+                                  "net a payer avant impot": 4, "net a payer": 1, "cotisations salariales": 3, "cotisations patronales": 3,
+                                  "conges payes": 2, "net imposable": 2, "matricule": 1, "convention collective": 3, "heures supplementaires": 2,
+                                  "urssaf": 1, "periode de paie": 4}),
     ("Contrat de travail", "Travail", {"contrat de travail": 6, "periode d'essai": 3, "duree indeterminee": 2, "cdi": 1, "cdd": 1}),
     ("Attestation employeur", "Travail", {"attestation employeur": 5, "certificat de travail": 5, "france travail": 4, "pole emploi": 4}),
     ("Remboursement santé", "Santé", {"assurance maladie": 4, "ameli": 3, "cpam": 3, "decompte": 2, "remboursement": 1, "mutuelle": 3, "tiers payant": 2, "feuille de soins": 4, "complementaire sante": 3}),
     ("Ordonnance", "Santé", {"ordonnance": 4, "posologie": 3, "comprime": 2, "pharmacie": 2, "medecin": 1}),
     ("Compte rendu médical", "Santé", {"laboratoire": 2, "analyses medicales": 3, "compte rendu": 2, "radiologie": 3, "examen": 1}),
+    ("Devis", "Maison", {"devis": 6, "devis n": 4, "proposition commerciale": 4, "validite de l'offre": 4, "bon pour accord": 5, "offre valable": 3,
+                          "acompte": 2, "main d'oeuvre": 2, "fourniture et pose": 4}),
+    ("Facture de travaux", "Maison", {"travaux": 3, "fourniture et pose": 4, "main d'oeuvre": 3, "chantier": 3, "plomberie": 3, "electricite generale": 3,
+                                      "menuiserie": 3, "peinture": 2, "maconnerie": 3, "renovation": 3, "artisan": 2, "siret": 1, "tva 10": 2}),
+    ("Entretien de la maison", "Maison", {"ramonage": 6, "entretien chaudiere": 6, "entretien annuel": 4, "pompe a chaleur": 4, "climatisation": 2,
+                                          "contrat d'entretien": 5, "attestation d'entretien": 5, "vidange fosse": 5, "elagage": 4, "jardinier": 3}),
+    ("Électroménager & équipement", "Maison", {"lave-linge": 3, "lave-vaisselle": 3, "refrigerateur": 3, "electromenager": 4, "notice": 1,
+                                               "mode d'emploi": 4, "garantie constructeur": 3, "television": 2}),
+    ("Abonnement", "Abonnements", {"abonnement": 4, "abonnement mensuel": 5, "renouvellement": 3, "reconduction tacite": 4, "netflix": 5, "spotify": 5,
+                                   "disney": 4, "canal+": 4, "deezer": 5, "amazon prime": 5, "salle de sport": 5, "basic-fit": 5, "fitness park": 5,
+                                   "presse": 2, "magazine": 3, "cotisation": 2, "adhesion": 3, "licence": 2, "periode d'essai": 2}),
+    ("Résiliation", "Abonnements", {"resiliation": 6, "demande de resiliation": 6, "confirmation de resiliation": 6, "preavis": 3, "fin de contrat": 4}),
     ("Bail", "Logement", {"contrat de location": 5, "bail": 3, "locataire": 3, "bailleur": 3, "depot de garantie": 3}),
     ("Quittance de loyer", "Logement", {"quittance": 5, "loyer": 3, "charges locatives": 2}),
     ("Charges de copropriété", "Logement", {"copropriete": 4, "syndic": 3, "appel de fonds": 4, "tantiemes": 3}),
@@ -146,6 +165,15 @@ def analyze(text, filename=""):
             due = near[0]
             break
 
+    expire = None  # date de fin de validité : carte d'identité, passeport, assurance, contrôle technique, garantie…
+    for m in re.finditer(r"(?:valable jusqu.?au|valide jusqu.?au|date d.?expiration|expire le|date de fin de validite|fin de validite|"
+                         r"valable du [^\n]{0,30}? au|prochain controle (?:avant le|le)|garantie jusqu.?au)\s*:?\s*", p):
+        loin = date(date.today().year + 16, 12, 31)  # une carte d'identité vaut 15 ans
+        near = [d for d in (parse_date(x) for x in DATE_RE.finditer(p[m.end():m.end() + 30])) if d and date(1950, 1, 1) <= d <= loin]
+        if near:
+            expire = near[0]
+            break
+
     amount = None
     for m in re.finditer(TOTAL_KEYS + r"[^0-9\n]{0,40}" + AMOUNT_RE, p):
         amount = parse_amount(m.group(1))
@@ -163,6 +191,7 @@ def analyze(text, filename=""):
     title = kind if kind != "Document" else (os.path.splitext(os.path.basename(filename))[0][:60] or "Document")
     return {"type": kind, "category": category, "issuer": issuer, "date": doc_date.isoformat() if doc_date else None,
             "due": due.isoformat() if due else None, "amount": amount, "title": title, "confidence": confidence,
+            "expire": expire.isoformat() if expire else None,
             "score": best[0], "suggested_name": suggested_name(kind, issuer, doc_date, filename)}
 
 

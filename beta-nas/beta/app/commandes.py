@@ -88,7 +88,9 @@ def _reconnaitre(texte: str) -> Intention | None:
             or re.search(r"(qu'est-ce que|qu est ce que|j'ai quoi|mon agenda|mon programme).*(aujourd'hui|demain|ce soir|apres-demain|semaine)?", t)
             and re.search(r"\b(j'ai|agenda|programme)\b", t)
             or re.search(r"\b(colis|livraison|paquet)\b", t)
-            or re.search(r"\b(depense|depenses|budget)\b", t)):
+            or re.search(r"\b(depense|depenses|budget)\b", t)
+            or re.search(r"^(retrouve|cherche|trouve|ou est|ou sont|montre|sors)(-moi| moi)?\b.*\b(facture|papier|document|fiche de pai|bulletin|avis d|attestation|"
+                         r"contrat|releve|devis|quittance|carte grise|carte d'identite|carte vitale|passeport|ordonnance|certificat)", t)):
         return Intention("beta_tool", PERSO, texte=texte.strip())
     return None
 

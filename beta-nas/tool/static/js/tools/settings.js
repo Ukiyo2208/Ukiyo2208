@@ -123,7 +123,7 @@ async function comptes(el) {
           <span class="avatar">${esc(u.name[0].toUpperCase())}</span>
           <div class="txt"><b>${esc(u.name)}${u.name === state.config.user.name ? " (toi)" : ""}</b><small>Créé le ${esc(u.created || "?")}${u.twofa ? ` · <span class="pill-ok">${icon("shield")}Double authentification</span>` : ""}</small></div>
           ${u.twofa && u.name !== state.config.user.name ? `<button class="icon-btn plain" data-a="twofa" title="Désactiver sa double authentification (téléphone perdu)">${icon("shield")}</button>` : ""}
-          <select data-a="role"><option value="member" ${u.role === "member" ? "selected" : ""}>Membre</option><option value="admin" ${u.role === "admin" ? "selected" : ""}>Administrateur</option><option value="child" ${u.role === "child" ? "selected" : ""}>Enfant</option></select>
+          <select data-a="role"><option value="member" ${u.role === "member" ? "selected" : ""}>Parent</option><option value="admin" ${u.role === "admin" ? "selected" : ""}>Parent administrateur</option><option value="child" ${u.role === "child" ? "selected" : ""}>Enfant</option></select>
           <button class="icon-btn plain" data-a="pw" title="Changer le mot de passe">${icon("key")}</button>
           <button class="icon-btn plain" data-a="del" title="Supprimer">${icon("trash")}</button>
         </div>`).join("")}</div>`;
@@ -137,13 +137,14 @@ async function comptes(el) {
       <div class="grid2">
         <input type="text" name="name" placeholder="Identifiant (ex. Bastien)" required autocomplete="off">
         <input type="password" name="password" placeholder="Mot de passe (6 caractères min.)" required autocomplete="new-password">
-        ${mode === "accounts" ? `<select name="role" style="width:100%"><option value="member">Membre : utilise les outils</option><option value="admin">Administrateur : gère aussi les réglages</option><option value="child">Enfant : outils, heures et temps limités</option></select>` : ""}
+        ${mode === "accounts" ? `<select name="role" style="width:100%"><option value="member">Parent : tous les outils et les papiers de la maison</option><option value="admin">Parent administrateur : gère aussi les réglages</option><option value="child">Enfant : outils, heures et temps limités</option></select>` : ""}
       </div>
       <button class="btn">${icon("plus")}Créer le compte</button></form>
       <div class="card"><div class="card-title">${icon("help")}Rôles</div>
-        <dl class="kv"><dt>Administrateur</dt><dd>Tous les outils + Réglages (outils, comptes, mises à jour) et Sauvegardes.</dd>
-        <dt>Membre</dt><dd>Tous les outils activés. Ses notes, partages, questionnaires et liens lui sont propres.</dd>
-        <dt>Enfant</dt><dd>Seulement les outils choisis, aux heures permises et avec un temps d'écran par jour (onglet <a href="#/reglages/famille">Famille</a>).</dd></dl></div>`;
+        <dl class="kv"><dt>Parent administrateur</dt><dd>Comme un parent, plus les Réglages (outils, comptes, mises à jour) et les Sauvegardes.</dd>
+        <dt>Parent</dt><dd>Tous les outils activés. Voit les papiers de la maison (factures, logement, assurances…) ; ses fiches de paie, papiers de santé et de banque restent à lui. Ses notes, partages et liens lui sont propres.</dd>
+        <dt>Enfant</dt><dd>Seulement les outils choisis, aux heures permises et avec un temps d'écran par jour (onglet <a href="#/reglages/famille">Famille</a>). Ne voit que ses propres papiers et ceux marqués « Toute la famille ».</dd></dl>
+        <p class="hint">${icon("user")} Chaque compte a son dossier <b>Mes fichiers</b> dans l'outil Fichiers.</p></div>`;
   }
   el.innerHTML = html || `<div class="card"><p>Rien à régler ici.</p></div>`;
   $("#add-form")?.addEventListener("submit", async e => {
@@ -195,7 +196,7 @@ const STARTS = [["home", "Accueil"], ["journee", "Ma journée"], ["mails", "Mail
 async function profil(el) {
   const u = state.config.user, p = state.config.prefs || {};
   const accounts = state.config.mode === "accounts";
-  const role = u.role === "admin" ? "Administrateur" : u.role === "child" ? "Enfant" : "Membre";
+  const role = u.role === "admin" ? "Parent administrateur" : u.role === "child" ? "Enfant" : "Parent";
   el.innerHTML = `<div class="card"><div class="card-title">${icon("user")}Identité</div>
       <div class="pf-id">${avatarHTML(u, p)}
         <div class="grow">

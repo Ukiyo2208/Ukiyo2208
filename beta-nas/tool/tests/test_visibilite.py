@@ -1,0 +1,180 @@
+"""Papiers rattachés aux comptes (privé / parents / famille), comptes parent et enfant, « Mes fichiers »,
+nouveaux types (maison, abonnements, devis, paie), dates d'expiration, lien de partage et recherche vocale."""
+
+import os
+import sys
+import tempfile
+import uuid
+from datetime import date, timedelta
+
+import pytest
+
+BASE = tempfile.mkdtemp()
+os.environ.setdefault("DATA_DIR", os.path.join(BASE, "data"))
+os.environ.setdefault("DOCS_DIR", os.path.join(BASE, "documents"))
+os.environ.setdefault("WORK_DIR", os.path.join(BASE, "work"))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from flask import Flask, g, jsonify, request  # noqa: E402
+
+import doctype  # noqa: E402
+import paperasse  # noqa: E402
+import store  # noqa: E402
+
+COMPTES = [{"name": "papa", "role": "admin"}, {"name": "maman", "role": "member"}, {"name": "leo", "role": "child"}]
+
+
+@pytest.fixture
+def famille():
+    avant = store.load("users", {"users": []})
+    store.save("users", {"users": COMPTES})
+    yield
+    store.save("users", avant)
+
+
+def papier(categorie, proprietaire=None, **champs):
+    doc = {"id": uuid.uuid4().hex[:10], "status": "filed", "category": categorie, "proprietaire": proprietaire,
+           "visibilite": paperasse.visibilite_par_defaut(categorie), "name": f"{categorie}.pdf", "added": 1,
+           "path": f"{categorie}/2026/{categorie}.pdf", **champs}
+    paperasse.save_doc(doc)
+    return doc
+
+
+def appli():
+    import files
+    app = Flask(__name__)
+    app.register_blueprint(paperasse.bp)
+    app.register_blueprint(files.bp)
+
+    @app.before_request
+    def qui():
+        nom = request.headers.get("X-Compte", "papa")
+        g.user = next(u for u in COMPTES if u["name"] == nom)
+
+    @app.errorhandler(ValueError)
+    def err(e):
+        return jsonify(error=str(e)), 400
+    return app
+
+
+def test_nouveaux_types():
+    r = lambda t: doctype.analyze(t, "scan.pdf")  # noqa: E731
+    assert (r("DEVIS N 12\nPlomberie Martin\nRemplacement chaudière\nTotal TTC 1 200,00 €")["category"]) == "Maison"
+    assert r("Votre abonnement Netflix Standard\nProchain prélèvement 13,49 €")["category"] == "Abonnements"
+    assert r("BULLETIN DE PAIE\nSalaire de base\nNet à payer avant impôt 2 100,00")["type"] == "Fiche de paie"
+    assert paperasse.visibilite_par_defaut("Travail") == "prive" and paperasse.visibilite_par_defaut("Santé") == "prive"
+    assert paperasse.visibilite_par_defaut("Maison") == "parents" and paperasse.visibilite_par_defaut("Scolarité") == "famille"
+
+
+def test_date_d_expiration():
+    cni = doctype.analyze("CARTE NATIONALE D'IDENTITE\nNom DURAND\nDate d'expiration : 14/03/2031", "cni.pdf")
+    assert cni["expire"] == "2031-03-14"
+    assurance = doctype.analyze("ATTESTATION D'ASSURANCE\nContrat valable du 01/01/2026 au 31/12/2026", "a.pdf")
+    assert assurance["expire"] == "2026-12-31"
+
+
+def test_qui_voit_quoi(famille):
+    paie_maman = papier("Travail", "maman", type="Fiche de paie")
+    maison = papier("Maison", "papa", type="Devis")
+    ecole = papier("Scolarité", "papa")
+    sante_leo = papier("Santé", "leo")
+    sans_proprio = papier("Santé", None)
+    vus = {n: {d["id"] for d in paperasse.visibles(n)} for n in ("papa", "maman", "leo")}
+    assert paie_maman["id"] in vus["maman"] and paie_maman["id"] not in vus["papa"] and paie_maman["id"] not in vus["leo"]
+    assert maison["id"] in vus["papa"] and maison["id"] in vus["maman"] and maison["id"] not in vus["leo"]
+    assert ecole["id"] in vus["leo"]
+    assert sante_leo["id"] in vus["leo"] and sante_leo["id"] not in vus["maman"]
+    assert sans_proprio["id"] in vus["papa"] and sans_proprio["id"] not in vus["leo"]  # arrivé par le dossier : les parents
+    assert paperasse.destinataires(paie_maman) == ["maman"]
+    assert set(paperasse.destinataires(maison)) == {"papa", "maman"}
+    assert paperasse.destinataires(ecole) == ["*"]
+
+
+def test_un_seul_utilisateur_voit_tout():
+    d = papier("Travail", "quelquun")
+    assert paperasse.peut_voir(d, "local") and paperasse.destinataires(d) == ["*"]
+
+
+def test_routes_filtrees(famille):
+    paie = papier("Travail", "maman", type="Fiche de paie")
+    c = appli().test_client()
+    assert c.get(f"/api/papers/{paie['id']}", headers={"X-Compte": "papa"}).status_code == 400
+    assert c.get(f"/api/papers/{paie['id']}", headers={"X-Compte": "maman"}).status_code == 200
+    ids = {d["id"] for d in c.get("/api/papers?status=filed&category=Travail", headers={"X-Compte": "papa"}).get_json()["docs"]}
+    assert paie["id"] not in ids
+    # maman la partage avec les parents : papa la voit, Léo toujours pas
+    assert c.put(f"/api/papers/{paie['id']}", json={"visibilite": "parents"}, headers={"X-Compte": "maman"}).status_code == 200
+    assert c.get(f"/api/papers/{paie['id']}", headers={"X-Compte": "papa"}).status_code == 200
+    assert c.get(f"/api/papers/{paie['id']}", headers={"X-Compte": "leo"}).status_code == 400
+
+
+def test_la_visibilite_suit_la_categorie_tant_qu_on_ne_la_choisit_pas(famille):
+    d = papier("Autres", "papa")
+    paperasse.apply_fields(d, {"category": "Santé"})
+    assert d["visibilite"] == "prive"
+    paperasse.apply_fields(d, {"visibilite": "famille"})
+    paperasse.apply_fields(d, {"category": "Banque"})
+    assert d["visibilite"] == "famille"
+
+
+def test_rappels_d_expiration():
+    today = date(2026, 6, 1)
+    d = papier("Identité & famille", None, type="Passeport", expire=(today + timedelta(days=30)).isoformat())
+    rappels = [x for x in paperasse.rappels_du_jour(today) if x[0]["id"] == d["id"]]
+    assert rappels and rappels[0][1] == "x30" and "Passeport expire dans 30 jours" in rappels[0][2]
+    d["reminded"] = ["x30"]  # noté par reminders() une fois envoyé : pas de second rappel le lendemain
+    paperasse.save_doc(d)
+    assert not [x for x in paperasse.rappels_du_jour(today + timedelta(days=1)) if x[0]["id"] == d["id"]]
+    assert [x[1] for x in paperasse.rappels_du_jour(today + timedelta(days=23)) if x[0]["id"] == d["id"]] == ["x7"]
+
+
+def test_mes_fichiers_et_dossiers_prives(famille):
+    import roots
+    docs = os.environ["DOCS_DIR"]
+    os.makedirs(os.path.join(docs, "Paperasse", "Santé"), exist_ok=True)
+    os.makedirs(os.path.join(docs, "Projets"), exist_ok=True)
+    c = appli().test_client()
+    r = c.get("/api/files/roots", headers={"X-Compte": "maman"}).get_json()
+    assert r[0]["id"] == "perso" and r[0]["label"] == "Mes fichiers"
+    assert os.path.isdir(os.path.join(docs, "Personnel", "maman"))
+    noms = [e["name"] for e in c.get("/api/files/list?root=documents&path=").get_json()["entries"]]
+    assert "Projets" in noms and "Paperasse" not in noms and "Personnel" not in noms
+    assert c.get("/api/files/list?root=documents&path=Paperasse/Santé").status_code == 400
+    assert c.get("/api/files/list?root=documents&path=Personnel/maman").status_code == 400
+    assert roots.reserve("documents", "Paperasse") and not roots.reserve("documents", "Projets")
+
+
+def test_lien_de_partage(famille):
+    import drop
+    chemin = os.path.join(paperasse.PAPERS_DIR, "Banque", "2026", "rib.pdf")
+    os.makedirs(os.path.dirname(chemin), exist_ok=True)
+    with open(chemin, "wb") as f:
+        f.write(b"%PDF-1.4 rib")
+    d = papier("Banque", "papa", type="RIB", path=os.path.relpath(chemin, paperasse.PAPERS_DIR), name="rib.pdf")
+    c = appli().test_client()
+    assert c.post(f"/api/papers/{d['id']}/partager", json={"jours": 7}, headers={"X-Compte": "maman"}).status_code == 400
+    r = c.post(f"/api/papers/{d['id']}/partager", json={"jours": 7, "mot_de_passe": "1234"}).get_json()
+    assert r["lien"].endswith("/d/" + r["token"])
+    s = drop.shares()[r["token"]]
+    assert s["password"] and s["items"][0]["src"] == "upload" and os.path.exists(s["items"][0]["path"])
+    assert 6.9 * 86400 < s["expires"] - s["created"] < 7.1 * 86400
+
+
+def test_recherche_vocale(famille, monkeypatch):
+    import commande
+    monkeypatch.setattr(paperasse, "text", lambda doc_id: "")
+    papier("Factures", "papa", type="Facture d'électricité", issuer="EDF", date="2026-03-02")
+    papier("Factures", "papa", type="Facture d'électricité", issuer="EDF", date="2026-05-02")
+    papier("Travail", "maman", type="Fiche de paie", issuer="ACME", date="2026-03-31")
+    r = commande.run("papa", "Retrouve ma dernière facture EDF")
+    assert r["action"] == "paper" and "02/05/2026" in r["speech"] and r["link"].startswith("#/paperasse/doc/")
+    assert "02/03/2026" in commande.run("papa", "cherche la facture EDF de mars")["speech"]
+    assert "aucun" in commande.run("papa", "où est ma fiche de paie de mars")["speech"].lower()  # celle de maman
+    assert "31/03/2026" in commande.run("maman", "où est ma fiche de paie de mars")["speech"]
+
+
+def test_un_enfant_ne_change_pas_la_visibilite_des_autres(famille):
+    d = papier("Scolarité", "papa")
+    c = appli().test_client()
+    c.put(f"/api/papers/{d['id']}", json={"visibilite": "prive"}, headers={"X-Compte": "leo"})
+    assert paperasse.load()["docs"][d["id"]]["visibilite"] == "famille"

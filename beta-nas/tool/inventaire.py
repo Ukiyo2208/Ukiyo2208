@@ -206,7 +206,7 @@ def papers():
     """Tickets et factures de Paperasse (catégorie « Achats & garanties ») pas encore dans l'inventaire."""
     import paperasse
     used = {i.get("paper") for i in load()["items"]}
-    docs = [d for d in paperasse.load()["docs"].values() if d.get("category") in ("Achats & garanties", "Factures") and d["id"] not in used
+    docs = [d for d in paperasse.pour_moi() if d.get("category") in ("Achats & garanties", "Factures") and d["id"] not in used
             and d.get("type") in ("Ticket / garantie", "Facture") and d.get("status") == "filed"]
     docs.sort(key=lambda d: d.get("date") or "", reverse=True)
     return jsonify([{"id": d["id"], "title": d.get("title") or d.get("name"), "issuer": d.get("issuer"), "date": d.get("date"), "amount": d.get("amount")} for d in docs[:100]])

@@ -262,7 +262,7 @@ def papers():
     """Factures de Paperasse à relier à un entretien (récentes d'abord)."""
     try:
         import paperasse
-        docs = [x for x in paperasse.load()["docs"].values() if x.get("status") == "filed" and x.get("category") in ("Factures", "Véhicule", "Logement", "Achats & garanties")]
+        docs = [x for x in paperasse.pour_moi() if x.get("status") == "filed" and x.get("category") in ("Factures", "Véhicule", "Logement", "Achats & garanties")]
     except Exception:  # noqa: BLE001
         docs = []
     docs.sort(key=lambda x: x.get("date") or "", reverse=True)

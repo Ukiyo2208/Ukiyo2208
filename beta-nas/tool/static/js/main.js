@@ -38,7 +38,7 @@ function buildNav() {
   const u = state.config.user;
   $("#side-user").innerHTML = `
     <div class="me"><a href="#/reglages/profil" title="Mon profil" class="me-av">${design.avatarHTML(u, state.config.prefs)}</a>
-      <span><b>${esc(state.config.mode === "open" ? (state.config.prefs?.display_name || "Accès libre") : (state.config.prefs?.display_name || u.name))}</b><small>${u.role === "admin" ? "Administrateur" : u.role === "child" ? "Enfant" : "Membre"} · v${esc(state.config.version)}</small></span>
+      <span><b>${esc(state.config.mode === "open" ? (state.config.prefs?.display_name || "Accès libre") : (state.config.prefs?.display_name || u.name))}</b><small>${u.role === "admin" ? (state.config.mode === "accounts" ? "Parent administrateur" : "Administrateur") : u.role === "child" ? "Enfant" : "Parent"} · v${esc(state.config.version)}</small></span>
       ${state.config.mode !== "open" ? `<form method="post" action="/logout" onsubmit="try{caches.delete('beta-tool-data-v1');indexedDB.deleteDatabase('beta-tool-offline')}catch(e){}"><button class="icon-btn plain" title="Se déconnecter">${icon("logout")}</button></form>` : ""}
     </div>
     <div class="theme-switch" role="group" aria-label="Thème">

@@ -8,7 +8,7 @@ const euros = (n, dec = true) => (n ?? 0).toLocaleString("fr-FR", { style: "curr
 const monthName = m => { const s = new Date(m + "-15").toLocaleDateString("fr-FR", { month: "long", year: "numeric" }); return s.charAt(0).toUpperCase() + s.slice(1); };
 const shift = (m, n) => { const d = new Date(m + "-15"); d.setMonth(d.getMonth() + n); return d.toISOString().slice(0, 7); };
 const catOf = name => data.categories.find(c => c.name === name) || { icon: "file", color: "" };
-const TABS = [["apercu", "Aperçu", "pie"], ["operations", "Opérations", "list"], ["economies", "Économies", "sparkles"], ["objectifs", "Objectifs", "star"], ["fixes", "Charges fixes", "refresh"], ["reglages", "Réglages", "settings"]];
+const TABS = [["apercu", "Aperçu", "pie"], ["operations", "Opérations", "list"], ["economies", "Économies", "sparkles"], ["objectifs", "Objectifs", "star"], ["fixes", "Charges fixes", "refresh"], ["documents", "Documents", "file"], ["reglages", "Réglages", "settings"]];
 
 export async function render(root, parts, query) {
   tab = TABS.some(t => t[0] === parts[0]) ? parts[0] : "apercu";
@@ -32,8 +32,8 @@ async function load() {
 function paint() {
   const el = $("#bg-body");
   if (!el) return;
-  if (!data.count && !["reglages", "objectifs"].includes(tab)) return el.innerHTML = emptyState();
-  ({ apercu, operations, economies, objectifs, fixes, reglages })[tab](el);
+  if (!data.count && !["reglages", "objectifs", "documents"].includes(tab)) return el.innerHTML = emptyState();
+  ({ apercu, operations, economies, objectifs, fixes, documents, reglages })[tab](el);
 }
 
 function emptyState() {
@@ -42,6 +42,26 @@ function emptyState() {
     Prends plusieurs mois (idéalement un an) : les charges fixes et les pistes d'économies seront bien plus justes.</p>
     <button class="btn" onclick="document.getElementById('bg-import').click()">${icon("upload")}Importer un relevé</button>
     <p class="hint">${icon("lock")} Tout reste sur ton NAS : Bêta Tool ne se connecte pas à ta banque et n'envoie rien à personne.</p></div>`;
+}
+
+// --- Documents : les papiers « Banque » de Paperasse (relevés, RIB, prêts…), visibles selon le compte ----------
+
+async function documents(el) {
+  el.innerHTML = `<p class="meta"><span class="spinner"></span></p>`;
+  let docs = [];
+  try { docs = (await api("/api/papers?status=filed&category=Banque")).docs || []; }
+  catch (err) { el.innerHTML = `<div class="card"><p class="hint">${esc(err.message)}</p></div>`; return; }
+  docs.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+  const ans = [...new Set(docs.map(d => (d.date || "").slice(0, 4) || "Sans date"))];
+  el.innerHTML = `<div class="card"><div class="card-title">${icon("file")}Papiers de la banque<span class="grow"></span>
+      <a class="btn ghost small" href="#/paperasse">${icon("upload")}Ajouter</a></div>
+    ${docs.length ? ans.map(an => `<h3 class="bg-doc-an">${esc(an)}</h3><div class="bg-docs">${docs.filter(d => ((d.date || "").slice(0, 4) || "Sans date") === an).map(d => `
+      <a class="bg-doc" href="/api/papers/${esc(d.id)}/pdf" target="_blank" rel="noopener">${icon(d.visibilite === "prive" ? "lock" : "file")}
+        <span class="grow"><b>${esc(d.type || "Document")}${d.issuer ? " · " + esc(d.issuer) : ""}</b>
+        <small class="meta">${d.date ? esc(new Date(d.date).toLocaleDateString("fr-FR")) : ""}${d.amount ? " · " + euros(d.amount) : ""} · ${esc(d.name || "")}</small></span>
+        ${icon("external")}</a>`).join("")}</div>`).join("")
+      : `<div class="empty">${icon("file")}<b>Aucun papier de banque</b>Relevés, RIB, offres de prêt… ajoutés dans Paperasse arrivent ici tout seuls (rangés dans « Banque »).</div>`}
+    <p class="hint">${icon("lock")} Les papiers de banque sont privés par défaut : chacun ne voit que les siens (modifiable dans Paperasse).</p></div>`;
 }
 
 // --- Aperçu -------------------------------------------------------------------------------------------

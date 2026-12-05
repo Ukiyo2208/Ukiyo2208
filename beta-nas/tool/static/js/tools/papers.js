@@ -1,6 +1,6 @@
 // Outil « Paperasse » : classement automatique des papiers, recherche, échéances.
 import { $, esc, icon, toast, modal, closePanel } from "../ui.js";
-import { api } from "../state.js";
+import { api, state } from "../state.js";
 import { pageHead } from "../main.js";
 
 let timer = null, cats = [], filters = { category: "", year: "", q: "" };
@@ -139,6 +139,12 @@ function processing(list, root, parts) {
 }
 function poll() { setTimeout(() => { if ($("#pp-body")) window.dispatchEvent(new HashChangeEvent("hashchange")); }, 400); }
 
+// Qui voit le papier (avec des comptes) : « prive » = son propriétaire, « parents », « famille » = enfants compris
+const VIS = { prive: ["Moi seul", "lock"], parents: ["Les parents", "users"], famille: ["Toute la famille", "home"] };
+const PRIVE_DEF = ["Travail", "Santé", "Banque"], FAMILLE_DEF = ["Scolarité"];
+const visDef = cat => PRIVE_DEF.includes(cat) ? "prive" : FAMILLE_DEF.includes(cat) ? "famille" : "parents";
+const visSelect = (doc, auto = false) => state.config?.mode !== "accounts" ? "" : `<label>Qui peut voir <select name="visibilite">${auto ? `<option value="">Selon la catégorie</option>` : ""}
+  ${Object.entries(VIS).map(([k, [l]]) => `<option value="${k}" ${!auto && (doc.visibilite || visDef(doc.category)) === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>`;
 const catSelect = (sel, name = "category") => `<select name="${name}">${cats.map(([c]) => `<option ${c === sel ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>`;
 
 function inbox(el, d, root, parts) {
@@ -239,6 +245,8 @@ function inboxCard(doc) {
         <label>Date <input type="date" name="date" value="${esc(doc.date || "")}"></label>
         <label>Montant (€) <input type="text" inputmode="decimal" name="amount" value="${doc.amount != null ? String(doc.amount).replace(".", ",") : ""}"></label>
         <label>À payer avant <input type="date" name="due" value="${esc(doc.due || "")}"></label>
+        ${doc.expire ? `<label>Expire le <input type="date" name="expire" value="${esc(doc.expire)}"></label>` : ""}
+        ${visSelect(doc, true)}
       </div>
       <label class="pp-name">Nom du fichier <input type="text" name="name" value="${esc(doc.name || "")}"></label>
       <div class="pp-foot"><span class="meta pp-dest"></span><span class="grow"></span>
@@ -266,7 +274,7 @@ async function docs(el, base) {
       ${d.docs.length ? `<div class="pp-list">${d.docs.map(doc => {
         const [, ic, tile] = catOf(doc.category);
         return `<a class="pp-row" href="#/paperasse/doc/${doc.id}"><img src="/api/papers/${doc.id}/thumb" alt="" loading="lazy">
-          <div class="grow"><b>${esc(doc.issuer || doc.title)}</b><small>${esc(doc.type || "")}${doc.date ? " · " + fmtDate(doc.date) : ""}</small>
+          <div class="grow"><b>${doc.visibilite === "prive" ? `<span title="Privé : visible par ${esc(doc.proprietaire || "les parents")} seulement">${icon("lock")}</span> ` : ""}${esc(doc.issuer || doc.title)}</b><small>${esc(doc.type || "")}${doc.date ? " · " + fmtDate(doc.date) : ""}</small>
             <small class="meta">${icon(ic)}${esc(doc.folder)}</small></div>
           ${doc.amount != null ? `<span class="pp-amount">${money(doc.amount)}</span>` : ""}
           ${doc.due && !doc.paid ? `<span class="${daysLeft(doc.due) < 0 ? "pill-err" : "pill-warn"}">${icon("clock")}${fmtDate(doc.due)}</span>` : ""}</a>`;
@@ -393,13 +401,16 @@ async function detail(id) {
           <label>Date <input type="date" name="date" value="${esc(doc.date || "")}"></label>
           <label>Montant (€) <input type="text" name="amount" value="${doc.amount != null ? String(doc.amount).replace(".", ",") : ""}"></label>
           <label>À payer avant <input type="date" name="due" value="${esc(doc.due || "")}"></label>
+          <label>Expire le <input type="date" name="expire" value="${esc(doc.expire || "")}" title="Carte d'identité, passeport, assurance, contrôle technique… : rappel 60, 30 et 7 jours avant"></label>
+          ${visSelect(doc)}
         </div>
         <label class="pp-name">Nom du fichier <input type="text" name="name" value="${esc(doc.name)}"></label>
         <label class="pp-name">Notes <textarea name="notes" rows="2" placeholder="Ex. payé par virement le…">${esc(doc.notes || "")}</textarea></label>
         ${doc.due ? `<label class="check"><input type="checkbox" name="paid" ${doc.paid ? "checked" : ""}> Payé / réglé</label>` : ""}
-        <p class="meta">${icon("folder")} Paperasse / ${esc(doc.folder || "")} · ajouté par ${esc(doc.added_by === "*" ? "le dossier À classer" : doc.added_by)}</p>
+        <p class="meta">${icon("folder")} Paperasse / ${esc(doc.folder || "")} · ajouté par ${esc(doc.added_by === "*" ? "le dossier À classer" : doc.added_by)}${doc.proprietaire ? ` · à ${esc(doc.proprietaire)}` : ""}</p>
         <div class="modal-foot">
           <button type="button" class="btn danger ghost" data-a="del">${icon("trash")}</button>
+          <button type="button" class="btn ghost" data-a="share">${icon("send")}Partager</button>
           <a class="btn ghost" href="/api/papers/${doc.id}/pdf?dl=1">${icon("download")}Télécharger</a>
           <a class="btn ghost" href="/api/papers/${doc.id}/pdf" target="_blank">${icon("external")}Ouvrir</a>
           <button class="btn">${icon("check")}Enregistrer</button></div>
@@ -414,6 +425,7 @@ async function detail(id) {
     try { await api(`/api/papers/${id}`, { method: "PUT", json: data }); closePanel(); toast("Enregistré"); location.hash = "#/paperasse/docs"; }
     catch (err) { toast(err.message, "err"); }
   };
+  m.querySelector("[data-a=share]").onclick = () => partager(doc);
   m.querySelector("[data-a=del]").onclick = async () => {
     await api(`/api/papers/${id}`, { method: "DELETE" });
     closePanel();
@@ -422,8 +434,27 @@ async function detail(id) {
   };
 }
 
+// --- Lien de partage temporaire (une copie du PDF dans Bêta Drop, qui expire toute seule) ---------------------
+function partager(doc) {
+  const q = modal("Partager ce papier", `<form><p class="hint" style="margin-top:0">Un lien vers <b>une copie</b> de « ${esc(doc.name)} », pour l'envoyer à un artisan, une administration, l'école…
+      Le lien s'arrête tout seul ; tu le retrouves (et peux l'arrêter avant) dans <a href="#/drop">Bêta Drop</a>.</p>
+    <div class="pp-fields"><label>Valable <select name="jours"><option value="1">1 jour</option><option value="7" selected>7 jours</option><option value="30">30 jours</option></select></label>
+      <label>Mot de passe (facultatif) <input type="text" name="mot_de_passe" autocomplete="off"></label></div>
+    <div class="modal-foot"><button class="btn">${icon("send")}Créer le lien</button></div></form><div id="pp-lien"></div>`, { ic: "send" });
+  q.querySelector("form").onsubmit = async e => {
+    e.preventDefault();
+    try {
+      const r = await api(`/api/papers/${doc.id}/partager`, { json: Object.fromEntries(new FormData(e.target)) });
+      q.querySelector("#pp-lien").innerHTML = `<div class="pp-search"><input type="text" readonly value="${esc(r.lien)}" class="grow"><button class="btn small" data-copie>${icon("copy")}Copier</button></div>
+        <p class="hint">Expire le ${esc(new Date(r.expire * 1000).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" }))}.</p>`;
+      q.querySelector("[data-copie]").onclick = () => navigator.clipboard?.writeText(r.lien).then(() => toast("Lien copié"), () => toast("Copie impossible : sélectionne le lien", "err"));
+    } catch (err) { toast(err.message, "err"); }
+  };
+}
+
 async function deadlines(el) {
-  const list = await api("/api/papers/deadlines");
+  const tout = await api("/api/papers/deadlines");
+  const list = tout.filter(d => d.due), expirations = tout.filter(d => d.expire).sort((a, b) => a.expire.localeCompare(b.expire));
   const groups = { late: [], soon: [], later: [], paid: [] };
   list.forEach(d => {
     const left = daysLeft(d.due);
@@ -439,8 +470,16 @@ async function deadlines(el) {
       <a class="icon-btn plain" href="#/paperasse/doc/${d.id}" title="Voir">${icon("eye")}</a></div>`;
   };
   const section = (title, items, cls = "") => items.length ? `<div class="home-cat ${cls}">${title}</div><div class="card">${items.map(row).join("")}</div>` : "";
-  el.innerHTML = list.length ? section("En retard", groups.late, "late") + section("Dans les 2 semaines", groups.soon) + section("Plus tard", groups.later) + section("Réglées", groups.paid)
-    : `<div class="card"><div class="empty">${icon("calendar")}<b>Aucune échéance</b>Les dates « à payer avant le… » trouvées dans tes factures apparaîtront ici, avec un rappel 7 jours avant.</div></div>`;
+  const exp = d => {
+    const left = daysLeft(d.expire);
+    return `<div class="set-row pp-due" data-id="${d.id}">
+      <span class="pp-day ${left < 0 ? "late" : left <= 60 ? "soon" : ""}"><b>${new Date(d.expire + "T12:00").getDate()}</b>${new Date(d.expire + "T12:00").toLocaleDateString("fr-FR", { month: "short", year: "2-digit" })}</span>
+      <div class="txt"><b>${esc(d.type || d.title)}${d.issuer ? " · " + esc(d.issuer) : ""}</b><small>${left < 0 ? `expiré depuis ${-left} jour${left < -1 ? "s" : ""}` : left === 0 ? "expire aujourd'hui" : `expire dans ${left} jour${left > 1 ? "s" : ""}`}</small></div>
+      <a class="icon-btn plain" href="#/paperasse/doc/${d.id}" title="Voir">${icon("eye")}</a></div>`;
+  };
+  el.innerHTML = tout.length ? section("En retard", groups.late, "late") + section("Dans les 2 semaines", groups.soon) + section("Plus tard", groups.later)
+      + (expirations.length ? `<div class="home-cat">À renouveler</div><div class="card">${expirations.map(exp).join("")}</div>` : "") + section("Réglées", groups.paid)
+    : `<div class="card"><div class="empty">${icon("calendar")}<b>Aucune échéance</b>Les dates « à payer avant le… » de tes factures et les dates d'expiration (carte d'identité, passeport, assurance, contrôle technique…) apparaîtront ici, avec des rappels avant.</div></div>`;
   el.querySelectorAll("[data-paid]").forEach(cb => cb.onchange = async () => {
     await api(`/api/papers/${cb.closest("[data-id]").dataset.id}`, { method: "PUT", json: { paid: cb.checked } });
     toast(cb.checked ? "Marqué comme payé" : "Marqué comme à payer");

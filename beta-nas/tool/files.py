@@ -78,7 +78,7 @@ def list_dir():
     if not os.path.isdir(path):
         raise ValueError("Ce n'est pas un dossier")
     in_trash = rel.split("/")[0] == TRASH
-    names = [n for n in os.listdir(path) if in_trash or not n.startswith(".")]
+    names = [n for n in os.listdir(path) if (in_trash or not n.startswith(".")) and not roots.reserve(root_id, f"{rel}/{n}")]
     entries = []
     for n in names:
         try:
@@ -327,12 +327,14 @@ def file_index():
         if time.time() - _index["at"] < 300:
             return _index["items"]
         items = []
-        for r in roots.all_roots():
+        for r in roots.all_roots(perso=False):
             base = os.path.realpath(r["path"])
             for dirpath, dirnames, filenames in os.walk(base):
                 dirnames[:] = [x for x in dirnames if not x.startswith(".")]
                 rel_dir = os.path.relpath(dirpath, base).replace(os.sep, "/")
                 rel_dir = "" if rel_dir == "." else rel_dir
+                if r["id"] == "documents" and not rel_dir:  # Paperasse et dossiers perso : jamais dans la recherche commune
+                    dirnames[:] = [x for x in dirnames if x not in roots.PRIVES]
                 for n in dirnames:
                     items.append((n.lower(), r["id"], r["label"], f"{rel_dir}/{n}".lstrip("/"), True))
                 for n in filenames:

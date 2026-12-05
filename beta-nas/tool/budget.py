@@ -497,7 +497,7 @@ def suggestions(d, today=None):
             total * .07)
     try:
         import paperasse
-        for doc in paperasse.load()["docs"].values():
+        for doc in paperasse.pour_moi():
             if doc.get("category") == "Assurances" and doc.get("due") and not doc.get("paid"):
                 days = (date.fromisoformat(doc["due"]) - today).days
                 if 0 <= days <= 75:
@@ -634,7 +634,7 @@ def overview():
     rec = recurring(d)
     try:
         import paperasse
-        bills = [{"id": x["id"], "issuer": x.get("issuer") or x.get("title"), "due": x["due"], "amount": x.get("amount")} for x in paperasse.upcoming(45) if x["due"] >= (date.today() - timedelta(days=31)).isoformat()]
+        bills = [{"id": x["id"], "issuer": x.get("issuer") or x.get("title"), "due": x["due"], "amount": x.get("amount")} for x in paperasse.upcoming(45, paperasse.courant()) if x["due"] >= (date.today() - timedelta(days=31)).isoformat()]
         bills.sort(key=lambda x: x["due"])
     except Exception:  # noqa: BLE001
         bills = []

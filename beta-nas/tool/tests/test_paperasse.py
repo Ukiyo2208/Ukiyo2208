@@ -43,7 +43,8 @@ def propre(monkeypatch):
     monkeypatch.setattr(reconnaissance, "IA_URL", "")
 
 
-DEVIS = "PLOMBERIE DUPONT\n12 rue des Lilas 67000 Strasbourg\nDevis n 42 du 03/02/2026\nRemplacement chauffe-eau\nTotal 890,00 EUR"
+# texte que les mots-clés ne savent pas classer (« Devis » serait reconnu tout seul, dans Maison)
+DEVIS = "PLOMBERIE DUPONT\n12 rue des Lilas 67000 Strasbourg\nProposition n 42 du 03/02/2026\nRemplacement chauffe-eau\nTotal 890,00 EUR"
 
 
 def test_apprend_l_emetteur():

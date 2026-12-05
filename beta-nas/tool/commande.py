@@ -19,7 +19,8 @@ bp = Blueprint("commande", __name__)
 
 EXAMPLES = ["Ajoute du lait et des œufs à la liste de courses", "Rendez-vous chez le dentiste mardi à 14h30",
             "Rappelle-moi d'appeler le garage demain à 9h", "Ajoute « réparer le vélo » à la liste Maison", "Qu'est-ce que j'ai demain ?",
-            "Où en sont mes colis ?", "Combien j'ai dépensé ce mois-ci ?", "Quel temps fait-il ?", "Résumé de ma journée"]
+            "Où en sont mes colis ?", "Combien j'ai dépensé ce mois-ci ?", "Quel temps fait-il ?", "Résumé de ma journée",
+            "Retrouve ma dernière facture EDF"]
 
 
 def plain(s):
@@ -162,6 +163,48 @@ def day_summary(user):
     return {"speech": journee.summary(b) or "Journée calme, rien de spécial.", "link": "#/journee", "action": "summary"}
 
 
+PAPIER_RE = re.compile(r"^(?:retrouve|cherche|trouve|ou est|ou sont|ou j'ai mis|montre|ouvre|sors)(?:[- ]moi)?\s+(?:ma |mon |mes |la |le |les |l'|une |un |la derniere |le dernier |ma derniere |mon dernier )?"
+                       r"(factures?|papiers?|documents?|fiches? de paie|fiches? de paye|bulletins?(?: de salaire)?|avis|attestations?|contrats?|releves?|devis|quittances?|"
+                       r"cartes? (?:grise|d'identite|vitale)|passeport|ordonnances?|certificats?|courriers?|lettres?)\b(.*)$")
+VIDES = {"de", "d", "du", "des", "le", "la", "les", "l", "pour", "chez", "a", "au", "aux", "en", "sur", "mon", "ma", "mes", "dernier", "derniere", "s'il", "te", "plait", "stp", "svp"}
+
+
+def find_paper(user, kind, rest):
+    """« Retrouve ma facture EDF », « où est la fiche de paie de mars » : cherche dans les papiers que ce compte peut voir."""
+    import datefr
+    import paperasse
+    mots = [w for w in re.findall(r"[a-z0-9']+", rest) if w not in VIDES]
+    annee = next((w for w in mots if re.fullmatch(r"20\d\d", w)), None)
+    mois = next((datefr.MONTHS[w] for w in mots if w in datefr.MONTHS), None)
+    mots = [w for w in mots if w != annee and w not in datefr.MONTHS]
+    genre = kind.split()[0].rstrip("s")
+    genre = {"fiche": "paie", "bulletin": "paie", "releve": "releve", "carte": kind.split()[-1]}.get(genre, genre)
+    generique = genre in ("papier", "document", "courrier", "lettre")
+    trouves = []
+    for d in paperasse.visibles(user):
+        if d.get("status") != "filed":
+            continue
+        meta = plain(" ".join(str(d.get(k) or "") for k in ("type", "title", "issuer", "name", "category")))
+        if not generique and genre not in meta:
+            continue
+        if annee and not (d.get("date") or "").startswith(annee):
+            continue
+        if mois and (d.get("date") or "")[5:7] != f"{mois:02d}":
+            continue
+        if mots and not all(w in meta or w in plain(paperasse.text(d["id"])[:6000]) for w in mots):
+            continue
+        trouves.append(d)
+    trouves.sort(key=lambda d: (d.get("date") or "", d.get("added") or 0), reverse=True)
+    if not trouves:
+        return {"speech": "Je n'ai trouvé aucun papier qui corresponde" + (f" à « {' '.join(mots)} »" if mots else "") + ".",
+                "link": "#/paperasse/docs", "action": "paper"}
+    d = trouves[0]
+    quand = f" du {date.fromisoformat(d['date']).strftime('%d/%m/%Y')}" if d.get("date") else ""
+    autres = f" J'en ai {len(trouves)} en tout." if len(trouves) > 1 else ""
+    return {"speech": f"Voilà : {d.get('type') or 'document'}{' ' + d['issuer'] if d.get('issuer') else ''}{quand}, rangé dans {d.get('category')}.{autres}",
+            "link": f"#/paperasse/doc/{d['id']}", "action": "paper", "papers": [{"id": x["id"], "name": x.get("name"), "date": x.get("date")} for x in trouves[:5]]}
+
+
 # --- Compréhension ---------------------------------------------------------------------------------------------
 
 def run(user, raw):
@@ -207,6 +250,11 @@ def run(user, raw):
         title = _strip_dates(re.sub(r"^(ajoute|crée|cree|note|prends|mets)\s+(un|le)?\s*", "", raw, flags=re.I))
         title = re.sub(r"^(rdv|rendez vous)\b", "Rendez-vous", title, flags=re.I).strip() or "Rendez-vous"
         return add_event(user, title[:1].upper() + title[1:], found)
+
+    # Retrouver un papier (avant les questions : « retrouve la facture de ma commande »)
+    m = PAPIER_RE.search(t)
+    if m and on("paperasse"):
+        return find_paper(user, m.group(1), m.group(2))
 
     # Questions
     if re.search(r"(qu'est-ce que|qu est ce que|quoi|programme|planning|agenda).*(aujourd'hui|demain|ce soir|apres-demain)|^(aujourd'hui|demain)\s*\?*$|j'ai quoi", t) and on("agenda"):

@@ -94,7 +94,7 @@ def appointments(user, days=120):
 def papers():
     try:
         import paperasse
-        docs = list(paperasse.load()["docs"].values())
+        docs = paperasse.pour_moi()
     except Exception:  # noqa: BLE001
         return [], []
     pres = [{"id": x["id"], "title": x.get("title") or x.get("name"), "issuer": x.get("issuer"), "date": x.get("date"),

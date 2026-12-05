@@ -331,9 +331,9 @@ def v1_paperasse():
     """Paperasse pour Bêta et Home Assistant : papiers trouvés sur le NAS, documents à valider, échéances."""
     import explorateur
     import paperasse
-    docs = paperasse.load()["docs"].values()
+    docs = paperasse.visibles(g.user)
     return jsonify({**explorateur.resume(), "a_valider": sum(1 for d in docs if d["status"] == "inbox"),
-                    "echeances": len(paperasse.upcoming(15)), "lien": "#/paperasse/nas"})
+                    "echeances": len(paperasse.upcoming(15, g.user)), "lien": "#/paperasse/nas"})
 
 
 # --- Description OpenAPI ---------------------------------------------------------------------------

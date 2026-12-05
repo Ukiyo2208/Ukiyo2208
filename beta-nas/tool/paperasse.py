@@ -41,6 +41,80 @@ _status = {}  # id → {name, step, error}
 _lock = threading.Lock()
 
 
+# --- Qui voit quoi -------------------------------------------------------------------------------------
+# « prive » : seulement son propriétaire (fiches de paie, santé, banque…) ; « parents » : les comptes parents
+# (administrateurs et membres), pas les enfants ; « famille » : tout le monde. Par défaut d'après la catégorie.
+VISIBILITES = {"prive": "Moi seul", "parents": "Les parents", "famille": "Toute la famille"}
+
+
+def visibilite_par_defaut(categorie):
+    return doctype.VISIBILITE.get(categorie, "parents")
+
+
+def _qui(user):
+    """{"name", "role"} d'après un nom de compte ou un utilisateur déjà connu."""
+    if isinstance(user, dict):
+        return user
+    import auth
+    if auth.mode() != "accounts":
+        return {"name": user or "local", "role": "admin"}
+    u = auth.find(user) or {}
+    return {"name": user, "role": u.get("role", "member")}
+
+
+def peut_voir(doc, user):
+    import auth
+    if auth.mode() != "accounts":  # un seul utilisateur : tout est à lui
+        return True
+    u = _qui(user)
+    vis = doc.get("visibilite") or visibilite_par_defaut(doc.get("category"))
+    proprio = doc.get("proprietaire")
+    if proprio and proprio == u.get("name"):
+        return True
+    if vis == "famille":
+        return True
+    if u.get("role") == "child":
+        return False
+    return vis == "parents" or (vis == "prive" and not proprio)  # privé sans propriétaire : les parents
+
+
+def visibles(user):
+    """Les documents que ce compte peut voir."""
+    return [d for d in load()["docs"].values() if peut_voir(d, user)]
+
+
+def courant():
+    """Le compte de la requête en cours (None en tâche de fond)."""
+    from flask import has_request_context
+    return getattr(g, "user", None) if has_request_context() else None
+
+
+def pour_moi():
+    """Les documents visibles par le compte de la requête (tous en tâche de fond) : pour les autres outils."""
+    u = courant()
+    return visibles(u) if u else list(load()["docs"].values())
+
+
+def destinataires(doc):
+    """À qui envoyer une notification sur ce document (noms de comptes, ou « * » pour tout le monde)."""
+    import auth
+    if auth.mode() != "accounts":
+        return ["*"]
+    vis = doc.get("visibilite") or visibilite_par_defaut(doc.get("category"))
+    if vis == "famille":
+        return ["*"]
+    if vis == "prive" and doc.get("proprietaire"):
+        return [doc["proprietaire"]]
+    return [u["name"] for u in auth.users() if u.get("role") != "child"]
+
+
+def _doc_visible(doc_id):
+    doc = load()["docs"].get(doc_id)
+    if not doc or not peut_voir(doc, g.user):
+        raise ValueError("Document introuvable")
+    return doc
+
+
 def load():
     return store.load("paperasse", {"docs": {}, "settings": {"auto": False}})
 
@@ -130,7 +204,8 @@ def process(job, src, name, user, source):
         thumb(doc_id, dest)
         doc = {"id": doc_id, "status": "inbox", "path": os.path.relpath(dest, PAPERS_DIR), "original": name, "source": source,
                "added_by": user, "added": time.time(), "pages": page_count(dest), "paid": False, "notes": "",
-               **{k: info[k] for k in ("type", "category", "issuer", "date", "due", "amount", "title", "confidence")},
+               **{k: info[k] for k in ("type", "category", "issuer", "date", "due", "amount", "title", "confidence")}, "expire": info.get("expire"),
+               "proprietaire": None if user in ("*", None) else user, "visibilite": visibilite_par_defaut(info["category"]),
                "source_reco": info.get("source"), "empreinte_source": emp_source, "empreinte_texte": emp_texte,
                "empreinte": rangements.empreinte(dest), "name": info["suggested_name"]}
         sosie = rangements.sosie(doc)
@@ -146,7 +221,7 @@ def process(job, src, name, user, source):
             activity.log(user, "paperasse", f"Rangé : {doc['name']} ({doc['category']})", "#/paperasse/docs", push=False)
         elif load()["settings"].get("auto") and info["confidence"] == "haute":
             doc = file_doc(doc_id, {"auto": True})
-            activity.log("*", "paperasse", f"Classé automatiquement : {doc['name']} ({doc['category']})", "#/paperasse/docs", push=False)
+            annoncer(doc, f"Classé automatiquement : {doc['name']} ({doc['category']})", "#/paperasse/docs", push=False)
         else:
             activity.log(user, "paperasse", f"Document à valider : {info['title']}{' · ' + info['issuer'] if info['issuer'] else ''}",
                          "#/paperasse", push=source == "watch")
@@ -257,8 +332,12 @@ def apply_fields(doc, f):
         if key in f:
             doc[key] = str(f[key] or "").strip()[:200] or None
     if "category" in f and f["category"] in doctype.CATEGORY_NAMES:
+        if f["category"] != doc.get("category") and not doc.get("visibilite_choisie"):
+            doc["visibilite"] = visibilite_par_defaut(f["category"])  # la visibilité suit la catégorie tant que tu ne l'as pas choisie
         doc["category"] = f["category"]
-    for key in ("date", "due"):
+    if f.get("visibilite") in VISIBILITES:
+        doc["visibilite"], doc["visibilite_choisie"] = f["visibilite"], True
+    for key in ("date", "due", "expire"):
         if key in f:
             v = str(f[key] or "")
             doc[key] = v if re.fullmatch(r"\d{4}-\d{2}-\d{2}", v) else None
@@ -299,6 +378,13 @@ POUR LAISSER PAPERASSE CHOISIR
 LES PAPIERS DÉJÀ AILLEURS SUR LE NAS
   Bêta Tool › Paperasse › « Sur le NAS » les trouve chaque nuit et propose de les ranger ici.
 
+QUI VOIT QUOI DANS BÊTA TOOL
+  Avec des comptes, Travail (fiches de paie), Santé et Banque sont privés : seul leur propriétaire
+  les voit. Les papiers de la maison (factures, logement, maison, assurances…) sont pour les parents,
+  Scolarité pour toute la famille. Ça se change dans la fiche de chaque papier.
+  Ce dossier-ci, lui, n'est pas protégé par Bêta Tool : règle les droits du dossier partagé dans
+  le système du NAS si d'autres personnes y ont accès.
+
 À NE PAS FAIRE
   Ne renomme pas et ne déplace pas les fichiers déjà rangés dans les dossiers d'années : fais-le
   depuis Paperasse (sinon Paperasse ne les retrouve plus). Le dossier « .a-valider » est interne.
@@ -324,6 +410,8 @@ def preparer_dossiers():
 EXEMPLES = {"Factures": "électricité, gaz, eau, internet, téléphone…", "Impôts": "avis d'impôt, taxe foncière, taxe d'habitation",
             "Banque": "relevés, prêts, crédits", "Travail": "fiches de paie, contrats, attestations",
             "Santé": "ordonnances, remboursements, comptes rendus", "Logement": "bail, quittances, copropriété",
+            "Maison": "devis, travaux, entretien (chaudière, ramonage), électroménager",
+            "Abonnements": "streaming, salle de sport, presse, résiliations",
             "Assurances": "attestations, avis d'échéance, sinistres", "Véhicule": "carte grise, entretien, amendes",
             "Identité & famille": "papiers d'identité, livret de famille, CAF", "Scolarité": "bulletins, certificats, cantine",
             "Achats & garanties": "tickets, factures d'achat, garanties", "Autres": "le reste"}
@@ -371,23 +459,44 @@ def watcher():
         releve_dossiers(seen)
 
 
-def reminders():
-    while True:
-        today = date.today()
-        changes = []
-        for doc in load()["docs"].values():
-            if not doc.get("due") or doc.get("paid"):
-                continue
-            due = date.fromisoformat(doc["due"])
-            left = (due - today).days
+def annoncer(doc, texte, lien, kind="ok", push=True, title=None):
+    """Une notification sur un document, seulement aux comptes qui peuvent le voir."""
+    for qui in destinataires(doc):
+        activity.log(qui, "paperasse", texte, lien, kind, push=push, title=title)
+
+
+def rappels_du_jour(today=None):
+    """Échéances (à payer avant) et expirations (carte d'identité, passeport, assurance…) : [(doc, marque, texte, genre)]."""
+    today = today or date.today()
+    out = []
+    for doc in load()["docs"].values():
+        if doc.get("due") and not doc.get("paid"):
+            left = (date.fromisoformat(doc["due"]) - today).days
             for mark, cond in (("j7", 0 < left <= 7), ("j1", left == 1), ("j0", left == 0), ("late", left == -3)):
                 if cond and mark not in doc.get("reminded", []):
                     when = {"j7": f"dans {left} jours", "j1": "demain", "j0": "aujourd'hui", "late": "il y a 3 jours (en retard)"}[mark]
                     amount = f" ({doc['amount']:.2f} €)".replace(".", ",") if doc.get("amount") else ""
-                    activity.log("*", "paperasse", f"Échéance {when} : {doc.get('issuer') or doc.get('title')}{amount}",
-                                 "#/paperasse/echeances", "err" if mark in ("j0", "late") else "ok", title="Paperasse · échéance")
-                    changes.append((doc["id"], mark))
+                    out.append((doc, mark, f"Échéance {when} : {doc.get('issuer') or doc.get('title')}{amount}", "err" if mark in ("j0", "late") else "ok"))
                     break
+        if doc.get("expire"):
+            left = (date.fromisoformat(doc["expire"]) - today).days
+            for mark, cond in (("x60", 30 < left <= 60), ("x30", 7 < left <= 30), ("x7", 0 < left <= 7), ("x0", left == 0)):
+                if cond and mark not in doc.get("reminded", []):
+                    when = "aujourd'hui" if left == 0 else f"dans {left} jours"
+                    quoi = doc.get("type") or doc.get("title") or "Un document"
+                    out.append((doc, mark, f"{quoi} expire {when} ({date.fromisoformat(doc['expire']).strftime('%d/%m/%Y')}) : pense à le renouveler",
+                                "err" if mark in ("x7", "x0") else "ok"))
+                    break
+    return out
+
+
+def reminders():
+    while True:
+        changes = []
+        for doc, mark, texte, kind in rappels_du_jour():
+            annoncer(doc, texte, "#/paperasse/echeances", kind,
+                     title="Paperasse · expiration" if mark.startswith("x") else "Paperasse · échéance")
+            changes.append((doc["id"], mark))
         if changes:
             def go(d):
                 for doc_id, mark in changes:
@@ -421,7 +530,7 @@ def public(doc):
 @bp.get("/api/papers")
 def list_docs():
     a = request.args
-    docs = list(load()["docs"].values())
+    docs = visibles(g.user)
     counts = {"inbox": sum(1 for d in docs if d["status"] == "inbox"),
               "categories": {c: sum(1 for d in docs if d["status"] == "filed" and d.get("category") == c) for c in doctype.CATEGORY_NAMES},
               "years": sorted({(d.get("date") or "")[:4] for d in docs if d.get("date")}, reverse=True)}
@@ -462,18 +571,19 @@ def upload():
 
 @bp.get("/api/papers/<doc_id>")
 def get_doc(doc_id):
-    doc = load()["docs"].get(doc_id)
-    if not doc:
-        raise ValueError("Document introuvable")
-    return jsonify({**public(doc), "text": text(doc_id)[:4000], "categories": doctype.CATEGORIES})
+    doc = _doc_visible(doc_id)
+    return jsonify({**public(doc), "text": text(doc_id)[:4000], "categories": doctype.CATEGORIES, "visibilites": VISIBILITES})
 
 
 @bp.put("/api/papers/<doc_id>")
 def edit(doc_id):
     d = request.get_json(silent=True) or {}
-    doc = load()["docs"].get(doc_id)
-    if not doc:
-        raise ValueError("Document introuvable")
+    doc = _doc_visible(doc_id)
+    if d.get("visibilite") and g.user.get("role") == "child" and doc.get("proprietaire") != g.user["name"]:
+        d.pop("visibilite")  # un enfant ne change la visibilité que de ses propres papiers
+    if not doc.get("proprietaire") and (d.get("visibilite") == "prive" or (d.get("file") and doc["status"] == "inbox")):
+        doc["proprietaire"] = g.user["name"]  # celui qui le classe (ou le rend privé) en devient le propriétaire
+        save_doc(doc)
     if d.get("file") or doc["status"] == "filed" and any(k in d for k in ("category", "date", "name")):
         return jsonify(public(file_doc(doc_id, d, apprendre=True)))  # (re)classe : déplace le fichier si besoin, et retient
     apply_fields(doc, d)
@@ -483,15 +593,14 @@ def edit(doc_id):
 
 @bp.post("/api/papers/<doc_id>/reanalyze")
 def reanalyze(doc_id):
-    doc = load()["docs"].get(doc_id)
-    if not doc:
-        raise ValueError("Document introuvable")
+    doc = _doc_visible(doc_id)
     info = reconnaissance.reconnaitre(text(doc_id), doc.get("original") or doc["name"])
     return jsonify(info)
 
 
 @bp.delete("/api/papers/<doc_id>")
 def delete(doc_id):
+    _doc_visible(doc_id)
     supprimer(doc_id)
     return jsonify(ok=True)
 
@@ -517,7 +626,7 @@ def supprimer(doc_id):
 @bp.get("/api/papers/<doc_id>/pdf")
 def pdf(doc_id):
     doc = load()["docs"].get(doc_id)
-    if not doc or not os.path.exists(abs_path(doc)):
+    if not doc or not peut_voir(doc, g.user) or not os.path.exists(abs_path(doc)):
         raise ValueError("Document introuvable")
     return send_file(abs_path(doc), mimetype="application/pdf", download_name=doc.get("name") or "document.pdf",
                      as_attachment=request.args.get("dl") == "1")
@@ -525,6 +634,7 @@ def pdf(doc_id):
 
 @bp.get("/api/papers/<doc_id>/thumb")
 def thumbnail(doc_id):
+    _doc_visible(doc_id)
     p = os.path.join(THUMBS, doc_id + ".jpg")
     if not os.path.exists(p):
         doc = load()["docs"].get(doc_id)
@@ -539,9 +649,37 @@ def thumbnail(doc_id):
 
 @bp.get("/api/papers/deadlines")
 def deadlines():
-    out = [public(d) for d in load()["docs"].values() if d.get("due")]
-    out.sort(key=lambda d: (d.get("paid", False), d["due"]))
+    out = [public(d) for d in visibles(g.user) if d.get("due") or d.get("expire")]
+    out.sort(key=lambda d: (bool(d.get("paid")) and not d.get("expire"), d.get("due") or d.get("expire")))
     return jsonify(out)
+
+
+@bp.post("/api/papers/<doc_id>/partager")
+def partager(doc_id):
+    """Lien de partage temporaire (outil Partage) : une copie du PDF, valable N jours, avec mot de passe si voulu.
+    Pratique pour envoyer une attestation, un RIB ou une facture sans ouvrir tout Paperasse."""
+    import secrets as _secrets
+
+    import drop
+    doc = _doc_visible(doc_id)
+    if not os.path.exists(abs_path(doc)):
+        raise ValueError("Fichier introuvable sur le NAS")
+    d = request.get_json(silent=True) or {}
+    jours = min(max(float(d.get("jours") or 7), 0.04), 90)
+    token = _secrets.token_urlsafe(8)
+    dossier = os.path.join(drop.FILES, token)
+    os.makedirs(dossier)
+    dest = os.path.join(dossier, sanitize_name(doc.get("name") or "document.pdf"))
+    shutil.copy2(abs_path(doc), dest)
+    mdp = str(d.get("mot_de_passe") or "")
+    share = {"token": token, "kind": "send", "owner": g.user["name"], "title": (doc.get("type") or "Document") + (f" · {doc['issuer']}" if doc.get("issuer") else ""),
+             "message": str(d.get("message") or "").strip()[:1000], "created": time.time(), "expires": time.time() + jours * 86400,
+             "max_downloads": int(d.get("max") or 0) or None, "downloads": 0, "received": 0,
+             "password": drop._hash(mdp, token) if mdp else None, "folder": None, "papier": doc_id,
+             "items": [{"name": os.path.basename(dest), "size": os.path.getsize(dest), "src": "upload", "path": dest}]}
+    store.update("shares", {}, lambda tout: tout.__setitem__(token, share))
+    activity.log(g.user["name"], "paperasse", f"Lien de partage créé pour « {doc.get('name')} » ({jours:g} j)", "#/drop", push=False)
+    return jsonify(token=token, lien=f"{request.host_url.rstrip('/')}/d/{token}", expire=share["expires"])
 
 
 @bp.put("/api/papers/settings")
@@ -570,7 +708,7 @@ def forget():
 def approve_all():
     """Valide tous les documents en attente avec la proposition faite."""
     n = 0
-    for doc in [d for d in load()["docs"].values() if d["status"] == "inbox"]:
+    for doc in [d for d in visibles(g.user) if d["status"] == "inbox"]:
         file_doc(doc["id"], {})
         n += 1
     return jsonify(filed=n)
@@ -578,7 +716,7 @@ def approve_all():
 
 def search(q, user):
     out = []
-    for d in load()["docs"].values():
+    for d in visibles(user):
         hay = doctype.plain(" ".join(str(d.get(k) or "") for k in ("title", "issuer", "name", "type")))
         if doctype.plain(q) in hay:
             out.append({"type": "paper", "title": d.get("name") or d.get("title"), "sub": f"Paperasse · {d.get('category')}", "link": f"#/paperasse/doc/{d['id']}"})
@@ -586,10 +724,11 @@ def search(q, user):
 
 
 def count(user):
-    return sum(1 for d in load()["docs"].values() if d["status"] == "inbox") or None
+    return sum(1 for d in visibles(user) if d["status"] == "inbox") or None
 
 
-def upcoming(days=60):
-    """Échéances à venir (pour l'agenda et le tableau de bord)."""
+def upcoming(days=60, user=None):
+    """Échéances à venir (pour l'agenda et le tableau de bord) ; seulement celles que `user` peut voir s'il est donné."""
     limit = (date.today() + timedelta(days=days)).isoformat()
-    return [d for d in load()["docs"].values() if d.get("due") and not d.get("paid") and d["due"] <= limit]
+    docs = visibles(user) if user is not None else load()["docs"].values()
+    return [d for d in docs if d.get("due") and not d.get("paid") and d["due"] <= limit]

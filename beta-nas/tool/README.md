@@ -29,7 +29,7 @@ fichier n'est envoyé à un service externe.
 | **Surveillance** | Vérifie sites, services (port TCP), ping et espace disque ; alerte en cas de panne et au retour ; page de statut publique `/statut`. |
 | **Scanner** | Photo d'un document → bords détectés, page redressée et nettoyée (filtres « document »), PDF avec texte cherchable. |
 | **Photos (Immich)** | La photothèque Immich (photos du téléphone) dans Bêta Tool : chronologie, albums, favoris, visionneuse et vidéos, par la clé d'API de chaque compte (gardée sur le NAS). |
-| **Paperasse** | Factures, fiches de paie, impôts… lus (OCR), reconnus, renommés et rangés par catégorie et année ; échéances avec rappels ; recherche dans le texte. Apprend les émetteurs de tes classements, s'aide de l'IA locale du NAS ; un dossier par catégorie sur le NAS (un fichier posé dedans est rangé tout seul) ; « Sur le NAS » trouve et range les papiers dispersés sur les volumes. |
+| **Paperasse** | Factures, fiches de paie, devis, abonnements, impôts… lus (OCR), reconnus, renommés et rangés par catégorie et année ; échéances et dates d'expiration avec rappels ; recherche dans le texte ; papiers privés par compte (paie, santé, banque) ou partagés entre parents ; lien de partage temporaire. Apprend les émetteurs de tes classements, s'aide de l'IA locale du NAS ; un dossier par catégorie sur le NAS (un fichier posé dedans est rangé tout seul) ; « Sur le NAS » trouve et range les papiers dispersés sur les volumes. |
 | **Stockage** | Carte de l'espace occupé, plus gros fichiers, doublons (comparaison du contenu), suggestions de rangement d'un dossier (avec annulation). |
 | **Mails** | Boîtes iCloud, Gmail, Outlook, Orange, Free… (IMAP/SMTP) : lecture sûre (images pisteuses bloquées), filtre anti-faux mails, réponses, pièces jointes vers le NAS ou Paperasse, notification des nouveaux mails, invitations (accepter / refuser), mail → agenda, envoi programmé, relances, réponse d'absence. |
 | **Contacts** | Carnets Perso, Pro, Famille (partagé) et autres, groupes, synchronisés avec les téléphones (CardDAV), import/export .vcf, anniversaires et fêtes dans l'Agenda. |
@@ -268,6 +268,30 @@ Les documents sont rangés dans `Documents (Bêta Work)/Paperasse/<Catégorie>/<
 autre dossier). Tout ce qui est déposé dans `Paperasse/À classer` est traité automatiquement (pratique avec un scanner
 réseau qui enregistre sur le NAS, ou une appli de scan du téléphone). La reconnaissance (catégorie, émetteur, date,
 montant, échéance) se fait par mots-clés, sur le NAS ; l'OCR utilise Tesseract (français et anglais).
+
+Catégories : Factures, Impôts, Banque, Travail (fiches de paie, contrats…), Santé, Logement, **Maison** (devis, factures
+de travaux, entretien, électroménager), **Abonnements** (abonnements, résiliations), Assurances, Véhicule, Identité &
+famille, Scolarité, Achats & garanties, Autres. Les dates d'expiration (carte d'identité, passeport, attestation
+d'assurance, contrôle technique, garantie) sont lues et rappelées 60, 30 et 7 jours avant, puis le jour même.
+
+**Qui voit quoi (avec des comptes).** Chaque papier a un propriétaire (le compte qui l'a ajouté ou classé) et une
+visibilité, réglable dans sa fiche : *Moi seul*, *Les parents* ou *Toute la famille*. Par défaut, Travail, Santé et
+Banque sont privés, Scolarité est pour toute la famille, le reste (maison, factures, logement, assurances…) pour les
+parents. Les comptes « Parent » et « Parent administrateur » voient les papiers des parents ; un compte « Enfant » ne voit
+que les siens et ceux de toute la famille. Les autres outils (Budget › Documents, Agenda, Santé, Inventaire, Entretien,
+Patrimoine, recherche, commande vocale, rappels) suivent la même règle. Un papier arrivé par le dossier `À classer`
+(sans propriétaire) est visible des parents ; celui qui le classe en devient propriétaire.
+
+Dans l'outil Fichiers, chaque compte a son dossier **Mes fichiers** (`Documents/Personnel/<compte>`), et les dossiers
+`Paperasse` et `Personnel` ne s'ouvrent plus depuis « Documents ». Attention : cette protection est celle de Bêta Tool.
+Un accès direct au partage réseau du NAS (SMB, appli du fabricant) montre tous les dossiers ; règle aussi les droits
+des dossiers partagés dans le système du NAS si besoin.
+
+**Lien de partage.** Bouton « Partager » dans la fiche d'un papier : une copie du PDF est mise dans Bêta Drop avec un
+lien qui expire (1, 7 ou 30 jours) et un mot de passe facultatif.
+
+**À la voix.** « Retrouve ma dernière facture EDF », « où est ma fiche de paie de mars » (micro de Bêta Tool, Bêta,
+Raccourcis) : seulement parmi les papiers visibles par le compte.
 
 ## Traduction
 

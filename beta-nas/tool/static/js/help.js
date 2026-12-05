@@ -624,7 +624,7 @@ export const HELP = {
       ["Connexions", "Tout ce qui est relié à Bêta Tool au même endroit (boîtes mail, agendas, Parcel, La Poste, météo, téléphones, clés d'accès, HTTPS…) avec son état ; touche une carte pour la régler."],
       ["Mon profil et Apparence", "Photo ou emoji, nom affiché, page de démarrage, mot de passe ; couleur principale, fond, taille du texte, densité, coins, menu en icônes. Tes choix te suivent sur tous tes appareils."],
       ["Outils", "Active ou désactive chaque outil d'un clic : il disparaît du menu, de l'accueil et de la recherche pour tout le monde."],
-      ["Comptes", "Crée un compte administrateur pour protéger le site, puis un compte par personne (rôle Membre ou Administrateur). Active la double authentification pour plus de sécurité."],
+      ["Comptes", "Crée un compte administrateur pour protéger le site, puis un compte par personne : Parent (voit les papiers de la maison), Parent administrateur (gère aussi les réglages) ou Enfant (outils et heures limités). Chacun a ses papiers privés (paie, santé, banque) et son dossier « Mes fichiers ». Active la double authentification pour plus de sécurité."],
       ["Comptes en ligne", "Tes boîtes mail et agendas raccordés (iCloud, Gmail, Outlook…) : nom d'expéditeur, signature, agendas affichés. L'administrateur y active aussi la connexion Microsoft et Google."],
       ["Famille", "Un compte « Enfant » ne voit que les outils choisis, aux heures permises, avec un temps d'écran par jour ; les parents peuvent donner du temps en plus."],
       ["Accès sécurisé", "Passe en https:// sans rien ouvrir sur Internet (certificat de la maison ou Tailscale) : clés d'accès, mode hors ligne et vraie appli sur le téléphone."],

@@ -113,7 +113,7 @@ def papers_part(user, today):
     import paperasse
     limit = (today + timedelta(days=7)).isoformat()
     out = []
-    for d in sorted(paperasse.upcoming(days=7), key=lambda d: d["due"]):
+    for d in sorted(paperasse.upcoming(days=7, user=user), key=lambda d: d["due"]):
         if d["due"] <= limit:
             late = d["due"] < today.isoformat()
             amount = f" · {d['amount']:.2f} €".replace(".", ",") if d.get("amount") else ""
