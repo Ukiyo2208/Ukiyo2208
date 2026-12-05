@@ -230,6 +230,8 @@ function inboxCard(doc) {
         <small class="meta">${esc(doc.original)} · reconnaissance ${doc.confidence === "haute" ? "sûre" : doc.confidence === "moyenne" ? "probable" : "incertaine"}${
           doc.source_reco === "appris" ? " · émetteur déjà connu" : (doc.source_reco || "").includes("IA") ? " · lu par l'IA locale" : ""}</small></div>
         <span class="pp-conf ${doc.confidence}">${doc.confidence === "haute" ? "✓" : doc.confidence === "moyenne" ? "~" : "?"}</span></div>
+      ${doc.doublon_possible ? `<p class="pp-alerte">${icon("copy")} Ressemble à un papier déjà rangé (même émetteur, date et montant) :
+        <a href="#/paperasse/doc/${esc(doc.doublon_possible)}">le voir</a>. Si c'est le même, supprime celui-ci.</p>` : ""}
       <div class="pp-fields">
         <label>Catégorie ${catSelect(doc.category)}</label>
         <label>Type <input type="text" name="type" value="${esc(doc.type || "")}"></label>
@@ -256,6 +258,8 @@ async function docs(el, base) {
         <span class="tile ${tile}">${icon(ic)}</span>${esc(c)}<b>${d.counts.categories[c]}</b></button>`).join("")}
     </aside>
     <div class="grow" style="min-width:0">
+      <div class="pp-outils"><button class="btn ghost small" id="pp-ranger" title="Retrouve les fichiers que tu as déplacés sur le NAS, apprend de tous tes rangements et propose de ranger pareil les papiers semblables">${icon("sparkles")}Analyser mes rangements</button>
+        <button class="btn ghost small" id="pp-doublons">${icon("copy")}Doublons</button></div>
       <div class="pp-search"><div class="search-box grow">${icon("search")}<input type="search" id="pp-q" placeholder="Chercher dans le texte de tes documents (ex. « kWh », « Orange », « 2025 »)" value="${esc(filters.q)}"></div>
         <select id="pp-year"><option value="">Toutes les années</option>${d.counts.years.map(y => `<option ${filters.year === y ? "selected" : ""}>${y}</option>`).join("")}</select></div>
       ${d.docs.length ? `<div class="pp-list">${d.docs.map(doc => {
@@ -268,9 +272,68 @@ async function docs(el, base) {
       }).join("")}</div>` : `<div class="card"><div class="empty">${icon("search")}${filters.q || filters.category || filters.year ? "Aucun document ne correspond." : "Aucun document classé pour l'instant."}</div></div>`}
     </div></div>`;
   el.querySelectorAll("[data-cat]").forEach(b => b.onclick = () => { filters.category = b.dataset.cat; docs(el, base); });
+  $("#pp-ranger").onclick = () => analyserRangements(el, base);
+  $("#pp-doublons").onclick = () => voirDoublons(el, base);
   $("#pp-year").onchange = e => { filters.year = e.target.value; docs(el, base); };
   let t;
   $("#pp-q").oninput = e => { clearTimeout(t); t = setTimeout(() => { filters.q = e.target.value.trim(); docs(el, base).then(() => { const i = $("#pp-q"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 350); };
+}
+
+// --- Analyser mes rangements : apprendre de ce que tu as rangé (même à la main sur le NAS) -------------
+async function analyserRangements(el, base) {
+  const b = $("#pp-ranger");
+  b.disabled = true;
+  let e = await api("/api/papers/rangements", { json: {} }).catch(err => { toast(err.message, "err"); return null; });
+  while (e && e.en_cours) {
+    b.innerHTML = `<span class="spinner" style="width:14px;height:14px;border-width:2px"></span>${esc(e.etape || "Analyse…")}`;
+    await new Promise(ok => setTimeout(ok, 1500));
+    e = await api("/api/papers/rangements").catch(() => null);
+  }
+  b.disabled = false; b.innerHTML = `${icon("sparkles")}Analyser mes rangements`;
+  const r = e?.resultat;
+  if (!r) return;
+  if (r.erreur) return toast(r.erreur, "err");
+  const ligne = (n, txt) => n ? `<li><b>${n}</b> ${txt}</li>` : "";
+  const m = modal("Ce que Paperasse a appris de tes rangements", `<ul class="pp-bilan">
+      ${ligne(r.deplaces.length, `papier${r.deplaces.length > 1 ? "s" : ""} que tu as déplacé${r.deplaces.length > 1 ? "s" : ""} sur le NAS, mis à jour dans Paperasse`)}
+      ${ligne(r.nouveaux, `fichier${r.nouveaux > 1 ? "s" : ""} posé${r.nouveaux > 1 ? "s" : ""} dans les dossiers, ajouté${r.nouveaux > 1 ? "s" : ""} à Paperasse`)}
+      ${ligne(r.appris, `émetteur${r.appris > 1 ? "s" : ""} connu${r.appris > 1 ? "s" : ""} d'après tes rangements`)}
+      ${ligne(r.en_attente_mis_a_jour, `papier${r.en_attente_mis_a_jour > 1 ? "s" : ""} en attente (À valider, Sur le NAS) remis dans la bonne catégorie`)}
+      ${ligne(r.doublons, `groupe${r.doublons > 1 ? "s" : ""} de doublons à vérifier`)}</ul>
+    ${r.deplaces.length ? `<p class="hint">${r.deplaces.slice(0, 8).map(x => `${esc(x.name)} : ${esc(x.de)} → <b>${esc(x.vers)}</b>`).join("<br>")}</p>` : ""}
+    ${r.a_reclasser.length ? `<h3 style="margin:14px 0 6px">À ranger comme les autres</h3>
+      <p class="hint" style="margin-top:0">Ces papiers sont rangés ailleurs que les autres papiers du même émetteur. Coche ceux à déplacer.</p>
+      <div class="pp-reclasser">${r.a_reclasser.map(x => `<label class="check"><input type="checkbox" value="${esc(x.id)}" checked>
+        <span><b>${esc(x.issuer)}</b> · ${esc(x.name)} : ${esc(x.de)} → <b>${esc(x.vers)}</b></span></label>`).join("")}</div>
+      <div class="modal-foot"><span class="grow"></span><button class="btn" id="pp-appliquer">${icon("check")}Ranger comme les autres</button></div>`
+      : `<p class="meta">${r.deplaces.length || r.nouveaux || r.appris ? "Tout est déjà rangé de façon cohérente." : "Rien de nouveau : range ou déplace quelques papiers, puis relance l'analyse."}</p>`}
+    ${r.doublons ? `<p><button class="btn ghost small" id="pp-voir-doublons">${icon("copy")}Voir les doublons</button></p>` : ""}`, { ic: "sparkles", large: true });
+  m.querySelector("#pp-appliquer")?.addEventListener("click", async () => {
+    const ids = [...m.querySelectorAll(".pp-reclasser input:checked")].map(i => i.value);
+    const x = await api("/api/papers/reclasser", { json: { ids } }).catch(err => { toast(err.message, "err"); return null; });
+    if (x) { toast(`${x.faits} papier${x.faits > 1 ? "s" : ""} rangé${x.faits > 1 ? "s" : ""} comme les autres`); closePanel(); docs(el, base); }
+  });
+  m.querySelector("#pp-voir-doublons")?.addEventListener("click", () => { closePanel(); voirDoublons(el, base); });
+  docs(el, base);
+}
+
+async function voirDoublons(el, base) {
+  const d = await api("/api/papers/doublons").catch(err => { toast(err.message, "err"); return null; });
+  if (!d) return;
+  const GENRE = { identiques: "Fichiers identiques", "même contenu": "Même contenu", probables: "Même émetteur, même date, même montant" };
+  const m = modal("Doublons", d.groupes.length ? `<p class="hint" style="margin-top:0">Le plus ancien de chaque groupe est gardé ; coche ceux à supprimer (ils vont dans la corbeille de Documents, récupérables).</p>
+    ${d.groupes.map(gr => `<div class="card pp-doublon"><small class="meta">${esc(GENRE[gr.genre] || gr.genre)}</small>
+      ${gr.docs.map((x, i) => `<label class="check"><input type="checkbox" value="${esc(x.id)}" ${i && gr.genre !== "probables" ? "checked" : ""}>
+        <img src="/api/papers/${esc(x.id)}/thumb" alt="" loading="lazy"><span><b>${esc(x.name)}</b><small class="meta">${esc(x.path || "")}${i ? "" : " · gardé"}</small></span>
+        <a class="icon-btn plain" href="/api/papers/${esc(x.id)}/pdf" target="_blank" title="Ouvrir">${icon("eye")}</a></label>`).join("")}</div>`).join("")}
+    <div class="modal-foot"><span class="grow"></span><button class="btn" id="pp-suppr">${icon("trash")}Supprimer la sélection</button></div>`
+    : `<div class="empty">${icon("check")}<b>Aucun doublon</b>Paperasse vérifie aussi chaque nouveau papier : un fichier déjà là n'est jamais ajouté deux fois.</div>`, { ic: "copy", large: true });
+  m.querySelector("#pp-suppr")?.addEventListener("click", async () => {
+    const ids = [...m.querySelectorAll(".pp-doublon input:checked")].map(i => i.value);
+    if (!ids.length || !confirm(`Supprimer ${ids.length} document${ids.length > 1 ? "s" : ""} (corbeille de Documents) ?`)) return;
+    const x = await api("/api/papers/doublons/supprimer", { json: { ids } });
+    toast(`${x.supprimes} doublon${x.supprimes > 1 ? "s" : ""} supprimé${x.supprimes > 1 ? "s" : ""}`); closePanel(); docs(el, base);
+  });
 }
 
 async function detail(id) {

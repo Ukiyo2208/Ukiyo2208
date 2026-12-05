@@ -289,7 +289,7 @@ l'année ; dans `À classer/`, Paperasse choisit la catégorie. **Sur le NAS** p
 le Budget pour les relevés CSV/OFX/QIF). Reconnaissance (`tool/reconnaissance.py`) : émetteurs appris de tes
 classements et corrections, mots-clés, puis l'IA locale (`TRI_MODELE`). Options « Classer automatiquement » et
 « Ranger tout seul les papiers sûrs ». Ignorés : doublons, dossiers système, Docker, Bêta Tool, sauvegardes
-(`PAPERASSE_IGNORER`). `GET /v1/papiers` : l'état pour l'accueil.
+(`PAPERASSE_IGNORER`). Doublons (`tool/rangements.py`) : refusés à l'arrivée (empreinte du fichier et du contenu), « doublon possible » si même émetteur, date et montant, liste et suppression dans l'onglet Documents ; **Analyser mes rangements** apprend des fichiers déplacés à la main sur le NAS et propose de reclasser les papiers semblables. `GET /v1/papiers` : l'état pour l'accueil.
 
 ## Bêta Tool dans Home Assistant
 

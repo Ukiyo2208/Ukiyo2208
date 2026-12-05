@@ -81,9 +81,19 @@ def thumb(doc_id, pdf):
 
 
 def process(job, src, name, user, source):
+    import rangements
     work = os.path.join(WORK_DIR, f"paperasse-{job}")
     os.makedirs(work, exist_ok=True)
     try:
+        emp_source = rangements.empreinte(src)
+        pareil = rangements.identique(emp_source)
+        if pareil:  # exactement le même fichier est déjà dans Paperasse
+            _presets.pop(job, None)
+            rangements.mettre_de_cote(src, name)
+            _set(job, step="Déjà dans Paperasse", done=True, doc=pareil["id"])
+            activity.log(user, "paperasse", f"« {name} » est déjà dans Paperasse ({pareil.get('name')}) : copie mise de côté dans la corbeille",
+                         f"#/paperasse/doc/{pareil['id']}", push=False)
+            return
         ext = os.path.splitext(name)[1].lower()
         pdf = os.path.join(work, "doc.pdf")
         if ext in IMAGE_EXT:
@@ -98,6 +108,15 @@ def process(job, src, name, user, source):
             if doctype.ocr_pdf(pdf, out, side, force=True) and os.path.exists(out):
                 pdf = out
                 text = open(side, encoding="utf-8", errors="replace").read() if os.path.exists(side) else doctype.pdf_text(out)
+        emp_texte = rangements.empreinte_texte(text)
+        pareil = rangements.identique(emp_texte, "empreinte_texte") if emp_texte else None
+        if pareil:  # même contenu (même PDF réenregistré, renommé…)
+            _presets.pop(job, None)
+            rangements.mettre_de_cote(src, name)
+            _set(job, step="Déjà dans Paperasse", done=True, doc=pareil["id"])
+            activity.log(user, "paperasse", f"« {name} » a le même contenu que {pareil.get('name')} : copie mise de côté dans la corbeille",
+                         f"#/paperasse/doc/{pareil['id']}", push=False)
+            return
         _set(job, step="Reconnaissance")
         info = reconnaissance.reconnaitre(text, name, ia=job not in _presets or not _presets[job].get("category"))
         doc_id = uuid.uuid4().hex[:10]
@@ -112,15 +131,21 @@ def process(job, src, name, user, source):
         doc = {"id": doc_id, "status": "inbox", "path": os.path.relpath(dest, PAPERS_DIR), "original": name, "source": source,
                "added_by": user, "added": time.time(), "pages": page_count(dest), "paid": False, "notes": "",
                **{k: info[k] for k in ("type", "category", "issuer", "date", "due", "amount", "title", "confidence")},
-               "source_reco": info.get("source"),
-               "name": info["suggested_name"]}
+               "source_reco": info.get("source"), "empreinte_source": emp_source, "empreinte_texte": emp_texte,
+               "empreinte": rangements.empreinte(dest), "name": info["suggested_name"]}
+        sosie = rangements.sosie(doc)
+        if sosie:  # même émetteur, même date, même montant : peut-être un doublon (scan d'un papier déjà là)
+            doc["doublon_possible"] = sosie["id"]
         save_doc(doc)
-        if job in _presets:  # déjà validé (« Sur le NAS », dossier de catégorie) : rangé tout de suite
+        if sosie:
+            _presets.pop(job, None)
+            activity.log(user, "paperasse", f"À vérifier : « {name} » ressemble à {sosie.get('name')} (doublon ?)", "#/paperasse", push=False)
+        elif job in _presets:  # déjà validé (« Sur le NAS », dossier de catégorie) : rangé tout de suite
             preset = _presets.pop(job)
             doc = file_doc(doc_id, {k: v for k, v in preset.items() if k != "apprendre"}, apprendre=preset.get("apprendre", True))
             activity.log(user, "paperasse", f"Rangé : {doc['name']} ({doc['category']})", "#/paperasse/docs", push=False)
         elif load()["settings"].get("auto") and info["confidence"] == "haute":
-            doc = file_doc(doc_id, {})
+            doc = file_doc(doc_id, {"auto": True})
             activity.log("*", "paperasse", f"Classé automatiquement : {doc['name']} ({doc['category']})", "#/paperasse/docs", push=False)
         else:
             activity.log(user, "paperasse", f"Document à valider : {info['title']}{' · ' + info['issuer'] if info['issuer'] else ''}",
@@ -202,6 +227,8 @@ def file_doc(doc_id, fields, apprendre=False):
     if not doc:
         raise ValueError("Document introuvable")
     apply_fields(doc, fields)
+    doc["auto"] = bool(fields.get("auto"))  # classé par le classement automatique (et non par toi)
+    doc.pop("doublon_possible", None) if apprendre else None
     folder = folder_for(doc)
     os.makedirs(folder, exist_ok=True)
     src = abs_path(doc)
@@ -463,6 +490,12 @@ def reanalyze(doc_id):
 
 @bp.delete("/api/papers/<doc_id>")
 def delete(doc_id):
+    supprimer(doc_id)
+    return jsonify(ok=True)
+
+
+def supprimer(doc_id):
+    """Retire un document de Paperasse ; son fichier va dans la corbeille de Documents (récupérable)."""
     doc = load()["docs"].get(doc_id)
     if not doc:
         raise ValueError("Document introuvable")
@@ -477,7 +510,6 @@ def delete(doc_id):
             os.remove(p)
         except OSError:
             pass
-    return jsonify(ok=True)
 
 
 @bp.get("/api/papers/<doc_id>/pdf")

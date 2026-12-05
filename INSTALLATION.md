@@ -209,6 +209,17 @@ l'émetteur, la date et le montant. Active ensuite :
 - **Ranger tout seul les papiers sûrs** (onglet « Sur le NAS ») : idem pour ceux trouvés sur le NAS.
 La liste de ce qu'il a appris est en bas de l'onglet « À valider » (avec « oublier » en cas d'erreur).
 
+**Tu ranges toi-même ? Il suit.** Tu peux réorganiser tes papiers directement sur le NAS (déplacer un fichier de
+`Factures/2025` vers `Logement/2025`, en copier un dans un dossier d'année…). Ensuite, onglet **Documents** ›
+**Analyser mes rangements** : Paperasse retrouve les fichiers déplacés, ajoute ceux que tu as copiés, apprend de
+tous tes rangements, met à jour les papiers en attente et te propose de **ranger comme les autres** les papiers du
+même émetteur restés ailleurs (tu coches, il déplace).
+
+**Jamais deux fois le même papier** : un fichier identique (ou au contenu identique) déjà dans Paperasse n'est pas
+ajouté, la copie est mise de côté dans `Documents/.corbeille/Doublons`. Un papier du même émetteur, à la même date
+et du même montant est signalé « doublon possible » dans « À valider ». Le bouton **Doublons** (onglet Documents)
+liste ceux déjà rangés, pour supprimer les copies (corbeille, récupérable).
+
 ## I bis. Bêta home : maison, musique, Plex, Alexa et HomeKit
 
 **Bêta home** : **`http://192.168.1.20:8800/home/`** (onglet **Bêta home** de la page de Bêta). Trois vues, avec le

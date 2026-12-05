@@ -104,3 +104,70 @@ def test_fichier_pose_dans_un_dossier_de_categorie():
     assert doc["status"] == "filed" and doc["category"] == "Logement" and doc["path"].startswith("Logement/2026/")
     assert os.path.exists(os.path.join(paperasse.PAPERS_DIR, doc["path"]))
     assert "plomberie dupont" in reconnaissance.appris()["emetteurs"]  # l'émetteur est appris pour la suite
+
+
+def attendre(job):
+    for _ in range(150):
+        if paperasse._status[job]["done"]:
+            return paperasse._status[job]
+        time.sleep(0.1)
+    raise AssertionError("traitement trop long")
+
+
+def deposer(nom, lignes, categorie=None):
+    tmp = os.path.join(BASE, "entrants", nom)
+    pdf(tmp, lignes)
+    return attendre(paperasse.ingest_file(tmp, "local", "test", preset={"category": categorie, "apprendre": True} if categorie else None))
+
+
+def doc_de(original):
+    return [d for d in paperasse.load()["docs"].values() if d["original"] == original]
+
+
+def test_doublons_a_l_arrivee():
+    import rangements
+    paperasse.start()
+    lignes = ["GARAGE MARTIN", "Facture du 10/01/2026", "Vidange et filtres", "Total TTC 180,00 EUR"]
+    assert deposer("garage.pdf", lignes, "Véhicule")["error"] is None
+    st = deposer("garage-copie.pdf", lignes, "Véhicule")  # le même papier une deuxième fois
+    assert st["step"] == "Déjà dans Paperasse" and not doc_de("garage-copie.pdf")
+    assert os.listdir(os.path.join(paperasse.DOCS_DIR, ".corbeille", "Doublons")) == ["garage-copie.pdf"]
+    # même émetteur, même date, même montant mais fichier différent (nouveau scan) : signalé, pas rangé tout seul
+    deposer("garage-scan.pdf", lignes + ["Merci de votre visite"], "Véhicule")
+    d = doc_de("garage-scan.pdf")[0]
+    assert d["status"] == "inbox" and d["doublon_possible"] == doc_de("garage.pdf")[0]["id"]
+    assert any(gr["genre"] == "probables" for gr in rangements.doublons()) is False  # l'un n'est pas encore rangé
+    paperasse.file_doc(d["id"], {}, apprendre=True)
+    assert any(gr["genre"] == "probables" and len(gr["docs"]) == 2 for gr in rangements.doublons())
+
+
+def test_analyser_mes_rangements():
+    import rangements
+    paperasse.start()
+    deposer("box1.pdf", ["FIBRE DUVAL TELECOM", "Facture du 05/01/2026", "Forfait fibre", "Total TTC 39,99 EUR"], "Factures")
+    deposer("box2.pdf", ["FIBRE DUVAL TELECOM", "Facture du 05/02/2026", "Forfait fibre", "Total TTC 41,99 EUR"], "Factures")
+    deposer("box3.pdf", ["FIBRE DUVAL TELECOM", "Facture du 05/03/2026", "Forfait fibre", "Total TTC 42,99 EUR"], "Factures")
+    d1, d2 = doc_de("box1.pdf")[0], doc_de("box2.pdf")[0]
+    # tu déplaces toi-même deux factures dans Logement sur le NAS (explorateur de fichiers)
+    for d in (d1, d2):
+        vers = os.path.join(paperasse.PAPERS_DIR, "Logement", "2026", os.path.basename(d["path"]))
+        os.makedirs(os.path.dirname(vers), exist_ok=True)
+        os.rename(os.path.join(paperasse.PAPERS_DIR, d["path"]), vers)
+    # et tu copies un papier directement dans un dossier d'année
+    pdf(os.path.join(paperasse.PAPERS_DIR, "Assurances", "2026", "attestation.pdf"),
+        ["MUTUELLE ROCHE", "Attestation d'assurance habitation", "Valable du 01/01/2026 au 31/12/2026"])
+    r = rangements.analyser("local")
+    assert {(x["de"], x["vers"]) for x in r["deplaces"]} == {("Factures", "Logement")} and len(r["deplaces"]) == 2
+    assert doc_de("box1.pdf")[0]["category"] == "Logement" and doc_de("box1.pdf")[0]["path"].startswith("Logement/2026/")
+    assert reconnaissance.appris()["emetteurs"]["fibre duval telecom"]["category"] == "Logement"  # 2 contre 1
+    assert [x["name"] for x in r["a_reclasser"]] == [doc_de("box3.pdf")[0]["name"]]  # la 3e : à ranger comme les autres
+    assert r["nouveaux"] == 1
+    for _ in range(150):
+        if doc_de("attestation.pdf") and doc_de("attestation.pdf")[0]["status"] == "filed":
+            break
+        time.sleep(0.1)
+    assert doc_de("attestation.pdf")[0]["category"] == "Assurances"
+    # « Ranger comme les autres » (route de la page)
+    from app import app
+    rep = app.test_client().post("/api/papers/reclasser", json={"ids": [x["id"] for x in r["a_reclasser"]]}).get_json()
+    assert rep["faits"] == 1 and doc_de("box3.pdf")[0]["category"] == "Logement"
