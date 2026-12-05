@@ -255,6 +255,97 @@ def _lancer(user):
         _etat.update(en_cours=False, etape="", fin=time.time())
 
 
+# --- Tri global : tout relire avec ce qui est appris et proposer les corrections ---------------------------
+
+_retri = {"en_cours": False, "fait": 0, "total": 0, "resultat": None, "fin": None}
+CHAMPS = {"category": "Catégorie", "type": "Type", "issuer": "Émetteur", "date": "Date", "amount": "Montant", "due": "À payer avant"}
+
+
+def retrier(ia=False, ia_max=100):
+    """Relit chaque papier rangé (son texte est gardé) avec ce que Paperasse a appris, les mots-clés et, si demandé,
+    l'IA locale ; renvoie les corrections proposées. Rien n'est changé ici : c'est toi qui appliques."""
+    import paperasse
+    docs = [d for d in _docs().values() if d["status"] == "filed"]
+    _retri.update(total=len(docs), fait=0)
+    propositions, budget = [], ia_max
+    for d in docs:
+        _retri["fait"] += 1
+        texte = paperasse.text(d["id"])
+        if not texte.strip():
+            continue
+        demander_ia = ia and budget > 0 and (d.get("category") == "Autres" or not d.get("issuer"))
+        if demander_ia:
+            budget -= 1
+        info = reconnaissance.reconnaitre(texte, d.get("original") or d.get("name") or "", ia=demander_ia)
+        appris = info["source"] == "appris"
+        changes = {}
+        # catégorie et type : d'après ce qui est appris toujours ; d'après les mots-clés ou l'IA seulement si tu n'as pas
+        # validé ce papier toi-même et que la reconnaissance est au moins probable
+        if info["category"] not in ("Autres", None) and (appris or (not d.get("valide") and info["confidence"] in ("haute", "moyenne"))):
+            if info["category"] != d.get("category"):
+                changes["category"] = [d.get("category"), info["category"]]
+            if info.get("type") and info["type"] != d.get("type") and (appris or d.get("type") in (None, "", "Document")):
+                changes["type"] = [d.get("type"), info["type"]]
+        for k in ("issuer", "date", "amount", "due"):  # ce qui manque est complété
+            if d.get(k) in (None, "") and info.get(k) not in (None, ""):
+                changes[k] = [d.get(k), info[k]]
+        if not changes:
+            continue
+        apres = {**d, **{k: v[1] for k, v in changes.items()}}
+        from datetime import date as _date
+        nom = doctype.suggested_name(apres.get("type") or "Document", apres.get("issuer"),
+                                     _date.fromisoformat(apres["date"]) if apres.get("date") else None, d.get("name") or "")
+        propositions.append({"id": d["id"], "name": d.get("name"), "path": d.get("path"), "source": info["source"],
+                             "changes": {k: {"label": CHAMPS[k], "avant": v[0], "apres": v[1]} for k, v in changes.items()},
+                             "nouveau_nom": nom if any(k in changes for k in ("category", "type", "issuer", "date")) else None})
+    propositions.sort(key=lambda x: (x["source"] != "appris", "category" not in x["changes"], x["name"] or ""))
+    return propositions
+
+
+def _lancer_retri(ia):
+    try:
+        _retri["resultat"] = {"propositions": retrier(ia)}
+    except Exception as e:  # noqa: BLE001
+        _retri["resultat"] = {"erreur": str(e)[:300]}
+        print("tri global", e, flush=True)
+    finally:
+        _retri.update(en_cours=False, fin=time.time())
+
+
+@bp.post("/api/papers/retrier")
+def route_retrier():
+    ia = bool((request.get_json(silent=True) or {}).get("ia"))
+    with _verrou:
+        if not _retri["en_cours"]:
+            _retri.update(en_cours=True, fait=0, total=0, resultat=None)
+            threading.Thread(target=_lancer_retri, args=(ia,), daemon=True).start()
+    return jsonify(_retri)
+
+
+@bp.get("/api/papers/retrier")
+def route_retrier_etat():
+    return jsonify(_retri)
+
+
+@bp.post("/api/papers/retrier/appliquer")
+def route_retrier_appliquer():
+    """Applique les corrections choisies (déplace et renomme les fichiers si besoin)."""
+    import paperasse
+    choix = (request.get_json(silent=True) or {}).get("ids") or []
+    props = {p["id"]: p for p in ((_retri.get("resultat") or {}).get("propositions") or [])}
+    faits = 0
+    for doc_id in choix[:2000]:
+        p = props.get(doc_id)
+        if not p or doc_id not in _docs():
+            continue
+        champs = {k: v["apres"] for k, v in p["changes"].items()}
+        if p.get("nouveau_nom"):
+            champs["name"] = p["nouveau_nom"]
+        paperasse.file_doc(doc_id, champs)
+        faits += 1
+    return jsonify(faits=faits)
+
+
 # --- Routes -------------------------------------------------------------------------------------------
 
 @bp.post("/api/papers/rangements")

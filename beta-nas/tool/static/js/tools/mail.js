@@ -315,6 +315,7 @@ async function openMessage(uid, images = false) {
           ${d.from[0]?.email && !d.security?.trusted && d.security?.level !== "phishing" ? `<button class="ml-addct" data-r="addcontact" title="Ajouter aux contacts">${icon("plus")}Contact</button>` : ""}
           <small class="meta ml-to">À : ${esc(addr(d.to)) || "—"}${d.cc.length ? ` · Cc : ${esc(addr(d.cc))}` : ""}</small></div>
         <small class="meta">${d.date ? new Date(d.date * 1000).toLocaleString("fr-FR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}</small></div></div>
+    ${suggestionsBar(d)}
     ${inviteBanner(d.invite)}
     ${unsubBanner(d.unsubscribe)}
     ${secBanner(d.security)}
@@ -343,13 +344,12 @@ async function openMessage(uid, images = false) {
   $("#ml-read").onclick = async e => {
     const b = e.target.closest("[data-r],[data-save],[data-paper]");
     if (!b) return;
-    if (b.dataset.save || b.dataset.paper) {
-      const dest = b.dataset.paper ? "paperasse" : "nas";
-      try { const r = await api(`/api/mail/${acc.id}/part/save`, { json: { folder, uid: d.uid, n: +(b.dataset.save || b.dataset.paper), dest } }); toast(dest === "nas" ? `Enregistré dans ${r.where}` : "Envoyé à Paperasse : il sera lu et rangé"); }
-      catch (err) { toast(err.message, "err"); }
-      return;
-    }
+    if (b.dataset.save || b.dataset.paper) return ajouterPiece(d, +(b.dataset.save || b.dataset.paper), b.dataset.paper ? "paperasse" : "nas");
     const r = b.dataset.r;
+    if (r === "sug-agenda") return ajouterDates(d);
+    if (r === "sug-colis") return suivreColis(d, +b.dataset.i, b);
+    if (r === "sug-doc") return ajouterPiece(d, +b.dataset.n, b.dataset.dest);
+    if (r === "sug-unsub") { $(".ml-unsub [data-r=unsub]")?.click(); $(".ml-unsub")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
     if (r === "back") return showReader(null);
     if (r === "images") return openMessage(d.uid, true);
     if (r === "unsub") {
@@ -554,6 +554,79 @@ async function answerInvite(d, answer, b) {
       : `Ajouté à ton agenda${r.sent ? " : l'organisateur est prévenu" : ""}`), r.warning ? "err" : "ok");
     openMessage(d.uid);
   } catch (err) { toast(err.message, "err"); b.disabled = false; }
+}
+
+// --- Suggestions en haut du mail : agenda, colis, documents, désinscription ------------------------------
+function suggestionsBar(d) {
+  const a = d.actions;
+  if (!a) return "";
+  const puces = [];
+  if (a.agenda?.length) puces.push(`<button class="ml-sug" data-r="sug-agenda">${icon("calendar")}Ajouter à l'agenda${a.agenda.length > 1 ? ` (${a.agenda.length} dates)` : ""}</button>`);
+  (a.colis || []).forEach((c, i) => puces.push(`<button class="ml-sug" data-r="sug-colis" data-i="${i}">${icon("box")}Suivre le colis ${esc(c.transporteur)} <code>${esc(c.numero)}</code></button>`));
+  (a.documents || []).forEach(doc => {
+    const r = doc.risque?.niveau || "ok";
+    puces.push(`<button class="ml-sug ${r !== "ok" ? "ml-sug-" + r : ""}" data-r="sug-doc" data-n="${doc.n}" data-dest="${doc.paperasse ? "paperasse" : "nas"}"
+      title="${esc((doc.risque?.raisons || []).join(" · "))}">${icon(r === "danger" ? "alert" : doc.paperasse ? "receipt" : "nas")}${doc.paperasse ? "Ajouter à Paperasse" : "Enregistrer sur le NAS"} : ${esc(doc.name)}</button>`);
+  });
+  if (a.desinscrire) puces.push(`<button class="ml-sug" data-r="sug-unsub">${icon("x")}Se désinscrire</button>`);
+  return puces.length ? `<div class="ml-sugs">${puces.join("")}</div>` : "";
+}
+
+const NIVEAU = { ok: ["check", "Aucun risque trouvé"], attention: ["alert", "À vérifier avant de l'ouvrir"], danger: ["alert", "Document dangereux"] };
+async function ajouterPiece(d, n, dest) {
+  // Toujours une vérification d'abord : « veuillez vérifier que le document n'est pas risqué »
+  let v;
+  try { v = await api(`/api/mail/${acc.id}/part/risque?folder=${encodeURIComponent(folder)}&uid=${U(d.uid)}&n=${n}`); }
+  catch (err) { return toast(err.message, "err"); }
+  const [ic, titre] = NIVEAU[v.niveau] || NIVEAU.attention;
+  const m = modal("Vérifie que ce document n'est pas risqué", `<div class="ml-risque ml-risque-${v.niveau}">${icon(ic)}<b>${esc(titre)}</b></div>
+    <p><b>${esc(v.name)}</b> <small class="meta">${sizeStr(v.size)}</small></p>
+    <ul class="ml-raisons">${v.raisons.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+    <p class="hint">Avant de l'ajouter, vérifie que tu connais l'expéditeur et que tu attendais ce document.${v.niveau === "danger" ? " <b>Bêta Tool te conseille de ne pas l'ajouter.</b>" : ""}</p>
+    <div class="modal-foot"><button type="button" class="btn ghost" data-close>Annuler</button><span class="grow"></span>
+      <button class="btn ${v.niveau === "danger" ? "ghost" : ""}" id="ml-ok">${icon("check")}${v.niveau === "ok" ? (dest === "paperasse" ? "Ajouter à Paperasse" : "Enregistrer sur le NAS")
+        : `C'est vérifié, ${dest === "paperasse" ? "ajouter à Paperasse" : "enregistrer sur le NAS"}`}</button></div>`, { ic: "shield" });
+  m.querySelector("#ml-ok").onclick = async () => {
+    try {
+      const r = await api(`/api/mail/${acc.id}/part/save`, { json: { folder, uid: d.uid, n, dest } });
+      closePanel(); toast(dest === "nas" ? `Enregistré dans ${r.where}` : "Envoyé à Paperasse : il sera lu et rangé");
+    } catch (err) { toast(err.message, "err"); }
+  };
+}
+
+async function suivreColis(d, i, bouton) {
+  const c = d.actions.colis[i];
+  try {
+    await api("/api/colis", { json: { number: c.numero, carrier: c.code, label: (d.from[0]?.name || d.subject || "Colis").slice(0, 60) } });
+    toast(`Colis ${c.numero} suivi : tu seras prévenu à chaque étape`);
+    bouton.remove();
+  } catch (err) { toast(err.message, "err"); }
+}
+
+async function ajouterDates(d) {
+  const dates = d.actions.agenda;
+  const cals = ((await api("/api/agenda").catch(() => ({ calendars: [] }))).calendars || []).filter(c => !c.readonly);
+  const quand = c => new Date(c.start).toLocaleString("fr-FR", c.allday ? { weekday: "long", day: "numeric", month: "long" } : { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  const titre = (d.subject || "Événement").replace(/^((re|tr|fwd?)\s*:\s*)+/i, "");
+  const m = modal("Ajouter à l'agenda", `<form><p class="hint" style="margin-top:0">${dates.length > 1 ? "Plusieurs dates dans ce mail : coche celles à ajouter (une ou plusieurs)." : "Date trouvée dans ce mail :"}</p>
+    <div class="ml-dates">${dates.map((c, i) => `<label class="check ml-date"><input type="checkbox" name="d" value="${i}" ${i === 0 ? "checked" : ""}>
+      <span><b>${esc(quand(c))}</b><small class="meta">« ${esc(c.text)} »</small></span></label>`).join("")}</div>
+    <label class="field">Titre</label><input type="text" name="titre" value="${esc(titre)}">
+    ${cals.length > 1 ? `<label class="field">Agenda</label><select name="cal">${cals.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select>` : ""}
+    <div class="modal-foot"><button type="button" class="btn ghost" data-autre>${icon("edit")}Autre date…</button><span class="grow"></span><button class="btn">${icon("check")}Ajouter</button></div></form>`, { ic: "calendar" });
+  m.querySelector("[data-autre]").onclick = () => { closePanel(); setTimeout(() => mailToEvent(d), 250); };
+  m.querySelector("form").onsubmit = async e => {
+    e.preventDefault();
+    const f = e.target, choisies = [...f.querySelectorAll("[name=d]:checked")].map(x => dates[+x.value]);
+    if (!choisies.length) return toast("Coche au moins une date", "err");
+    const notes = `D'après le mail de ${who(d.from)} : ${d.subject || ""}`;
+    let ok = 0;
+    for (const c of choisies) {
+      try { await api("/api/agenda/events", { json: { title: f.titre.value || titre, start: c.start, end: c.end, allday: c.allday, notes, ...(f.cal ? { cal: f.cal.value } : {}) } }); ok++; }
+      catch (err) { toast(err.message, "err"); }
+    }
+    if (ok) { closePanel(); toast(`${ok} événement${ok > 1 ? "s" : ""} ajouté${ok > 1 ? "s" : ""} à l'agenda`); }
+  };
 }
 
 async function mailToEvent(d) {

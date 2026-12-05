@@ -214,12 +214,21 @@ def answer_invite(acc_id):
 
 @bp.get("/api/mail/<acc_id>/event-suggest")
 def event_suggest(acc_id):
-    import datefr
     acc = mail.account(acc_id)
-    folder, uid = request.args.get("folder") or "INBOX", str(int(request.args["uid"]))
-    with mail.session(acc) as c:
-        mail.select(c, folder)
-        msg = email.message_from_bytes(mail.raw_message(acc, c, folder, uid), policy=email.policy.default)
+    import graphmail
+    if graphmail.est_graph(acc):
+        msg = graphmail.message_email(acc, request.args["uid"])
+    else:
+        folder, uid = request.args.get("folder") or "INBOX", str(int(request.args["uid"]))
+        with mail.session(acc) as c:
+            mail.select(c, folder)
+            msg = email.message_from_bytes(mail.raw_message(acc, c, folder, uid), policy=email.policy.default)
+    return jsonify(dates_du_mail(msg))
+
+
+def dates_du_mail(msg):
+    """Les dates et heures d'un mail (rendez-vous, livraison, échéance…) : {title, notes, candidates}."""
+    import datefr
     _, text, _ = mail.body_of(msg)
     if not text:
         html_part = msg.get_body(preferencelist=("html",))
@@ -240,7 +249,7 @@ def event_suggest(acc_id):
             out.append({"allday": False, "start": s.strftime("%Y-%m-%dT%H:%M"), "end": (s + timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M"), "text": f["text"]})
     who = mail.dec(msg["From"])
     excerpt = re.sub(r"\n{3,}", "\n\n", "\n".join(l for l in text.splitlines() if not l.startswith(">")).strip())[:600]
-    return jsonify(title=subject or "Événement", notes=f"D'après le mail de {who} :\n{excerpt}", candidates=out)
+    return {"title": subject or "Événement", "notes": f"D'après le mail de {who} :\n{excerpt}", "candidates": out}
 
 
 # --- Envoi programmé ---------------------------------------------------------------------------------------

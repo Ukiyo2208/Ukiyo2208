@@ -165,6 +165,7 @@ services:
       - BETA_TOKEN=${BETA_TOKEN} # pour envoyer au bot Discord
       - HA_COMPTE=${BETA_TOOL_COMPTE:-}
       - BETA_TOOL_LIEN=${BETA_TOOL_LIEN:-}
+      - IMMICH_URL=http://immich-server:2283 # outil « Photos (Immich) » (si Immich est installé)
     extra_hosts:
       - "host.docker.internal:host-gateway" # pour joindre Home Assistant
     restart: unless-stopped

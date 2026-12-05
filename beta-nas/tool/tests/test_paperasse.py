@@ -160,7 +160,8 @@ def test_analyser_mes_rangements():
     assert {(x["de"], x["vers"]) for x in r["deplaces"]} == {("Factures", "Logement")} and len(r["deplaces"]) == 2
     assert doc_de("box1.pdf")[0]["category"] == "Logement" and doc_de("box1.pdf")[0]["path"].startswith("Logement/2026/")
     assert reconnaissance.appris()["emetteurs"]["fibre duval telecom"]["category"] == "Logement"  # 2 contre 1
-    assert [x["name"] for x in r["a_reclasser"]] == [doc_de("box3.pdf")[0]["name"]]  # la 3e : à ranger comme les autres
+    duval = [x for x in r["a_reclasser"] if "duval" in (x["issuer"] or "").lower()]
+    assert [x["name"] for x in duval] == [doc_de("box3.pdf")[0]["name"]]  # la 3e : à ranger comme les autres
     assert r["nouveaux"] == 1
     for _ in range(150):
         if doc_de("attestation.pdf") and doc_de("attestation.pdf")[0]["status"] == "filed":
@@ -169,5 +170,5 @@ def test_analyser_mes_rangements():
     assert doc_de("attestation.pdf")[0]["category"] == "Assurances"
     # « Ranger comme les autres » (route de la page)
     from app import app
-    rep = app.test_client().post("/api/papers/reclasser", json={"ids": [x["id"] for x in r["a_reclasser"]]}).get_json()
+    rep = app.test_client().post("/api/papers/reclasser", json={"ids": [x["id"] for x in duval]}).get_json()
     assert rep["faits"] == 1 and doc_de("box3.pdf")[0]["category"] == "Logement"

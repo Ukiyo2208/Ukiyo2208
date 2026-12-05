@@ -241,6 +241,8 @@ def file_doc(doc_id, fields, apprendre=False):
     doc.update(path=os.path.relpath(dest, PAPERS_DIR), name=os.path.basename(dest), status="filed", filed=time.time())
     save_doc(doc)
     if apprendre:
+        doc["valide"] = True  # classé ou corrigé par toi : le tri global ne le contredit pas sur de simples mots-clés
+        save_doc(doc)
         reconnaissance.apprendre(doc.get("category"), doc.get("type"), doc.get("issuer"))
     try:
         import files

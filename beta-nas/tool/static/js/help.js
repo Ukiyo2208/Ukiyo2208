@@ -302,6 +302,19 @@ export const HELP = {
     ],
     faq: [],
   },
+  immich: {
+    title: "Tuto · Photos (Immich)", icon: "image", tile: "bleu",
+    lead: "Les photos et vidéos de ton téléphone, sauvegardées gratuitement par Immich, à regarder ici.",
+    steps: [
+      ["Relier", "Dans Immich (port 2283) : avatar › Paramètres du compte › Clés API › Nouvelle clé. Colle-la dans cet outil (une fois)."],
+      ["Chronologie", "Toutes tes photos, des plus récentes aux plus anciennes, par mois ; la suite se charge en descendant."],
+      ["Albums", "Les albums créés dans Immich, avec leur couverture."],
+      ["Visionneuse", "Clique sur une photo ; flèches du clavier ou balayage pour passer à la suivante. Les vidéos se lisent directement."],
+      ["Favoris", "L'étoile de la visionneuse met une photo en favori (aussi dans Immich)."],
+    ],
+    tips: ["La clé d'API reste sur le NAS : ton navigateur ne la voit jamais.", "Chaque compte Bêta Tool relie son propre compte Immich."],
+    faq: [["Où sont mes photos ?", "Dans le dossier IMMICH_PHOTOS du NAS (réglé par l'installateur), gérées par Immich."]],
+  },
   photos: {
     title: "Tuto · Album photo", icon: "camera", tile: "ambre",
     lead: "Toutes tes photos et vidéos rangées par date de prise de vue.",

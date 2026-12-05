@@ -215,6 +215,16 @@ La liste de ce qu'il a appris est en bas de l'onglet « À valider » (avec « o
 tous tes rangements, met à jour les papiers en attente et te propose de **ranger comme les autres** les papiers du
 même émetteur restés ailleurs (tu coches, il déplace).
 
+**Tri global** : onglet Documents › **Tout retrier**. Paperasse relit tous tes papiers avec ce qu'il a appris (et,
+si tu coches la case, l'IA locale pour ceux qu'il ne reconnaît pas), puis te montre les corrections : catégorie,
+type, émetteur, date ou montant manquants, nouveau nom. Tu coches ce que tu acceptes, il applique. Les papiers que tu
+as classés toi-même ne sont corrigés que d'après ce qu'il a appris de toi.
+
+**Dans les mails** (Bêta Tool › Mails), une barre en haut du mail ouvert propose d'un clic : **ajouter à l'agenda**
+(une ou plusieurs dates trouvées dans le mail), **suivre le colis**, **ajouter le document** à Paperasse ou au NAS
+(toujours après une fenêtre « Vérifie que ce document n'est pas risqué » : faux mail, programme déguisé, PDF avec
+JavaScript, macros, archive protégée…) et **se désinscrire** d'une newsletter.
+
 **Jamais deux fois le même papier** : un fichier identique (ou au contenu identique) déjà dans Paperasse n'est pas
 ajouté, la copie est mise de côté dans `Documents/.corbeille/Doublons`. Un papier du même émetteur, à la même date
 et du même montant est signalé « doublon possible » dans « À valider ». Le bouton **Doublons** (onglet Documents)
@@ -324,6 +334,10 @@ comme Google Photos mais chez toi) :
 1. Ouvre `http://192.168.1.20:2283` et crée ton compte (le premier compte est administrateur).
 2. Installe l'appli **Immich** (App Store ou Play Store), adresse du serveur `http://192.168.1.20:2283`.
 3. Active la **sauvegarde en arrière-plan** : toutes les photos et vidéos partent sur le NAS (dossier `IMMICH_PHOTOS`).
+
+4. Pour regarder tes photos **dans Bêta Tool** (outil **Photos (Immich)** : chronologie, albums, favoris,
+   visionneuse, vidéos) : dans Immich, avatar › Paramètres du compte › Clés API › Nouvelle clé, puis colle-la dans
+   l'outil (une fois). La clé reste sur le NAS.
 
 Autres solutions gratuites : l'appli **UGREEN NAS** (sauvegarde des photos), **FolderSync** sur Android (version
 gratuite, vers le dossier WebDAV de Bêta Tool › Téléphones), **Documents** de Readdle sur iPhone (WebDAV).

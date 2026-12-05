@@ -14,7 +14,7 @@ export const THEMES = [
   ["quotidien", "Au quotidien", "sun", "ambre", ["journee", "agenda", "taches", "recettes", "inventaire", "entretien", "sante"]],
   ["communication", "Mails, contacts et colis", "mail", "bleu-vert", ["mails", "contacts", "colis"]],
   ["argent", "Argent et papiers", "receipt", "vert", ["budget", "patrimoine", "immo", "prix", "paperasse", "scanner"]],
-  ["medias", "Vidéos, musique et photos", "play", "rose", ["telecharger", "abonnements", "medias", "photos"]],
+  ["medias", "Vidéos, musique et photos", "play", "rose", ["telecharger", "abonnements", "medias", "photos", "immich"]],
   ["creation", "Retouche et transcription", "wand", "violet", ["video", "image", "transcription", "traduction"]],
   ["bureau", "Documents et bureautique", "briefcase", "bleu", ["convertir", "pdf", "work", "notes", "questionnaires"]],
   ["fichiers", "Fichiers et sauvegardes", "folder", "", ["fichiers", "drop", "decompresser", "stockage", "sauvegardes", "sauvegarde-tel"]],
@@ -36,6 +36,8 @@ export const TOOLS = [
     desc: "Regarde tes vidéos et écoute ta musique, même sur téléphone.", chips: ["Vidéos", "Musique", "Playlist"] },
   { id: "photos", name: "Album photo", icon: "camera", tile: "ambre", cat: "medias", load: () => import("./tools/photos.js"),
     desc: "Tes photos rangées par date, avec partage d'album.", chips: ["Chronologie", "Albums", "Partage"] },
+  { id: "immich", name: "Photos (Immich)", icon: "image", tile: "bleu", cat: "medias", load: () => import("./tools/immich.js"),
+    desc: "Les photos et vidéos de ton téléphone sauvegardées par Immich : chronologie, albums, favoris.", chips: ["Chronologie", "Albums", "Favoris"] },
 
   { id: "convertir", name: "Convertisseur", icon: "convert", tile: "violet", cat: "documents", view: "convertir",
     desc: "Vidéo, audio, image, document, e-book… plus de 60 formats.", chips: ["MP4 → MP3", "HEIC → JPG", "Word → PDF"] },

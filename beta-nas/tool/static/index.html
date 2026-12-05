@@ -34,6 +34,7 @@
     <img src="brand/apple-touch-icon.png" alt="">
     <span><strong>Bêta Tool<span class="badge">bêta</span></strong><small>Ta boîte à outils NAS</small></span>
   </a>
+  <a class="retour-beta" data-beta href="/" title="Revenir sur le site de Bêta (accueil, domotique, papiers)"><i data-icon="left"></i><span>Accueil de Bêta</span></a>
   <button class="search-btn" data-search><i data-icon="search"></i><span>Rechercher…</span><kbd>Ctrl K</kbd></button>
   <nav class="nav" id="nav"></nav>
   <div class="spacer"></div>
@@ -47,11 +48,14 @@
       <img src="brand/apple-touch-icon.png" alt="">
       <strong>Bêta Tool<span class="badge">bêta</span></strong>
     </a>
+    <a class="icon-btn" data-beta href="/" title="Accueil de Bêta"><i data-icon="home"></i></a>
     <button class="icon-btn" data-search title="Rechercher"><i data-icon="search"></i></button>
     <button class="icon-btn" data-voice title="Commande vocale"><i data-icon="mic"></i></button>
     <button class="icon-btn bell" data-bell title="Notifications"><i data-icon="bell"></i><span class="dotcount" hidden></span></button>
     <button class="icon-btn" data-help title="Aide"><i data-icon="help"></i></button>
   </header>
+  <script>/* Retour au site de Bêta (même adresse, port 8800) */
+    document.querySelectorAll("[data-beta]").forEach(a => { a.href = location.protocol + "//" + location.hostname + ":8800/"; });</script>
   <div class="deskbar">
     <button class="icon-btn" data-voice title="Commande vocale"><i data-icon="mic"></i></button>
     <button class="icon-btn bell" data-bell title="Notifications"><i data-icon="bell"></i><span class="dotcount" hidden></span></button>

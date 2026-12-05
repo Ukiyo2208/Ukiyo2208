@@ -532,6 +532,13 @@ def unsubscribe_info(msg, html_body):
 def read(acc, c, folder, uid):
     raw = raw_message(acc, c, folder, uid)
     msg = email.message_from_bytes(raw, policy=email.policy.default)
+    out = _lire(acc, msg, folder, uid)
+    import mailactions
+    out["actions"] = mailactions.suggestions(acc, msg, out)
+    return out
+
+
+def _lire(acc, msg, folder, uid):
     body, text, remote = body_of(msg)
     trusted, blocked = trust_lists(acc["owner"])
     v = judge(msg, trusted, blocked)
@@ -884,6 +891,29 @@ def part(acc_id):
     return Response(data or b"", mimetype=ctype if inline else "application/octet-stream", headers={
         "Content-Disposition": f"{'inline' if inline else 'attachment'}; filename*=UTF-8''{quote(name)}",
         "Content-Security-Policy": "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'", "X-Content-Type-Options": "nosniff"})
+
+
+def piece_jointe(acc, folder, uid, n):
+    """(nom, type, contenu, niveau de sécurité du mail) d'une pièce jointe, compte classique ou pro."""
+    import graphmail
+    if graphmail.est_graph(acc):
+        nom, ctype, data = graphmail.piece(acc, str(uid), int(n))
+        return nom, ctype, data, "ok"
+    with session(acc) as c:
+        select(c, folder)
+        msg = email.message_from_bytes(raw_message(acc, c, folder, str(int(uid))), policy=email.policy.default)
+    p = part_by_index(msg, int(n))
+    trusted, blocked = trust_lists(acc["owner"])
+    return dec(p.get_filename()) or "piece-jointe", p.get_content_type(), p.get_payload(decode=True) or b"", judge(msg, trusted, blocked)["level"]
+
+
+@bp.get("/api/mail/<acc_id>/part/risque")
+def part_risk(acc_id):
+    """Vérifie qu'une pièce jointe n'est pas risquée avant de l'ajouter (Paperasse, NAS)."""
+    import mailactions
+    acc = account(acc_id)
+    nom, _, data, niveau = piece_jointe(acc, request.args.get("folder") or "INBOX", request.args["uid"], request.args["n"])
+    return jsonify(name=nom, size=len(data), **mailactions.risque_contenu(nom, data, niveau))
 
 
 @bp.post("/api/mail/<acc_id>/part/save")

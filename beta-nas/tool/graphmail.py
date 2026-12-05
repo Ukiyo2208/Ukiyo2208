@@ -165,13 +165,40 @@ def read(acc, dossier, uid, marquer_lu=False):
         except ValueError:
             pass
     r = _resume(m)
-    return {**r, "folder": dossier, "cc": [_adresse(x) for x in m.get("ccRecipients") or []],
+    lu = {**r, "folder": dossier, "cc": [_adresse(x) for x in m.get("ccRecipients") or []],
             "reply_to": [_adresse(x) for x in m.get("replyTo") or []], "message_id": m.get("internetMessageId") or "", "references": "",
             "html": corps, "text": re.sub(r"<[^>]+>", " ", corps)[:200000], "remote_images": bool(mail.REMOTE.search(corps)),
             "attachments": [{"n": i, "name": p.get("name") or "piece-jointe", "size": p.get("size", 0), "type": p.get("contentType")}
                             for i, p in enumerate(x for x in jointes if not x.get("isInline"))],
             "unsubscribe": None, "invite": None, "readonly": True, "can_move": peut_ranger(acc),
             "security": {"level": r.get("security", {}).get("level", "ok"), "reasons": r.get("security", {}).get("reasons", []), "score": 0, "trusted": False}}
+    try:
+        import mailactions
+        lu["actions"] = mailactions.suggestions(acc, message_email(acc, uid), lu)
+    except Exception as e:  # noqa: BLE001
+        print("suggestions", e)
+    return lu
+
+
+
+def message_email(acc, uid):
+    """Le mail sous forme d'email.message (objet, expéditeur, date, corps HTML) : pour repérer les dates et colis."""
+    from email.message import EmailMessage
+    from email.utils import format_datetime
+    m = _appel(acc, "GET", f"/me/messages/{quote(uid, safe='')}", params={"$select": "subject,from,receivedDateTime,body"})
+    msg = EmailMessage()
+    msg["Subject"] = m.get("subject") or ""
+    de = _adresse(m.get("from"))
+    msg["From"] = f"{de['name']} <{de['email']}>" if de["email"] else de["name"]
+    if m.get("receivedDateTime"):
+        msg["Date"] = format_datetime(datetime.fromisoformat(m["receivedDateTime"].replace("Z", "+00:00")))
+    corps = (m.get("body") or {}).get("content") or ""
+    if (m.get("body") or {}).get("contentType") == "html":
+        msg.set_content(re.sub(r"<[^>]+>", " ", corps))
+        msg.add_alternative(corps, subtype="html")
+    else:
+        msg.set_content(corps)
+    return msg
 
 
 def piece(acc, uid, n):

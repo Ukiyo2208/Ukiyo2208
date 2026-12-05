@@ -259,6 +259,7 @@ async function docs(el, base) {
     </aside>
     <div class="grow" style="min-width:0">
       <div class="pp-outils"><button class="btn ghost small" id="pp-ranger" title="Retrouve les fichiers que tu as déplacés sur le NAS, apprend de tous tes rangements et propose de ranger pareil les papiers semblables">${icon("sparkles")}Analyser mes rangements</button>
+        <button class="btn ghost small" id="pp-retrier" title="Relit tous tes papiers avec tout ce que Paperasse a appris et propose les corrections">${icon("refresh")}Tout retrier</button>
         <button class="btn ghost small" id="pp-doublons">${icon("copy")}Doublons</button></div>
       <div class="pp-search"><div class="search-box grow">${icon("search")}<input type="search" id="pp-q" placeholder="Chercher dans le texte de tes documents (ex. « kWh », « Orange », « 2025 »)" value="${esc(filters.q)}"></div>
         <select id="pp-year"><option value="">Toutes les années</option>${d.counts.years.map(y => `<option ${filters.year === y ? "selected" : ""}>${y}</option>`).join("")}</select></div>
@@ -274,6 +275,7 @@ async function docs(el, base) {
   el.querySelectorAll("[data-cat]").forEach(b => b.onclick = () => { filters.category = b.dataset.cat; docs(el, base); });
   $("#pp-ranger").onclick = () => analyserRangements(el, base);
   $("#pp-doublons").onclick = () => voirDoublons(el, base);
+  $("#pp-retrier").onclick = () => toutRetrier(el, base);
   $("#pp-year").onchange = e => { filters.year = e.target.value; docs(el, base); };
   let t;
   $("#pp-q").oninput = e => { clearTimeout(t); t = setTimeout(() => { filters.q = e.target.value.trim(); docs(el, base).then(() => { const i = $("#pp-q"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 350); };
@@ -315,6 +317,48 @@ async function analyserRangements(el, base) {
   });
   m.querySelector("#pp-voir-doublons")?.addEventListener("click", () => { closePanel(); voirDoublons(el, base); });
   docs(el, base);
+}
+
+// --- Tri global : tout relire avec ce que Paperasse a appris, proposer les corrections, appliquer au choix ------
+async function toutRetrier(el, base) {
+  const q = modal("Tout retrier", `<form><p class="hint" style="margin-top:0">Paperasse relit <b>tous</b> tes papiers rangés avec ce qu'il a appris de tes rangements
+      (émetteurs, catégories) et ses mots-clés, puis te montre ce qu'il changerait : catégorie, type, émetteur, date ou montant manquants, nom du fichier.
+      <b>Rien ne bouge sans ton accord.</b> Les papiers que tu as classés toi-même ne sont corrigés que d'après ce qu'il a appris.</p>
+    <label class="check"><input type="checkbox" name="ia"><span>Demander aussi à l'IA locale pour les papiers non reconnus (plus juste, mais plus lent : jusqu'à 100 papiers)</span></label>
+    <div class="modal-foot"><button type="button" class="btn ghost" data-close>Annuler</button><span class="grow"></span><button class="btn">${icon("refresh")}Lancer le tri global</button></div></form>`, { ic: "refresh" });
+  const ia = await new Promise(ok => { q.querySelector("form").onsubmit = e => { e.preventDefault(); ok(e.target.ia.checked); closePanel(); }; q.addEventListener("closed", () => ok(null)); });
+  if (ia === null) return;
+  const b = $("#pp-retrier");
+  b.disabled = true;
+  let e = await api("/api/papers/retrier", { json: { ia } }).catch(err => { toast(err.message, "err"); return null; });
+  while (e && e.en_cours) {
+    b.innerHTML = `<span class="spinner" style="width:14px;height:14px;border-width:2px"></span>${e.total ? `${e.fait} / ${e.total}` : "Lecture…"}`;
+    await new Promise(ok => setTimeout(ok, 1200));
+    e = await api("/api/papers/retrier").catch(() => null);
+  }
+  b.disabled = false; b.innerHTML = `${icon("refresh")}Tout retrier`;
+  const r = e?.resultat;
+  if (!r) return;
+  if (r.erreur) return toast(r.erreur, "err");
+  const props = r.propositions;
+  const val = (k, v) => v == null || v === "" ? "—" : k === "amount" ? money(+v) : ["date", "due"].includes(k) ? fmtDate(v) : esc(v);
+  const m = modal("Tri global : corrections proposées", props.length ? `<p class="hint" style="margin-top:0">${props.length} papier${props.length > 1 ? "s" : ""} à corriger.
+      Ceux marqués « appris » suivent tes propres rangements. Décoche ce que tu veux garder tel quel.</p>
+    <label class="check"><input type="checkbox" id="pp-tout" checked> Tout cocher</label>
+    <div class="pp-retri">${props.map(x => `<label class="pp-retri-l"><input type="checkbox" value="${esc(x.id)}" checked>
+      <img src="/api/papers/${esc(x.id)}/thumb" alt="" loading="lazy">
+      <span class="grow"><b>${esc(x.name)}</b> <small class="pill-${x.source === "appris" ? "ok" : "warn"}">${x.source === "appris" ? "appris" : esc(x.source)}</small>
+        ${Object.entries(x.changes).map(([k, c]) => `<small>${esc(c.label)} : ${val(k, c.avant)} → <b>${val(k, c.apres)}</b></small>`).join("")}
+        ${x.nouveau_nom ? `<small class="meta">Nouveau nom : ${esc(x.nouveau_nom)}</small>` : ""}</span></label>`).join("")}</div>
+    <div class="modal-foot"><span class="grow"></span><button class="btn" id="pp-retri-ok">${icon("check")}Appliquer la sélection</button></div>`
+    : `<div class="empty">${icon("check")}<b>Tout est déjà bien trié</b>Paperasse n'a rien trouvé à corriger avec ce qu'il sait.</div>`, { ic: "refresh", large: true });
+  m.querySelector("#pp-tout")?.addEventListener("change", ev => m.querySelectorAll(".pp-retri input").forEach(i => { i.checked = ev.target.checked; }));
+  m.querySelector("#pp-retri-ok")?.addEventListener("click", async () => {
+    const ids = [...m.querySelectorAll(".pp-retri input:checked")].map(i => i.value);
+    if (!ids.length) return toast("Coche au moins un papier", "err");
+    const x = await api("/api/papers/retrier/appliquer", { json: { ids } }).catch(err => { toast(err.message, "err"); return null; });
+    if (x) { toast(`${x.faits} papier${x.faits > 1 ? "s" : ""} corrigé${x.faits > 1 ? "s" : ""} et rangé${x.faits > 1 ? "s" : ""}`); closePanel(); docs(el, base); }
+  });
 }
 
 async function voirDoublons(el, base) {

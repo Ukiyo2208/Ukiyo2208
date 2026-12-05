@@ -20,6 +20,7 @@ TOOLS = {
     "drop": (["/api/drop", "/d/", "/api/public/drop"], True),
     "medias": (["/api/media"], True),
     "photos": (["/api/photos"], True),
+    "immich": (["/api/immich"], True),
     "video": (["/api/video"], True),
     "image": (["/api/image"], True),
     "transcription": (["/api/transcribe"], True),
