@@ -161,6 +161,13 @@ Le serveur CalDAV [Radicale](https://radicale.org) (GPL v3) est intégré à Bê
 - **Thunderbird, Calendrier macOS, Outlook (avec extension)** : agenda CalDAV avec `http://IP-DU-NAS:8080/dav/`.
 
 L'agenda « Famille » est partagé par tous les comptes. Les fichiers sont dans `/data/agenda` (à sauvegarder).
+
+**Tâches ↔ Rappels** (`tool/taches_dav.py`) : chaque liste de Tâches est aussi une liste de rappels CalDAV (VTODO), dans
+le même compte que l'agenda : l'appli **Rappels** de l'iPhone (ou Thunderbird, jtx Board/Tasks.org avec DAVx⁵) les
+affiche. Synchronisation dans les deux sens, après chaque changement et toutes les 30 secondes : texte, notes,
+échéance, fait, étoile (priorité haute), répétition. Une liste partagée apparaît chez chaque compte ; une liste créée
+dans Rappels devient une liste perso ; si une tâche change des deux côtés en même temps, la version du téléphone
+l'emporte. Les agendas d'événements ne s'affichent plus dans Rappels.
 Hors de la maison, passe par une adresse en HTTPS ou par le VPN.
 
 ## Mails et agendas raccordés (comptes en ligne)

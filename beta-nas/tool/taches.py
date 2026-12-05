@@ -113,6 +113,40 @@ def _clean(f, user, old=None):
     return it
 
 
+def cocher(lst, it, user, notify):
+    """Coche une tâche (page ou téléphone). Tâche répétée : renvoie la suivante, à insérer avant elle."""
+    it.update(done=True, done_at=time.time(), done_by=user)
+    follow = None
+    if it.get("repeat"):
+        nxt = next_due(it.get("due"), it["repeat"])
+        if nxt:
+            while nxt < date.today():
+                nxt = next_due(nxt.isoformat(), it["repeat"])
+            follow = {k: v for k, v in it.items() if k not in ("uid", "fichier")} | {
+                "id": uuid.uuid4().hex[:8], "done": False, "done_at": None, "done_by": None, "due": nxt.isoformat(), "created": time.time()}
+            it["repeat"] = ""
+            it["repeated"] = True
+    if lst.get("shared") and it.get("by") and it["by"] != user:
+        notify.append((it["by"], f"{user} a fait : {it['text']}", f"#/taches/{lst['id']}"))
+    return follow
+
+
+def _dav():
+    """Un changement dans la page part vers Rappels (iPhone) et les autres applis CalDAV."""
+    import taches_dav
+    taches_dav.planifier()
+
+
+def _depuis_telephone():
+    """Avant d'afficher : ce qui a changé sur le téléphone."""
+    import taches_dav
+    try:
+        if taches_dav.actif():
+            taches_dav.synchroniser()
+    except Exception as e:  # noqa: BLE001
+        print("tâches ↔ rappels", e, flush=True)
+
+
 def brief(user, today):
     """Tâches du jour et en retard, pour « Ma journée » (les miennes ou celles confiées à personne)."""
     out = []
@@ -169,6 +203,7 @@ def count(user):
 def lists():
     user = g.user["name"]
     _defaults(user)
+    _depuis_telephone()
     d = load()
     return jsonify(lists=[public(l, user) for l in d["lists"] if visible(l, user)], members=members(), repeats=REPEATS, me=user)
 
@@ -176,6 +211,7 @@ def lists():
 @bp.get("/api/tasks/<lid>")
 def get_list(lid):
     user = g.user["name"]
+    _depuis_telephone()
     lst = _find(load(), lid, user)
     return jsonify(public(lst, user) | {"items": lst["items"]})
 
@@ -189,6 +225,7 @@ def create_list():
     lst = {"id": uuid.uuid4().hex[:8], "name": name, "color": f.get("color") if f.get("color") in COLORS else "bleu",
            "icon": str(f.get("icon") or "check")[:20], "owner": user, "shared": bool(f.get("shared")), "items": []}
     store.update("taches", {"lists": []}, lambda d: d["lists"].append(lst))
+    _dav()
     return jsonify(public(lst, user))
 
 
@@ -209,6 +246,7 @@ def edit_list(lid):
         if f.get("clear_done"):
             lst["items"] = [i for i in lst["items"] if not i.get("done")]
     store.update("taches", {"lists": []}, go)
+    _dav()
     return jsonify(ok=True)
 
 
@@ -222,6 +260,7 @@ def delete_list(lid):
             raise PermissionError("Seule la personne qui a créé la liste peut la supprimer")
         d["lists"].remove(lst)
     store.update("taches", {"lists": []}, go)
+    _dav()
     return jsonify(ok=True)
 
 
@@ -238,6 +277,7 @@ def add_item(lid):
     store.update("taches", {"lists": []}, go)
     if it.get("assignee") and it["assignee"] != user:
         activity.log(it["assignee"], "taches", f"{user} te confie : {it['text']} ({lst_name[0]})", f"#/taches/{lid}")
+    _dav()
     return jsonify(it)
 
 
@@ -254,23 +294,15 @@ def edit_item(lid, iid):
         before = it.get("assignee")
         new = _clean(f, user, it)
         if "done" in f:
-            new["done"] = bool(f["done"])
-            new["done_at"] = time.time() if new["done"] else None
-            new["done_by"] = user if new["done"] else None
-            if new["done"] and not it.get("done") and new.get("repeat"):  # tâche répétée : la suivante arrive
-                nxt = next_due(new.get("due"), new["repeat"])
-                if nxt:
-                    while nxt < date.today():
-                        nxt = next_due(nxt.isoformat(), new["repeat"])
-                    follow = {**new, "id": uuid.uuid4().hex[:8], "done": False, "done_at": None, "done_by": None, "due": nxt.isoformat(), "created": time.time()}
+            if f["done"] and not it.get("done"):
+                follow = cocher(lst, new, user, notify)
+                if follow:
                     lst["items"].insert(lst["items"].index(it), follow)
                     out["next"] = follow
-                    new["repeat"] = ""
-                    new["repeated"] = True
-            if new["done"] and lst.get("shared") and it.get("by") and it["by"] != user:
-                notify.append((it["by"], f"{user} a fait : {it['text']}"))
+            elif not f["done"]:
+                new.update(done=False, done_at=None, done_by=None)
         if new.get("assignee") and new["assignee"] != before and new["assignee"] != user:
-            notify.append((new["assignee"], f"{user} te confie : {new['text']} ({lst['name']})"))
+            notify.append((new["assignee"], f"{user} te confie : {new['text']} ({lst['name']})", f"#/taches/{lid}"))
         it.clear()
         it.update(new)
         out["item"] = it
@@ -278,8 +310,9 @@ def edit_item(lid, iid):
             lst["items"].remove(it)
             lst["items"].insert(max(0, min(int(f["move"]), len(lst["items"]))), it)
     store.update("taches", {"lists": []}, go)
-    for who, text in notify:
-        activity.log(who, "taches", text, f"#/taches/{lid}")
+    for who, text, lien in notify:
+        activity.log(who, "taches", text, lien)
+    _dav()
     return jsonify(out)
 
 
@@ -291,6 +324,7 @@ def delete_item(lid, iid):
         lst = _find(d, lid, user)
         lst["items"] = [i for i in lst["items"] if i["id"] != iid]
     store.update("taches", {"lists": []}, go)
+    _dav()
     return jsonify(ok=True)
 
 
@@ -302,4 +336,5 @@ def quick_add(user, text, list_name=None):
     lst = next((l for l in lists_ if list_name and l["name"].lower() == list_name.lower()), None) or lists_[0]
     it = _clean({"text": text, "notes": "", "assignee": "", "due": "", "repeat": ""}, user)
     store.update("taches", {"lists": []}, lambda x: next(l for l in x["lists"] if l["id"] == lst["id"])["items"].insert(0, it))
+    _dav()
     return lst["name"], it

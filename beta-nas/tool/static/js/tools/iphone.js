@@ -17,12 +17,12 @@ export async function render(root) {
     ${!e.comptes ? `<div class="card ip-alerte">${icon("lock")}<span>Calendrier, Contacts et Fichiers demandent des <b>comptes</b> (Réglages › Comptes) : chaque personne se connecte avec les siens.</span></div>` : ""}
     <div class="ip-grille">
     ${carte("calendar", "bleu", "Calendrier, Rappels et Contacts", `
-      <p>Ton agenda Bêta Tool (et l'agenda Famille) dans <b>Calendrier</b>, tes contacts dans <b>Contacts</b>, synchronisés dans les deux sens.</p>
+      <p>Ton agenda Bêta Tool (et l'agenda Famille) dans <b>Calendrier</b>, tes listes de <a href="#/taches">Tâches</a> (et celles partagées avec la maison) dans <b>Rappels</b>, tes contacts dans <b>Contacts</b>, synchronisés dans les deux sens.</p>
       <ol class="tuto"><li><b>Sur l'iPhone, dans Safari</b><span>Ouvre cette page puis touche le bouton ci-dessous.</span></li>
         <li><b>Installe le profil</b><span>Réglages › « Profil téléchargé » › Installer (le mot de passe de synchronisation est déjà dedans).</span></li></ol>
       <p><button class="btn" id="ip-profil">${icon("download")}Installer sur ${iOS ? "cet iPhone" : "l'iPhone (ouvre cette page sur l'iPhone)"}</button></p>
       <p class="hint">${e.synchro ? "Un mot de passe de synchronisation existe déjà : en créer un nouveau débranche les appareils déjà reliés (il faudra les relier à nouveau). " : ""}
-        Sur Android : appli <b>DAVx⁵</b> avec l'adresse <code>${esc(e.adresse)}/dav/</code>.</p><div id="ip-mdp"></div>`)}
+        Sur Android : appli <b>DAVx⁵</b> (+ <b>jtx Board</b> ou <b>Tasks.org</b> pour les tâches) avec l'adresse <code>${esc(e.adresse)}/dav/</code>.</p><div id="ip-mdp"></div>`)}
     ${carte("folder", "ambre", "Mes fichiers et mes papiers", e.webdav ? `
       <p>Tes fichiers perso et tes papiers rangés (factures, fiches de paie, santé…) dans une appli de fichiers, comme un dossier du téléphone.</p>
       <ol class="tuto"><li><b>Installe une appli WebDAV gratuite</b><span>${appli("FE File Explorer")} ${appli("Documents Readdle")} ${appli("Owlfiles")}</span></li>

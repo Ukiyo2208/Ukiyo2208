@@ -49,6 +49,7 @@ import notes
 import photos
 import transcribe
 import taches
+import taches_dav
 import telephones
 import translate
 import vault
@@ -725,6 +726,7 @@ if __name__ == "__main__":
     colis.start()
     mailplus.start()
     taches.start()
+    taches_dav.start()
     inventaire.start()
     budget.start()
     banque.start()
@@ -739,10 +741,12 @@ if __name__ == "__main__":
     dav = agenda.radicale_app()
     if dav:  # serveur CalDAV des agendas (synchronisation des téléphones)
         def dav_gate(environ, start_response):
-            if not (settings.enabled("agenda") or settings.enabled("contacts")):
+            if not (settings.enabled("agenda") or settings.enabled("contacts") or settings.enabled("taches")):
                 start_response("404 Not Found", [("Content-Type", "text/plain")])
                 return [b"Agenda desactive"]
-            return dav(environ, start_response)
+            reponse = dav(environ, start_response)
+            taches_dav.noter_ecriture(environ)  # un rappel changé sur le téléphone : vers les Tâches
+            return reponse
         mounts["/dav"] = dav_gate
     webdav = telephones.webdav_app()
     if webdav:  # dossiers WebDAV des sauvegardes de téléphones

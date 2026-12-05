@@ -63,7 +63,7 @@ def profil(user, proto, hote, mot_de_passe, login, avec_ca=True):
     return plistlib.dumps({
         "PayloadType": "Configuration", "PayloadVersion": 1, "PayloadIdentifier": ident, "PayloadUUID": str(uuid.uuid4()).upper(),
         "PayloadDisplayName": f"Bêta Tool · {user}", "PayloadOrganization": "Bêta Tool",
-        "PayloadDescription": "Ajoute ton agenda et tes contacts Bêta Tool dans Calendrier, Rappels et Contacts.",
+        "PayloadDescription": "Ajoute ton agenda, tes tâches et tes contacts Bêta Tool dans Calendrier, Rappels et Contacts.",
         "PayloadRemovalDisallowed": False, "PayloadContent": contenu})
 
 

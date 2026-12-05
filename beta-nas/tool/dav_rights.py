@@ -6,7 +6,9 @@ from radicale.rights import BaseRights
 
 
 class Rights(BaseRights):
-    def authorization(self, user, path):
+    def authorization(self, user, *args):
+        # Radicale 3.2–3.4 : (user, path) ; depuis 3.5 : (user, user_groups, path)
+        path = args[-1]
         if not user:
             return ""
         sane = pathutils.strip_path(path)

@@ -87,10 +87,33 @@ def _write_props(path, props):
 
 
 def make_calendar(path, name, color, description=""):
+    """Agenda d'événements (les rappels de l'iPhone ont leurs propres listes : voir taches_dav)."""
     os.makedirs(path, exist_ok=True)
     if not os.path.exists(os.path.join(path, ".Radicale.props")):
         _write_props(path, {"tag": "VCALENDAR", "D:displayname": name, "ICAL:calendar-color": color,
-                            "C:calendar-description": description, "C:supported-calendar-component-set": "VEVENT,VTODO"})
+                            "C:calendar-description": description, "C:supported-calendar-component-set": "VEVENT"})
+    else:  # anciens agendas « VEVENT,VTODO » : sans rappels dedans, ils ne s'affichent plus dans Rappels
+        props = _props(path)
+        if props.get("C:supported-calendar-component-set") == "VEVENT,VTODO" and not _a_des_rappels(path):
+            _write_props(path, props | {"C:supported-calendar-component-set": "VEVENT"})
+
+
+def _a_des_rappels(path):
+    for name in os.listdir(path):
+        if name.endswith(".ics"):
+            try:
+                with open(os.path.join(path, name), encoding="utf-8", errors="ignore") as f:
+                    if "BEGIN:VTODO" in f.read():
+                        return True
+            except OSError:
+                pass
+    return False
+
+
+def est_agenda(props):
+    """Un agenda d'événements (pas une liste de rappels, qui appartient aux Tâches)."""
+    comp = props.get("C:supported-calendar-component-set", "")
+    return props.get("tag") == "VCALENDAR" and (not comp or "VEVENT" in comp)
 
 
 def ensure_user(user):
@@ -101,7 +124,10 @@ def ensure_user(user):
         os.makedirs(home, exist_ok=True)
         if not os.path.exists(os.path.join(home, ".Radicale.props")):
             _write_props(home, {})
-        if not any(os.path.isdir(os.path.join(home, d)) and not os.path.islink(os.path.join(home, d)) for d in os.listdir(home) if not d.startswith(".")):
+        if not any(os.path.isdir(os.path.join(home, d)) and not os.path.islink(os.path.join(home, d)) and est_agenda(_props(os.path.join(home, d)))
+                   for d in os.listdir(home) if not d.startswith(".")):
+            make_calendar(os.path.join(home, "personnel"), "Personnel", COLORS[0])
+        elif os.path.isdir(os.path.join(home, "personnel")):
             make_calendar(os.path.join(home, "personnel"), "Personnel", COLORS[0])
         shared = os.path.join(COLL, SHARED, "agenda")
         make_calendar(shared, "Famille", COLORS[1], "Agenda partagé par toute la maison")
@@ -120,7 +146,7 @@ def calendars(user):
         if d.startswith(".") or not os.path.isdir(path):
             continue
         props = _props(path)
-        if props.get("tag") != "VCALENDAR":
+        if not est_agenda(props):
             continue
         out.append({"id": d, "name": props.get("D:displayname") or d, "color": props.get("ICAL:calendar-color") or COLORS[0],
                     "shared": os.path.islink(path), "path": path})

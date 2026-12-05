@@ -677,8 +677,9 @@ export const HELP = {
       ["Coche quand c'est fait", "Une tâche répétée (chaque semaine, chaque mois…) revient toute seule à la date suivante."],
     ],
     tips: ["« Aujourd'hui » rassemble ce qui est à faire aujourd'hui ou en retard, toutes listes confondues.",
-           "La personne à qui tu confies une tâche reçoit une notification, et un rappel à 9h le jour J.", "L'étoile met une tâche en haut de la liste."],
-    faq: [],
+           "La personne à qui tu confies une tâche reçoit une notification, et un rappel à 9h le jour J.", "L'étoile met une tâche en haut de la liste.",
+           "Sur l'iPhone, tes listes sont dans l'appli Rappels (outil « Sur mon téléphone ») : ce que tu coches d'un côté est coché de l'autre."],
+    faq: [["Une liste créée dans Rappels ?", "Elle arrive ici comme liste perso. Les listes partagées (« Maison »…) apparaissent dans les Rappels de chaque compte."]],
   },
   budget: {
     title: "Tuto · Budget", icon: "chart", tile: "vert",
