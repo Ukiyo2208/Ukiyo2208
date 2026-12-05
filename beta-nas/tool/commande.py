@@ -141,9 +141,14 @@ def parcels(user):
 def spending(user):
     import budget
     d = budget.load(user)
-    if not d["tx"]:
+    try:
+        import paperasse
+        papiers = budget.papiers_du_budget(d, paperasse.visibles(user))
+    except Exception:  # noqa: BLE001
+        papiers = []
+    if not d["tx"] and not papiers:
         return {"speech": "Je n'ai pas encore tes relevés : importe-les dans l'outil Budget.", "link": "#/budget", "action": "budget"}
-    s = budget.summary(d, date.today().isoformat()[:7])
+    s = budget.summary(d, date.today().isoformat()[:7], papiers)
     top = list(s["by_cat"].items())[:2]
     return {"speech": f"Ce mois-ci, tu as dépensé {budget.euros(s['spent'])}" + (f", surtout en {top[0][0].lower()} ({budget.euros(top[0][1])})" if top else "") + ".",
             "link": "#/budget", "action": "budget"}

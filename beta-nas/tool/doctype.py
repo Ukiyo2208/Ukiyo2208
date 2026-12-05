@@ -41,6 +41,8 @@ TYPES = [
     ("Contrat de travail", "Travail", {"contrat de travail": 6, "periode d'essai": 3, "duree indeterminee": 2, "cdi": 1, "cdd": 1}),
     ("Attestation employeur", "Travail", {"attestation employeur": 5, "certificat de travail": 5, "france travail": 4, "pole emploi": 4}),
     ("Remboursement santé", "Santé", {"assurance maladie": 4, "ameli": 3, "cpam": 3, "decompte": 2, "remboursement": 1, "mutuelle": 3, "tiers payant": 2, "feuille de soins": 4, "complementaire sante": 3}),
+    ("Soins / honoraires", "Santé", {"note d'honoraires": 6, "honoraires": 3, "chirurgien-dentiste": 4, "dentaire": 3, "patient": 2, "consultation": 2,
+                                      "kinesitherapeute": 4, "osteopathe": 4, "orthodontie": 4, "opticien": 4, "lunettes": 2, "audioprothese": 4, "soins": 1}),
     ("Ordonnance", "Santé", {"ordonnance": 4, "posologie": 3, "comprime": 2, "pharmacie": 2, "medecin": 1}),
     ("Compte rendu médical", "Santé", {"laboratoire": 2, "analyses medicales": 3, "compte rendu": 2, "radiologie": 3, "examen": 1}),
     ("Devis", "Maison", {"devis": 6, "devis n": 4, "proposition commerciale": 4, "validite de l'offre": 4, "bon pour accord": 5, "offre valable": 3,
@@ -54,7 +56,7 @@ TYPES = [
     ("Abonnement", "Abonnements", {"abonnement": 4, "abonnement mensuel": 5, "renouvellement": 3, "reconduction tacite": 4, "netflix": 5, "spotify": 5,
                                    "disney": 4, "canal+": 4, "deezer": 5, "amazon prime": 5, "salle de sport": 5, "basic-fit": 5, "fitness park": 5,
                                    "presse": 2, "magazine": 3, "cotisation": 2, "adhesion": 3, "licence": 2, "periode d'essai": 2}),
-    ("Résiliation", "Abonnements", {"resiliation": 6, "demande de resiliation": 6, "confirmation de resiliation": 6, "preavis": 3, "fin de contrat": 4}),
+    ("Résiliation", "Abonnements", {"resiliation de mon": 8, "resilier mon": 6, "objet : resiliation": 8, "objet: resiliation": 8, "resiliation": 6, "demande de resiliation": 6, "confirmation de resiliation": 6, "preavis": 3, "fin de contrat": 4}),
     ("Bail", "Logement", {"contrat de location": 5, "bail": 3, "locataire": 3, "bailleur": 3, "depot de garantie": 3}),
     ("Quittance de loyer", "Logement", {"quittance": 5, "loyer": 3, "charges locatives": 2}),
     ("Charges de copropriété", "Logement", {"copropriete": 4, "syndic": 3, "appel de fonds": 4, "tantiemes": 3}),
@@ -83,7 +85,24 @@ ISSUERS = [
     (r"\bharmonie mutuelle\b", "Harmonie Mutuelle"), (r"\bmgen\b", "MGEN"), (r"\balan\b", "Alan"), (r"\bamazon\b", "Amazon"), (r"\bfnac\b", "Fnac"),
     (r"\bdarty\b", "Darty"), (r"\bboulanger\b", "Boulanger"), (r"leroy merlin", "Leroy Merlin"), (r"\bikea\b", "IKEA"), (r"\bsncf\b", "SNCF"),
     (r"\bantai\b", "ANTAI"), (r"\bnetflix\b", "Netflix"), (r"\bspotify\b", "Spotify"), (r"\bapple\b", "Apple"), (r"\bgoogle\b", "Google"),
+    (r"\bfortuneo\b", "Fortuneo"), (r"\bmonabanq\b", "Monabanq"), (r"\bqonto\b", "Qonto"), (r"\bing\b(?! ?[a-z])", "ING"), (r"compte[- ]nickel|\bnickel\b", "Nickel"),
+    (r"basic[- ]fit", "Basic-Fit"), (r"\bdeezer\b", "Deezer"), (r"disney ?\+|disney plus", "Disney+"), (r"canal ?\+", "Canal+"),
+    (r"\bmutuelle generale\b", "Mutuelle Générale"), (r"\bmalakoff\b", "Malakoff Humanis"), (r"\bag2r\b", "AG2R La Mondiale"),
+    (r"\bswisslife\b|swiss life", "Swiss Life"), (r"\bdirect assurance\b", "Direct Assurance"), (r"\bleclerc\b", "E.Leclerc"),
+    (r"\bcarrefour\b", "Carrefour"), (r"\bcdiscount\b", "Cdiscount"), (r"\bdecathlon\b", "Decathlon"), (r"\bcastorama\b", "Castorama"),
+    (r"\bnorauto\b", "Norauto"), (r"\bfeu vert\b", "Feu Vert"), (r"\bspeedy\b", "Speedy"), (r"\bdoctolib\b", "Doctolib"),
+    (r"\btotal ?energies\b", "TotalEnergies"), (r"\bselectra\b", "Selectra"), (r"\bvattenfall\b", "Vattenfall"), (r"\bes energies\b|electricite de strasbourg", "ÉS Énergies"),
 ]
+
+BANQUES = {"Crédit Agricole", "BNP Paribas", "Société Générale", "LCL", "Caisse d'Épargne", "Banque Populaire", "La Banque Postale",
+           "BoursoBank", "Crédit Mutuel", "CIC", "Hello bank!", "Revolut", "N26", "Fortuneo", "Monabanq", "Qonto", "Shine", "ING", "Nickel"}
+ORGANISMES_SOCIAUX = {"Urssaf", "CAF", "Assurance Maladie", "MSA", "France Travail", "Impôts (DGFiP)"}
+# Une facture « générique » est précisée d'après son émetteur
+GENRE_EMETTEUR = {**{n: "Facture d'énergie" for n in ("EDF", "Engie", "TotalEnergies", "ekWateur")},
+                  **{n: "Facture d'eau" for n in ("Veolia", "Suez")},
+                  **{n: "Facture internet / téléphone" for n in ("Orange", "Sosh", "SFR", "RED by SFR", "Free Mobile", "Free", "Bouygues Telecom", "B&You")},
+                  **{n: "Abonnement" for n in ("Netflix", "Spotify", "Basic-Fit", "Deezer", "Disney+", "Canal+")}}
+FORMES = r"(?:SASU|SAS|SARL|EURL|SA|SNC|SCI|SCOP|SELARL|SCP|GIE)"
 
 MONTHS = {"janvier": 1, "janv": 1, "fevrier": 2, "fevr": 2, "fev": 2, "mars": 3, "avril": 4, "avr": 4, "mai": 5, "juin": 6, "juillet": 7,
           "juil": 7, "aout": 8, "septembre": 9, "sept": 9, "octobre": 10, "oct": 10, "novembre": 11, "nov": 11, "decembre": 12, "dec": 12}
@@ -146,12 +165,21 @@ def analyze(text, filename=""):
     scores.sort(reverse=True)
     best = scores[0]
     kind, category = (best[1], best[2]) if best[0] >= 4 else ("Document", "Autres")
-    # Une facture générique est précisée par son émetteur (énergie, télécoms…)
-    issuer = next((name for rx, name in ISSUERS if re.search(rx, p[:4000])), None) or first_line_issuer(text)
+    issuer, issuer_source = find_issuer(text, kind, category)
+    if kind in ("Facture", "Document") and issuer in GENRE_EMETTEUR:  # facture générique précisée par son émetteur (énergie, télécoms…)
+        kind = GENRE_EMETTEUR[issuer]
+        category = next(c for label, c, _ in TYPES if label == kind)
 
-    dates = find_dates(p)
+    # dates qui ne sont pas celle du papier : naissance, entrée dans l'entreprise, ancienneté, ancien solde…
+    dates = [(pos, d) for pos, d in find_dates(p)
+             if not re.search(r"(naissance|ne le|nee le|ne\(e\) le|entree|anciennete|embauche|depuis le|client depuis|ancien solde[^\n]*)\W*$", p[max(0, pos - 40):pos])]
     doc_date = None
-    for m in re.finditer(r"(?:date(?: de| d')? ?(?:facture|emission|edition|document)|emis le|edite le|fait le|date)\s*:?\s*", p):
+    if kind in ("Fiche de paie", "Relevé de compte", "Remboursement santé"):  # papiers d'une période : la date de fin
+        m = re.search(r"(?:periode|du)\s*:?\s*(?:du\s*)?(\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4})\s*(?:au|-)\s*(\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4})", p)
+        fin = parse_date(DATE_RE.match(m.group(2))) if m and DATE_RE.match(m.group(2)) else None
+        doc_date = fin
+    for m in ([] if doc_date else re.finditer(r"(?:date(?: de| d')? ?(?:facture|emission|edition|document)|emis le|edite le|fait le|facture[^\n]{0,25}? du|"
+                                                   r"date(?! limite)(?! d.?echeance)(?! de prelevement)(?! de paiement)(?! d.?effet)(?:[ a-z']{0,32}?(?=\s*:))?|, le)\s*:?\s*", p)):
         near = [d for pos, d in dates if m.end() <= pos <= m.end() + 25]
         if near:
             doc_date = near[0]
@@ -188,29 +216,139 @@ def analyze(text, filename=""):
         m = re.search(r"net a payer(?! avant)[^0-9\n]{0,40}" + AMOUNT_RE, p)
         amount = parse_amount(m.group(1)) if m else amount
     confidence = "haute" if best[0] >= 10 else "moyenne" if best[0] >= 4 else "faible"
-    title = kind if kind != "Document" else (os.path.splitext(os.path.basename(filename))[0][:60] or "Document")
-    return {"type": kind, "category": category, "issuer": issuer, "date": doc_date.isoformat() if doc_date else None,
+    title = make_title(kind, doc_date, text, filename)
+    return {"type": kind, "category": category, "issuer": issuer, "issuer_source": issuer_source, "date": doc_date.isoformat() if doc_date else None,
             "due": due.isoformat() if due else None, "amount": amount, "title": title, "confidence": confidence,
             "expire": expire.isoformat() if expire else None,
-            "score": best[0], "suggested_name": suggested_name(kind, issuer, doc_date, filename)}
+            "score": best[0], "suggested_name": suggested_name(title if kind == "Document" or title != kind else kind, issuer, doc_date, filename)}
+
+
+PERIODIQUES = ("Fiche de paie", "Relevé de compte")
+MOIS_NOMS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
+
+
+def nom_generique(filename):
+    """« scan_0001 », « IMG_2034 », « Document (3) »… : un nom de fichier qui ne dit rien."""
+    base = plain(os.path.splitext(os.path.basename(filename or ""))[0])
+    return not re.search(r"[a-z]{3}", re.sub(r"\b(scan(ne|nee)?|img|image|photo|document|doc|numerisation|capture|cam|dsc|pxl|file|fichier|sans titre|untitled|copie|copy|page|pdf)\b", "", base))
+
+
+def make_title(kind, d, text, filename):
+    """Titre lisible : « Fiche de paie mars 2026 », l'objet d'un courrier, sinon le type ou le nom du fichier s'il dit quelque chose."""
+    if kind in PERIODIQUES and d:
+        return f"{kind} {MOIS_NOMS[d.month - 1]} {d.year}"
+    if kind != "Document":
+        return kind
+    m = re.search(r"(?im)^\s*(?:objet|concerne|ref(?:erence)?\s*objet)\s*:\s*(.{4,80}?)\s*$", text or "")
+    if m:
+        return m.group(1).strip(" .")[:70]
+    if not nom_generique(filename):
+        return os.path.splitext(os.path.basename(filename))[0][:60]
+    for line in (text or "").splitlines()[:15]:  # un intitulé en capitales (« ATTESTATION DE DOMICILE »)
+        line = line.strip()
+        if 8 <= len(line) <= 60 and line.isupper() and not re.search(r"\d{3}|rue|avenue|^m\.|^mme|madame|monsieur", line, re.I):
+            return line.capitalize()
+    return "Document"
+
+
+def joli(nom):
+    """« PLOMBERIE MARTIN » → « Plomberie Martin » (les sigles courts restent en capitales)."""
+    nom = re.sub(r"\s+", " ", nom).strip(" .,;:-–")
+    if sum(c.isupper() for c in nom) > sum(c.islower() for c in nom):
+        nom = " ".join(w if (len(w) <= 3 and w.isalpha() and w.upper() not in ("DES", "LES", "DU", "DE", "LA", "LE", "ET")) else w.capitalize() if not "-" in w
+                       else "-".join(x.capitalize() for x in w.split("-")) for w in nom.split())
+        nom = re.sub(r"\b(De|Des|Du|La|Le|Les|Et)\b", lambda m: m.group(1).lower(), nom)
+        nom = nom[:1].upper() + nom[1:]
+    return nom[:50]
+
+
+_PERSONNE = re.compile(r"^(m|mr|mme|mlle|madame|monsieur|mademoiselle|m\.|melle|docteur|dr)\b\.?\s", re.I)
+_ADRESSE = re.compile(r"\b(rue|avenue|av|bd|boulevard|chemin|allee|place|impasse|route|quai|cedex|bp|lieu-dit|faubourg|square|cours)\b|\b\d{5}\b", re.I)
+_PAS_UN_NOM = re.compile(r"\b(facture|devis|bulletin|releve|avis|attestation|contrat|decompte|objet|date|client|reference|page|periode|tel|telephone|"
+                         r"fax|email|e-mail|courriel|siret|siren|iban|bic|total|montant|compte|madame|monsieur|cher|chere|votre|vos|notre|n°|no|"
+                         r"ordonnance|certificat|duplicata|copie|original|www|http|edition|echeance|paiement|matricule|bon de)\b|@|\d{2}[/.]\d{2}", re.I)
+
+
+def find_issuer(text, kind="Document", category="Autres"):
+    """L'organisme qui a écrit le papier → (nom, source). Source : « libelle » (« Employeur : … »), « connu » (liste
+    d'organismes, dans l'en-tête), « forme » (« … SARL au capital », SIRET), « entete » (première ligne qui ressemble à un
+    nom : à confirmer), ou None. On regarde l'en-tête et le pied de page, pas le corps (un relevé cite d'autres sociétés)."""
+    lignes = [x for x in (text or "").splitlines() if x.strip()]
+    if not lignes:
+        return None, None
+    m = re.search(r"(?im)^\W*(?:employeur|raison sociale|societe|soci[ée]t[ée]|emetteur|vendeur|prestataire|entreprise)\s*:\s*([^\n]{3,60}?)\s*(?:$|\s{2,})", text)
+    if m and not _PAS_UN_NOM.search(plain(m.group(1))):
+        return joli(re.sub(FORMES + r"\b.*$", "", m.group(1)).strip() or m.group(1)), "libelle"
+
+    entete = [plain(x) for x in lignes[:6]]
+    pied = [plain(x) for x in lignes[-4:]]
+    exclus = set()
+    if kind == "Fiche de paie":
+        exclus = ORGANISMES_SOCIAUX
+    connus = []
+    for rx, name in ISSUERS:
+        if name in exclus or (category == "Banque" and name not in BANQUES):
+            continue
+        for i, ligne in enumerate(entete):
+            mm = re.search(rx, ligne)
+            if mm:
+                connus.append((i, mm.start(), -len(mm.group(0)), name))
+                break
+    if connus:
+        return min(connus)[3], "connu"
+
+    # « ACME INDUSTRIES SAS » en tête, ou « Plomberie Martin SARL au capital de… » en pied de page
+    for ligne in lignes[:6] + lignes[-4:]:
+        for seg in re.split(r"\s{2,}|\s[-–|]\s", ligne.strip()):
+            mm = re.match(r"^\s*([A-Za-zÀ-ÿ0-9&'’. -]{2,45}?)\s+" + FORMES + r"\b", seg)
+            if mm and re.search(r"[A-Za-zÀ-ÿ]{3}", mm.group(1)) and not _PAS_UN_NOM.search(plain(mm.group(1))) and not _PERSONNE.match(mm.group(1) + " "):
+                return joli(mm.group(1)), "forme"
+
+    for ligne in pied:  # pied de page : un organisme connu dans les mentions légales
+        for rx, name in ISSUERS:
+            if name not in exclus and (category != "Banque" or name in BANQUES) and re.search(rx, ligne):
+                return name, "connu"
+
+    nom = first_line_issuer(text)
+    return (nom, "entete") if nom else (None, None)
 
 
 def first_line_issuer(text):
-    """Faute de nom connu : la première ligne qui ressemble à un nom d'organisme (en-tête)."""
+    """Faute de nom connu : le premier bloc de l'en-tête qui ressemble à un nom d'organisme (en capitales ou en
+    majuscules initiales), en sautant le destinataire (« M. Jean Durand » et son adresse), les adresses, les dates et
+    les intitulés (« Facture n° … »). Les colonnes de pdftotext -layout sont séparées."""
+    destinataire = False
     for line in (text or "").splitlines()[:12]:
-        line = line.strip()
-        if 3 <= len(line) <= 40 and re.search(r"[A-Za-zÀ-ÿ]{3}", line) and not re.search(r"\d{2}[/.]\d{2}|page|facture|madame|monsieur|@|www\.", line, re.I):
-            letters = [c for c in line if c.isalpha()]
-            if letters and sum(c.isupper() for c in letters) / len(letters) > .6:
-                return " ".join(w.upper() if len(w) <= 3 and w.isalpha() else w.capitalize() for w in line.split())[:40]
+        for seg in re.split(r"\s{3,}", line.strip()):
+            seg = seg.strip(" ,;:")
+            if not seg:
+                continue
+            if _PERSONNE.match(seg + " "):
+                destinataire = True
+                continue
+            if destinataire and (_ADRESSE.search(plain(seg)) or re.search(r"\d", seg)):
+                continue
+            pl = plain(seg)
+            if not (3 <= len(seg) <= 45) or not re.search(r"[A-Za-zÀ-ÿ]{3}", seg) or _ADRESSE.search(pl) or _PAS_UN_NOM.search(pl):
+                continue
+            if sum(c.isdigit() for c in seg) > 2 or re.search(r"\b(le|du|au)\s+\d", pl):
+                continue
+            mots = seg.split()
+            lettres = [c for c in seg if c.isalpha()]
+            capitales = sum(c.isupper() for c in lettres) / len(lettres) > .6
+            initiales = len(mots) <= 5 and all(w[:1].isupper() or not w[:1].isalpha() or w.lower() in ("de", "des", "du", "la", "le", "et", "d'", "l'") for w in mots)
+            if capitales or (initiales and len(mots) >= 1 and not seg.endswith(".")):
+                return joli(seg)
     return None
 
 
 def suggested_name(kind, issuer, d, filename=""):
     ext = os.path.splitext(filename)[1].lower() or ".pdf"
     parts = [d.isoformat() if isinstance(d, date) else (d or datetime.now().strftime("%Y-%m-%d"))]
-    parts.append(" - ".join(x for x in (issuer, kind if kind != "Document" else None) if x) or os.path.splitext(os.path.basename(filename))[0] or "Document")
-    name = " ".join(parts)
+    garder_nom = filename and not nom_generique(filename)
+    parts.append(" - ".join(x for x in (issuer, kind if kind != "Document" else None) if x)
+                 or (os.path.splitext(os.path.basename(filename))[0] if garder_nom else "") or "Document")
+    name = re.sub(r"\s*/\s*", " et ", " ".join(parts))
     return re.sub(r'[\\/:*?"<>|]+', " ", name).strip()[:120] + (".pdf" if ext in (".jpg", ".jpeg", ".png", ".heic", ".webp", ".tif", ".tiff") else ext)
 
 
@@ -249,7 +387,7 @@ def quick_text(path):
     if ext != ".pdf":
         return text_of(path, ocr=ext in (".jpg", ".jpeg", ".png"))
     t = pdf_text(path, max_pages=2)
-    if len(t.strip()) >= 40:
+    if lisible(t):
         return t
     with tempfile.TemporaryDirectory() as tmp:
         base = os.path.join(tmp, "p")
@@ -260,12 +398,28 @@ def quick_text(path):
         return ocr_image(base + ".png") if os.path.exists(base + ".png") else t
 
 
+def lisible(texte):
+    """Le texte d'un PDF est-il vraiment lisible ? Certains PDF (scanners, polices sans table) donnent un texte vide ou
+    des caractères sans sens : il faut alors refaire l'OCR."""
+    t = texte or ""
+    if len(t.strip()) < 40:
+        return False
+    bizarres = sum(1 for c in t if c == "\ufffd" or 0xE000 <= ord(c) <= 0xF8FF or (ord(c) < 32 and c not in "\n\r\t\f"))
+    if bizarres > len(t) * .02 or t.count("(cid:") > 5:
+        return False
+    mots = re.findall(r"[A-Za-zÀ-ÿ]{3,}", t[:20000])
+    if len(mots) < 8:
+        return False
+    bons = sum(1 for w in mots if re.search(r"[aeiouyàâéèêëîïôûùAEIOUYÉÈ]", w) and not re.search(r"[^aeiouyàâéèêëîïôûù\W\d_]{5}", w.lower()))
+    return bons / len(mots) >= .7
+
+
 def text_of(path, ocr=True):
     """Texte d'un document (PDF, image ou texte), avec OCR si besoin."""
     ext = os.path.splitext(path)[1].lower()
     if ext == ".pdf":
         t = pdf_text(path)
-        if len(t.strip()) < 40 and ocr:  # PDF scanné : pas de texte
+        if not lisible(t) and ocr:  # PDF scanné (pas de texte) ou texte illisible
             with tempfile.TemporaryDirectory() as tmp:
                 side = os.path.join(tmp, "t.txt")
                 if ocr_pdf(path, os.path.join(tmp, "o.pdf"), side, force=True) and os.path.exists(side):

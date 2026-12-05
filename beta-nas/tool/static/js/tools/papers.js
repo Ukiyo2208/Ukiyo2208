@@ -156,6 +156,10 @@ function inbox(el, d, root, parts) {
         en PDF ou en photo : Bêta Tool la lit, la reconnaît, la renomme et la range pour toi.
         <span class="hint">Astuce : tout ce qui arrive dans le dossier <b>${esc(d.watch)}</b> du NAS (scanner réseau, appli du téléphone…) est traité automatiquement.</span></div></div>${autoSwitch(d)}`;
   appris();
+  el.querySelector("[data-doublons]").onchange = async e => {
+    await api("/api/papers/settings", { method: "PUT", json: { doublons: e.target.value } });
+    toast(e.target.value === "supprimer" ? "Les copies en double seront supprimées" : "Les copies en double iront à la corbeille");
+  };
   el.querySelector("[data-auto]").onchange = async e => {
     await api("/api/papers/settings", { method: "PUT", json: { auto: e.target.checked } });
     toast(e.target.checked ? "Classement automatique activé" : "Chaque document sera à valider");
@@ -203,6 +207,9 @@ function inbox(el, d, root, parts) {
 const autoSwitch = d => `<div class="card set-row" style="margin-top:16px"><span class="tile">${icon("sparkles")}</span>
   <div class="txt"><b>Classer automatiquement</b><small>Quand la reconnaissance est sûre (émetteur déjà connu, ou mots-clés clairs), le document est rangé directement, sans passer par « À valider ».</small></div>
   <label class="switch"><input type="checkbox" data-auto ${d.settings.auto ? "checked" : ""}><span></span></label></div>
+  <div class="card set-row" style="margin-top:12px"><span class="tile">${icon("copy")}</span>
+  <div class="txt"><b>Papiers en double</b><small>Quand un fichier est déjà dans Paperasse (même fichier ou même contenu), la copie est supprimée du NAS, ou gardée dans la corbeille de Documents.</small></div>
+  <select data-doublons><option value="supprimer" ${d.settings.doublons !== "corbeille" ? "selected" : ""}>Supprimer la copie</option><option value="corbeille" ${d.settings.doublons === "corbeille" ? "selected" : ""}>La mettre à la corbeille</option></select></div>
   <div class="card" style="margin-top:12px" id="pp-appris"></div>`;
 
 // Ce que Paperasse a appris : chaque document que tu classes ou corriges lui apprend son émetteur
@@ -309,7 +316,8 @@ async function analyserRangements(el, base) {
       ${ligne(r.nouveaux, `fichier${r.nouveaux > 1 ? "s" : ""} posé${r.nouveaux > 1 ? "s" : ""} dans les dossiers, ajouté${r.nouveaux > 1 ? "s" : ""} à Paperasse`)}
       ${ligne(r.appris, `émetteur${r.appris > 1 ? "s" : ""} connu${r.appris > 1 ? "s" : ""} d'après tes rangements`)}
       ${ligne(r.en_attente_mis_a_jour, `papier${r.en_attente_mis_a_jour > 1 ? "s" : ""} en attente (À valider, Sur le NAS) remis dans la bonne catégorie`)}
-      ${ligne(r.doublons, `groupe${r.doublons > 1 ? "s" : ""} de doublons à vérifier`)}</ul>
+      ${ligne(r.doublons_supprimes || 0, `copie${r.doublons_supprimes > 1 ? "s" : ""} identique${r.doublons_supprimes > 1 ? "s" : ""} supprimée${r.doublons_supprimes > 1 ? "s" : ""}`)}
+      ${ligne(r.doublons, `groupe${r.doublons > 1 ? "s" : ""} de doublons probables à vérifier`)}</ul>
     ${r.deplaces.length ? `<p class="hint">${r.deplaces.slice(0, 8).map(x => `${esc(x.name)} : ${esc(x.de)} → <b>${esc(x.vers)}</b>`).join("<br>")}</p>` : ""}
     ${r.a_reclasser.length ? `<h3 style="margin:14px 0 6px">À ranger comme les autres</h3>
       <p class="hint" style="margin-top:0">Ces papiers sont rangés ailleurs que les autres papiers du même émetteur. Coche ceux à déplacer.</p>
@@ -373,7 +381,10 @@ async function voirDoublons(el, base) {
   const d = await api("/api/papers/doublons").catch(err => { toast(err.message, "err"); return null; });
   if (!d) return;
   const GENRE = { identiques: "Fichiers identiques", "même contenu": "Même contenu", probables: "Même émetteur, même date, même montant" };
-  const m = modal("Doublons", d.groupes.length ? `<p class="hint" style="margin-top:0">Le plus ancien de chaque groupe est gardé ; coche ceux à supprimer (ils vont dans la corbeille de Documents, récupérables).</p>
+  const identiques = d.groupes.filter(gr => gr.genre !== "probables").reduce((n, gr) => n + gr.docs.length - 1, 0);
+  const m = modal("Doublons", d.groupes.length ? `<p class="hint" style="margin-top:0">Le plus ancien de chaque groupe est gardé. Les copies identiques sont supprimées du NAS pour de bon
+      (rien n'est perdu : l'original reste) ; les doublons « probables » vont dans la corbeille de Documents.</p>
+    ${identiques ? `<p><button class="btn small" id="pp-nettoyer">${icon("sparkles")}Supprimer les ${identiques} copies identiques</button></p>` : ""}
     ${d.groupes.map(gr => `<div class="card pp-doublon"><small class="meta">${esc(GENRE[gr.genre] || gr.genre)}</small>
       ${gr.docs.map((x, i) => `<label class="check"><input type="checkbox" value="${esc(x.id)}" ${i && gr.genre !== "probables" ? "checked" : ""}>
         <img src="/api/papers/${esc(x.id)}/thumb" alt="" loading="lazy"><span><b>${esc(x.name)}</b><small class="meta">${esc(x.path || "")}${i ? "" : " · gardé"}</small></span>
@@ -382,9 +393,13 @@ async function voirDoublons(el, base) {
     : `<div class="empty">${icon("check")}<b>Aucun doublon</b>Paperasse vérifie aussi chaque nouveau papier : un fichier déjà là n'est jamais ajouté deux fois.</div>`, { ic: "copy", large: true });
   m.querySelector("#pp-suppr")?.addEventListener("click", async () => {
     const ids = [...m.querySelectorAll(".pp-doublon input:checked")].map(i => i.value);
-    if (!ids.length || !confirm(`Supprimer ${ids.length} document${ids.length > 1 ? "s" : ""} (corbeille de Documents) ?`)) return;
+    if (!ids.length || !confirm(`Supprimer ${ids.length} document${ids.length > 1 ? "s" : ""} ?`)) return;
     const x = await api("/api/papers/doublons/supprimer", { json: { ids } });
     toast(`${x.supprimes} doublon${x.supprimes > 1 ? "s" : ""} supprimé${x.supprimes > 1 ? "s" : ""}`); closePanel(); docs(el, base);
+  });
+  m.querySelector("#pp-nettoyer")?.addEventListener("click", async () => {
+    const x = await api("/api/papers/doublons/nettoyer", { json: {} }).catch(err => { toast(err.message, "err"); return null; });
+    if (x) { toast(`${x.supprimes} copie${x.supprimes > 1 ? "s" : ""} supprimée${x.supprimes > 1 ? "s" : ""}${x.corbeille ? ` · ${x.corbeille} doublon${x.corbeille > 1 ? "s" : ""} retiré${x.corbeille > 1 ? "s" : ""} de la corbeille` : ""}`); closePanel(); docs(el, base); }
   });
 }
 

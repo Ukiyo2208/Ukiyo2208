@@ -132,7 +132,7 @@ def test_doublons_a_l_arrivee():
     assert deposer("garage.pdf", lignes, "Véhicule")["error"] is None
     st = deposer("garage-copie.pdf", lignes, "Véhicule")  # le même papier une deuxième fois
     assert st["step"] == "Déjà dans Paperasse" and not doc_de("garage-copie.pdf")
-    assert os.listdir(os.path.join(paperasse.DOCS_DIR, ".corbeille", "Doublons")) == ["garage-copie.pdf"]
+    assert not os.path.exists(os.path.join(paperasse.DOCS_DIR, ".corbeille", "Doublons", "garage-copie.pdf"))  # supprimée (réglage par défaut)
     # même émetteur, même date, même montant mais fichier différent (nouveau scan) : signalé, pas rangé tout seul
     deposer("garage-scan.pdf", lignes + ["Merci de votre visite"], "Véhicule")
     d = doc_de("garage-scan.pdf")[0]
@@ -173,3 +173,60 @@ def test_analyser_mes_rangements():
     from app import app
     rep = app.test_client().post("/api/papers/reclasser", json={"ids": [x["id"] for x in duval]}).get_json()
     assert rep["faits"] == 1 and doc_de("box3.pdf")[0]["category"] == "Logement"
+
+
+def test_lecture_des_emetteurs_et_titres():
+    paie = ("ACME INDUSTRIES SAS                    BULLETIN DE PAIE\n12 avenue de l'Europe 67300 Schiltigheim     Période du 01/03/2026 au 31/03/2026\n"
+            "SIRET 123 456 789 00012                M. JEAN DURAND\nMatricule 0042   Date d'entrée 01/09/2019\nSalaire de base 2 450,00\n"
+            "Cotisations salariales URSSAF\nNet à payer avant impôt sur le revenu 1 912,34\nNet à payer 1 801,22 €")
+    r = doctype.analyze(paie, "scan_0001.pdf")
+    assert (r["issuer"], r["type"], r["date"]) == ("Acme Industries", "Fiche de paie", "2026-03-31")
+    assert r["suggested_name"] == "2026-03-31 Acme Industries - Fiche de paie mars 2026.pdf"
+    releve = ("CREDIT AGRICOLE ALSACE VOSGES          RELEVE DE COMPTE\n                du 01/11/2026 au 30/11/2026\nM. JEAN DURAND   IBAN FR76 1234\n"
+              "Ancien solde créditeur au 31/10/2026  1 234,56\n03/11 PRLV SEPA AMAZON PAYMENTS 45,99\n08/11 PRLV FREE MOBILE 19,99\nNouveau solde créditeur 2 001,10")
+    r = doctype.analyze(releve, "x.pdf")
+    assert (r["issuer"], r["date"]) == ("Crédit Agricole", "2026-11-30")
+    artisan = ("                 FACTURE N° 2026-118\nPLOMBERIE MARTIN                       Date : 20/11/2026\n5 rue du Moulin 67100 Strasbourg   Client : Mme Sophie Durand\n"
+               "Remplacement du chauffe-eau, fourniture et pose\nTotal TTC 1 240,00 €\nPlomberie Martin SARL au capital de 5 000 € - SIRET 812 345 678 00019")
+    assert doctype.analyze(artisan, "x.pdf")["issuer"] == "Plomberie Martin"
+    assert doctype.analyze("Free Mobile\nFacture n° 1 du 05/10/2026\nForfait 19,99 €\nTotal TTC 19,99 €", "x.pdf")["type"] == "Facture internet / téléphone"
+    assert not doctype.lisible("xqzpt rrkkl zzwq mmnbv pplkj trwqz hgfds qwrtz xcvbn bbbbb") and doctype.lisible(paie)
+
+
+def test_retrier_corrige_un_vieux_nom():
+    d = deposer("scan_0042.pdf", ["ACME INDUSTRIES SAS", "BULLETIN DE PAIE", "Periode du 01/04/2026 au 30/04/2026",
+                                   "Salaire de base 2 450,00", "Cotisations salariales URSSAF", "Net a payer avant impot 1 912,34"])
+    doc = paperasse.load()["docs"][d["doc"]]
+    doc.update(issuer="Urssaf", name="scan_0042.pdf", status="filed", valide=False)
+    paperasse.save_doc(doc)
+    import rangements
+    prop = next(p for p in rangements.retrier() if p["id"] == doc["id"])
+    assert prop["changes"]["issuer"]["apres"] == "Acme Industries"
+    assert prop["nouveau_nom"] == "2026-04-30 Acme Industries - Fiche de paie avril 2026.pdf"
+
+
+def test_copies_identiques_supprimees_pour_de_bon(monkeypatch):
+    import explorateur
+    import rangements
+    paperasse.start()
+    lignes = ["CABINET WEBER", "Note d'honoraires du 03/03/2026", "Consultation patient 60,00 EUR"]
+    assert deposer("weber.pdf", lignes, "Santé")["error"] is None
+    garde = doc_de("weber.pdf")[0]
+    original = paperasse.abs_path(garde)
+    assert not rangements.effacer_copie(original, garde)  # jamais le fichier rangé lui-même
+    # une copie posée à la main dans un dossier d'année : supprimée par « Analyser mes rangements »
+    copie = os.path.join(os.path.dirname(original), "weber (copie).pdf")
+    with open(original, "rb") as a, open(copie, "wb") as b:
+        b.write(a.read())
+    res = rangements.analyser("local")
+    assert not os.path.exists(copie) and os.path.exists(original) and res["doublons_supprimes"] >= 1
+    # la même chose ailleurs sur le NAS : supprimée par l'analyse « Sur le NAS » (mode « déplacer »)
+    nas = os.path.join(BASE, "nas")
+    ailleurs = os.path.join(nas, "volume1", "Bureau", "weber scan.pdf")
+    os.makedirs(os.path.dirname(ailleurs), exist_ok=True)
+    with open(original, "rb") as a, open(ailleurs, "wb") as b:
+        b.write(a.read())
+    os.utime(ailleurs, (time.time() - 3600, time.time() - 3600))
+    monkeypatch.setattr(explorateur, "NAS_ROOT", nas)
+    explorateur.analyse()
+    assert not os.path.exists(ailleurs) and os.path.exists(original)

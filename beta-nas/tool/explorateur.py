@@ -18,6 +18,7 @@ Analyse chaque nuit (réglage « heure ») et à la demande."""
 import hashlib
 import json
 import os
+import shutil
 import re
 import threading
 import time
@@ -162,8 +163,12 @@ def analyse(max_fichiers=20000):
         d = load()
         reg = d["settings"]
         budget = {"ocr": int(reg.get("ocr_max", 40)), "ia": int(reg.get("ia_max", 30))}
+        import rangements
         vus, connues = d["vus"], set(d["empreintes"])
         props_chemins = {p["chemin"] for p in d["props"].values()}
+        par_empreinte = {p.get("empreinte"): pid for pid, p in d["props"].items() if p.get("empreinte")}
+        copies = {}  # pid → autres chemins du même fichier (supprimés quand la proposition est acceptée)
+        supprimes = 0
         a_ecrire_vus, a_ecrire_props, a_ecrire_empreintes = {}, {}, set()
         for path, genre in parcourir():
             _etat["fichiers"] += 1
@@ -181,6 +186,13 @@ def analyse(max_fichiers=20000):
             a_ecrire_vus[path] = cle
             try:
                 emp = empreinte(path)
+                garde = rangements.identique(emp)
+                if garde and reg.get("deplacer", True):  # copie exacte d'un papier déjà rangé dans Paperasse
+                    supprimes += rangements.effacer_copie(path, garde)
+                    continue
+                if emp in par_empreinte:  # le même fichier qu'une proposition en attente : supprimé avec elle
+                    copies.setdefault(par_empreinte[emp], set()).add(path)
+                    continue
                 if emp in connues or emp in a_ecrire_empreintes:
                     continue  # le même fichier ailleurs, ou déjà ajouté
                 p = analyser(path, genre, budget)
@@ -191,13 +203,17 @@ def analyse(max_fichiers=20000):
                 continue
             a_ecrire_empreintes.add(emp)
             pid = uuid.uuid4().hex[:10]
+            par_empreinte[emp] = pid
             a_ecrire_props[pid] = {"id": pid, "chemin": path, "affiche": affiche(path), "nom": os.path.basename(path),
                                    "taille": st.st_size, "modifie": st.st_mtime, "trouve": time.time(), "empreinte": emp, **p}
             nouvelles += 1
             if len(a_ecrire_vus) >= 200:  # on enregistre au fil de l'eau : une coupure ne fait pas tout recommencer
                 _enregistrer(a_ecrire_vus, a_ecrire_props, a_ecrire_empreintes)
                 a_ecrire_vus, a_ecrire_props, a_ecrire_empreintes = {}, {}, set()
-        _enregistrer(a_ecrire_vus, a_ecrire_props, a_ecrire_empreintes, fin=True)
+        _enregistrer(a_ecrire_vus, a_ecrire_props, a_ecrire_empreintes, fin=True, copies=copies)
+        if supprimes:
+            activity.log("*", "paperasse", f"{supprimes} doublon{'s' if supprimes > 1 else ''} de papiers déjà rangés supprimé{'s' if supprimes > 1 else ''} du NAS",
+                         "#/paperasse/docs", push=False)
         ranges = 0
         if reg.get("auto"):  # « ranger tout seul les papiers sûrs » : appris ou reconnus à coup sûr
             for pid, p in list(load()["props"].items()):
@@ -219,10 +235,13 @@ def analyse(max_fichiers=20000):
     return nouvelles
 
 
-def _enregistrer(vus, props, empreintes, fin=False):
+def _enregistrer(vus, props, empreintes, fin=False, copies=None):
     def go(d):
         d["vus"].update(vus)
         d["props"].update(props)
+        for pid, chemins in (copies or {}).items():
+            if pid in d["props"]:
+                d["props"][pid]["copies"] = sorted(set(d["props"][pid].get("copies") or []) | chemins)
         d["empreintes"] = sorted(set(d["empreintes"]) | empreintes)
         if fin:
             d["dernier"] = {"fin": time.time(), "fichiers": _etat["fichiers"], "duree": round(time.time() - (_etat["debut"] or time.time()))}
@@ -283,12 +302,37 @@ def accepter(pid, user, categorie=None, apprendre=True):
         preset = {"category": categorie if categorie in doctype.CATEGORY_NAMES else p["categorie"], "apprendre": apprendre}
         paperasse.ingest_file(p["chemin"], user, "nas", move=deplacer, preset=preset)
         resultat = {"outil": "Paperasse", "detail": "rangé dans " + preset["category"]}
+    if deplacer:
+        _ranger_original(p)
 
     def go(x):
         x["props"].pop(pid, None)
         x["vus"].pop(p["chemin"], None) if deplacer and p["outil"] == "paperasse" else None
     update(go)
     return resultat
+
+
+def _ranger_original(p):
+    """« Le déplacer » : le fichier quitte sa place d'origine. Un relevé importé dans le Budget est rangé dans
+    Paperasse/Banque/<année>/Relevés importés ; les copies identiques trouvées ailleurs sur le NAS sont supprimées."""
+    import paperasse
+    import rangements
+    from converter import unique_path
+    if p["outil"] == "budget" and os.path.exists(p["chemin"]):
+        dossier = os.path.join(paperasse.PAPERS_DIR, "Banque", time.strftime("%Y"), "Relevés importés")
+        os.makedirs(dossier, exist_ok=True)
+        try:
+            shutil.move(p["chemin"], unique_path(dossier, os.path.basename(p["chemin"])))
+        except OSError as e:
+            print("explorateur relevé", e)
+    for c in p.get("copies") or []:
+        try:
+            if os.path.exists(c) and empreinte(c) == p.get("empreinte"):
+                if not rangements.supprimer_doublons():
+                    rangements.mettre_de_cote(c, os.path.basename(c), forcer=True)
+                os.remove(c)
+        except OSError as e:
+            print("explorateur copie", c, e)
 
 
 def ignorer(pid):

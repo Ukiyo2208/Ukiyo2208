@@ -80,10 +80,42 @@ def sosie(doc):
     return next((d for d in _docs().values() if d["id"] != doc["id"] and _signature(d) == sig), None)
 
 
-def mettre_de_cote(src, nom):
-    """La copie en double va dans la corbeille de Documents (récupérable), jamais effacée."""
+def supprimer_doublons():
+    """Réglage de Paperasse : les copies identiques sont supprimées (par défaut) ou gardées dans la corbeille."""
+    import paperasse
+    return paperasse.load()["settings"].get("doublons", "supprimer") == "supprimer"
+
+
+def effacer_copie(path, garde):
+    """Supprime une copie identique (même empreinte qu'un papier rangé : rien n'est perdu). Renvoie True si effacée."""
+    import activity
+    import paperasse
+    try:
+        original = paperasse.abs_path(garde) if garde else None
+        if not original or not os.path.exists(original) or os.path.samefile(path, original):
+            return False  # samefile : le même fichier vu par un autre chemin (volume du NAS monté deux fois) n'est jamais effacé
+        if (os.sep + "Paperasse" + os.sep) in path and not path.startswith(paperasse.PAPERS_DIR + os.sep):
+            return False  # le dossier Paperasse vu depuis « Sur le NAS » : jamais touché
+        if empreinte(path) != (garde.get("empreinte") or empreinte(paperasse.abs_path(garde))):
+            return False
+        if supprimer_doublons():
+            os.remove(path)
+        else:
+            mettre_de_cote(path, os.path.basename(path), forcer=True)
+            os.remove(path)
+        activity.log("*", "paperasse", f"Doublon supprimé : {os.path.basename(path)} (identique à {garde.get('name')})", f"#/paperasse/doc/{garde['id']}", push=False)
+        return True
+    except OSError as e:
+        print("paperasse doublon", path, e)
+        return False
+
+
+def mettre_de_cote(src, nom, forcer=False):
+    """La copie en double est supprimée (réglage par défaut) ou va dans la corbeille de Documents (récupérable)."""
     import paperasse
     from converter import unique_path
+    if not forcer and supprimer_doublons():
+        return
     dossier = os.path.join(paperasse.DOCS_DIR, ".corbeille", "Doublons")
     os.makedirs(dossier, exist_ok=True)
     try:
@@ -120,6 +152,23 @@ def doublons():
         gr["docs"] = sorted(({k: d.get(k) for k in ("id", "name", "category", "issuer", "date", "amount", "path", "added", "pages")}
                              for d in gr["docs"]), key=lambda d: d.get("added") or 0)
     return groupes
+
+
+def nettoyer_doublons_identiques():
+    """Papiers rangés deux fois à l'identique (même fichier ou même contenu) : le plus ancien reste, les autres sont
+    retirés de Paperasse et leur fichier supprimé (ou mis à la corbeille selon le réglage)."""
+    import paperasse
+    n = 0
+    for gr in doublons():
+        if gr["genre"] not in ("identiques", "même contenu"):
+            continue
+        for d in gr["docs"][1:]:
+            try:
+                paperasse.supprimer(d["id"], definitif=supprimer_doublons())
+                n += 1
+            except ValueError:
+                pass
+    return n
 
 
 # --- Analyser mes rangements ----------------------------------------------------------------------------
@@ -195,8 +244,11 @@ def analyser(user):
             if rel in retrouves:
                 continue
             p = os.path.join(racine, rel)
-            if identique(emp(rel)):
-                continue  # copie d'un document déjà là : laissée telle quelle
+            garde = identique(emp(rel))
+            if garde:  # copie d'un document déjà rangé : supprimée (ou mise à la corbeille selon le réglage)
+                if effacer_copie(p, garde):
+                    res["doublons_supprimes"] = res.get("doublons_supprimes", 0) + 1
+                continue
             try:
                 paperasse.ingest_file(p, user, "dossier", move=True, preset={"category": rel.split(os.sep)[0], "apprendre": True})
                 res["nouveaux"] += 1
@@ -241,6 +293,8 @@ def analyser(user):
                 n += 1
         return n
     res["en_attente_mis_a_jour"] += explorateur.update(nas) or 0
+    _etat["etape"] = "Suppression des doublons identiques"
+    res["doublons_supprimes"] = res.get("doublons_supprimes", 0) + nettoyer_doublons_identiques()
     res["doublons"] = len(doublons())
     return res
 
@@ -289,15 +343,26 @@ def retrier(ia=False, ia_max=100):
         for k in ("issuer", "date", "amount", "due"):  # ce qui manque est complété
             if d.get(k) in (None, "") and info.get(k) not in (None, ""):
                 changes[k] = [d.get(k), info[k]]
-        if not changes:
-            continue
+        # papier que tu n'as pas validé toi-même : un émetteur ou une date lus de façon sûre corrigent l'ancienne lecture
+        sur = info.get("issuer_source") in ("connu", "forme", "libelle", "IA locale") or appris
+        if not d.get("valide") and sur and info.get("issuer") and d.get("issuer") and info["issuer"] != d["issuer"]:
+            changes["issuer"] = [d["issuer"], info["issuer"]]
+        if not d.get("valide") and info.get("date") and d.get("date") and info["date"] != d["date"] and info.get("type") in doctype.PERIODIQUES:
+            changes["date"] = [d["date"], info["date"]]
         apres = {**d, **{k: v[1] for k, v in changes.items()}}
         from datetime import date as _date
-        nom = doctype.suggested_name(apres.get("type") or "Document", apres.get("issuer"),
-                                     _date.fromisoformat(apres["date"]) if apres.get("date") else None, d.get("name") or "")
+        jour = _date.fromisoformat(apres["date"]) if apres.get("date") else None
+        genre = apres.get("type") or "Document"
+        libelle = doctype.make_title(genre, jour, texte, d.get("original") or "") if genre in doctype.PERIODIQUES or genre == "Document" else genre
+        nom = doctype.suggested_name(libelle, apres.get("issuer"), jour, d.get("original") or d.get("name") or "")
+        ext = os.path.splitext(d.get("name") or "")[1] or ".pdf"
+        nom = os.path.splitext(nom)[0] + ext
+        renommer = nom != d.get("name") and (not d.get("valide") or doctype.nom_generique(d.get("name") or ""))
+        if not changes and not renommer:
+            continue
         propositions.append({"id": d["id"], "name": d.get("name"), "path": d.get("path"), "source": info["source"],
                              "changes": {k: {"label": CHAMPS[k], "avant": v[0], "apres": v[1]} for k, v in changes.items()},
-                             "nouveau_nom": nom if any(k in changes for k in ("category", "type", "issuer", "date")) else None})
+                             "nouveau_nom": nom if renommer or any(k in changes for k in ("category", "type", "issuer", "date")) else None})
     propositions.sort(key=lambda x: (x["source"] != "appris", "category" not in x["changes"], x["name"] or ""))
     return propositions
 
@@ -404,9 +469,24 @@ def route_supprimer_doublons():
     """Supprime les documents choisis (le fichier va dans la corbeille de Documents)."""
     import paperasse
     ids = (request.get_json(silent=True) or {}).get("ids") or []
+    identiques = {d["id"] for gr in doublons() if gr["genre"] in ("identiques", "même contenu") for d in gr["docs"]}
     n = 0
     for doc_id in ids[:1000]:
-        if _vu(doc_id):
-            paperasse.supprimer(doc_id)
+        if _vu(doc_id):  # copie identique : supprimée pour de bon (selon le réglage) ; doublon probable : corbeille
+            paperasse.supprimer(doc_id, definitif=doc_id in identiques and supprimer_doublons())
             n += 1
     return jsonify(supprimes=n)
+
+
+@bp.post("/api/papers/doublons/nettoyer")
+def route_nettoyer_doublons():
+    """Supprime d'un coup toutes les copies identiques (le plus ancien de chaque groupe reste) et vide les doublons
+    mis de côté dans la corbeille."""
+    import paperasse
+    if g.user.get("role") == "child":
+        raise PermissionError("Réservé aux parents")
+    n = nettoyer_doublons_identiques()
+    cote = os.path.join(paperasse.DOCS_DIR, ".corbeille", "Doublons")
+    vides = len(os.listdir(cote)) if os.path.isdir(cote) else 0
+    shutil.rmtree(cote, ignore_errors=True)
+    return jsonify(supprimes=n, corbeille=vides)

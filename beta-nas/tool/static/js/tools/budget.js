@@ -32,7 +32,7 @@ async function load() {
 function paint() {
   const el = $("#bg-body");
   if (!el) return;
-  if (!data.count && !["reglages", "objectifs", "documents"].includes(tab)) return el.innerHTML = emptyState();
+  if (!data.count && !data.papiers_count && !["reglages", "objectifs", "documents"].includes(tab)) return el.innerHTML = emptyState();
   ({ apercu, operations, economies, objectifs, fixes, documents, reglages })[tab](el);
 }
 
@@ -70,7 +70,7 @@ function apercu(el) {
   const s = data.summary, budgets = data.budgets;
   const totalBudget = Object.values(budgets).reduce((a, b) => a + b, 0);
   const rest = s.income - s.spent;
-  const cats = Object.entries(s.by_cat);
+  const cats = Object.entries(s.by_cat).sort((a, b) => b[1] - a[1]);
   const maxCat = Math.max(1, ...cats.map(([c, v]) => Math.max(v, budgets[c] || 0)));
   const hist = data.history, maxH = Math.max(1, ...hist.map(h => Math.max(h.spent, h.income)));
   el.innerHTML = `<div class="bg-month"><button class="icon-btn plain" data-m="-1" title="Mois précédent">${icon("left")}</button><h2>${monthName(month)}</h2>
@@ -83,6 +83,7 @@ function apercu(el) {
     </div>
     <div class="bg-cols">
       <div class="card"><div class="card-title">${icon("pie")}Dépenses par catégorie</div>
+        ${cats.length ? camembert(cats, s.spent) : ""}
         ${cats.length ? `<div class="bg-cats">${cats.map(([c, v]) => {
           const b = budgets[c], over = b && v > b;
           return `<button class="bg-cat" data-cat="${esc(c)}"><span class="tile ${catOf(c).color}">${icon(catOf(c).icon)}</span>
@@ -90,7 +91,11 @@ function apercu(el) {
               <span class="bg-bar"><i style="width:${(v / maxCat * 100).toFixed(1)}%" class="${over ? "over" : ""}"></i>${b ? `<em style="left:${(b / maxCat * 100).toFixed(1)}%" title="Budget"></em>` : ""}</span>
               ${over ? `<small class="bg-over">${icon("alert")}Budget dépassé de ${euros(v - b)}</small>` : ""}</span></button>`;
         }).join("")}</div>` : `<p class="meta">Aucune dépense ce mois-ci.</p>`}
-        <p class="hint">Clique sur une catégorie pour voir ses opérations. Les budgets se règlent dans « Réglages ».</p></div>
+        ${s.papiers?.length ? `<details class="bg-papiers"><summary>${icon("receipt")}Dont ${s.papiers.length} facture${s.papiers.length > 1 ? "s" : ""} de Paperasse pas encore sur un relevé
+            (${euros(s.papiers.filter(x => x.amount < 0).reduce((a, x) => a - x.amount, 0))})</summary>
+          ${s.papiers.map(x => `<a class="jr-item" href="#/paperasse/doc/${esc(x.doc)}"><span class="grow"><b>${esc(x.label)}</b><small class="meta">${esc(x.category)} · ${new Date(x.date + "T12:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}</small></span><b>${euros(Math.abs(x.amount))}</b></a>`).join("")}
+          <p class="hint">Quand le prélèvement arrive sur un relevé importé (même montant, à 20 jours près), la facture n'est plus comptée deux fois.</p></details>` : ""}
+        <p class="hint">Clique sur une catégorie pour voir ses opérations. Les budgets se règlent dans « Réglages ». Les factures rangées dans Paperasse comptent aussi.</p></div>
       <div class="bg-side">
         <div class="card"><div class="card-title">${icon("chart")}Dépenses des 12 derniers mois</div>
           <div class="bg-hist" id="bg-hist">${hist.map(h => `<button class="bg-hcol ${h.month === month ? "on" : ""}" data-month="${h.month}" data-tip="${esc(monthName(h.month))} : ${esc(euros(h.spent, false))} dépensés, ${esc(euros(h.income, false))} de rentrées">
@@ -114,6 +119,27 @@ function apercu(el) {
   const tip = $("#bg-tip");
   $("#bg-hist").onmouseover = e => { const c = e.target.closest("[data-tip]"); if (c) tip.textContent = c.dataset.tip; };
   $("#bg-hist").onfocusin = $("#bg-hist").onmouseover;
+}
+
+// Camembert (anneau) des dépenses du mois : une couleur par catégorie, survol = détail
+const TEINTES = { vert: 150, ambre: 38, bleu: 215, "bleu-vert": 185, violet: 265, rose: 340, "": 225 };
+function camembert(cats, total) {
+  if (!total) return "";
+  const R = 60, C = 2 * Math.PI * R;
+  let pos = 0;
+  const vues = {};
+  const parts = cats.map(([c, v]) => {
+    const coul = catOf(c).color || "";
+    const n = vues[coul] = (vues[coul] || 0) + 1;
+    const teinte = `hsl(${TEINTES[coul] ?? 225} ${coul ? 70 : 12}% ${Math.max(32, 62 - (n - 1) * 12)}%)`;
+    const l = v / total * C, seg = `<circle r="${R}" cx="80" cy="80" fill="none" stroke="${teinte}" stroke-width="26" stroke-dasharray="${l.toFixed(2)} ${(C - l).toFixed(2)}"
+      stroke-dashoffset="${(-pos).toFixed(2)}" data-cat="${esc(c)}"><title>${esc(c)} : ${esc(euros(v))} (${Math.round(v / total * 100)} %)</title></circle>`;
+    pos += l;
+    return { seg, c, v, teinte };
+  });
+  return `<div class="bg-camembert"><svg viewBox="0 0 160 160" role="img" aria-label="Répartition des dépenses"><g transform="rotate(-90 80 80)">${parts.map(x => x.seg).join("")}</g>
+      <text x="80" y="76" text-anchor="middle" class="bg-cam-t">${esc(euros(total, false))}</text><text x="80" y="94" text-anchor="middle" class="bg-cam-s">dépensés</text></svg>
+    <ul>${parts.slice(0, 8).map(x => `<li data-cat="${esc(x.c)}"><i style="background:${x.teinte}"></i>${esc(x.c)}<b>${Math.round(x.v / total * 100)} %</b></li>`).join("")}</ul></div>`;
 }
 
 function go(t) {

@@ -364,8 +364,50 @@ def months_back(n, ref=None):
     return out[::-1]
 
 
-def summary(d, month):
-    tx = [t for t in d["tx"] if t["date"].startswith(month)]
+# Papiers de Paperasse comptés dans le Budget : catégorie Paperasse (ou type) → catégorie du Budget
+PAPIER_VERS_BUDGET = {"Maison": "Logement", "Logement": "Logement", "Abonnements": "Abonnements", "Assurances": "Assurances",
+                      "Santé": "Santé", "Véhicule": "Transports", "Impôts": "Impôts", "Achats & garanties": "Shopping", "Scolarité": "Enfants"}
+TYPE_VERS_BUDGET = {"Facture d'énergie": "Énergie", "Facture d'eau": "Énergie", "Facture internet / téléphone": "Internet & téléphone",
+                    "Charges de copropriété": "Logement", "Amende": "Impôts", "Abonnement": "Abonnements"}
+PAS_UNE_DEPENSE = {"Devis", "Résiliation", "Relevé de compte", "Prêt / crédit", "Contrat de travail", "Attestation employeur", "Bail",
+                   "Papiers d'identité", "Carte grise", "Ordonnance", "Compte rendu médical", "Scolarité", "Électroménager & équipement"}
+
+
+def papiers_du_budget(d, docs):
+    """Les factures de Paperasse (montant connu) qui ne sont pas encore sur un relevé importé, comme des opérations
+    du Budget : le camembert suit Paperasse sans compter deux fois une facture déjà prélevée. Une fiche de paie compte
+    comme une rentrée tant que le salaire n'apparaît pas sur un relevé."""
+    out = []
+    for doc in docs:
+        montant = doc.get("amount")
+        if doc.get("status") != "filed" or not montant or montant <= 0 or doc.get("type") in PAS_UNE_DEPENSE or doc.get("hors_budget"):
+            continue
+        quand = doc.get("due") or doc.get("date")
+        if not quand:
+            continue
+        if doc.get("type") == "Fiche de paie":
+            cat, signe = "Revenus", 1
+        else:
+            cat = TYPE_VERS_BUDGET.get(doc.get("type")) or PAPIER_VERS_BUDGET.get(doc.get("category"))
+            if not cat and doc.get("category") == "Factures":
+                cat = categorize(doc.get("issuer") or "", -montant)
+                cat = cat if cat not in ("Autres", "Virements", "Revenus") else "Autres"
+            signe = -1
+        if not cat:
+            continue
+        try:
+            jour = date.fromisoformat(quand)
+        except ValueError:
+            continue
+        deja = any(abs(t["amount"] - signe * montant) < .01 and abs((date.fromisoformat(t["date"]) - jour).days) <= 20 for t in d["tx"])
+        if not deja:  # pas (encore) vue sur un relevé
+            out.append({"id": "papier-" + doc["id"], "doc": doc["id"], "date": quand, "amount": round(signe * montant, 2), "category": cat,
+                        "label": " · ".join(x for x in (doc.get("issuer"), doc.get("type")) if x) or doc.get("name"), "papier": True})
+    return out
+
+
+def summary(d, month, papiers=()):
+    tx = [t for t in list(d["tx"]) + list(papiers) if t["date"].startswith(month)]
     spent = defaultdict(float)
     income = 0.0
     for t in tx:
@@ -374,8 +416,9 @@ def summary(d, month):
         elif t["category"] not in NOT_SPENDING:
             spent[t["category"]] -= t["amount"]
     total = sum(spent.values())
+    du_papier = [t for t in tx if t.get("papier")]
     return {"month": month, "income": round(income, 2), "spent": round(total, 2), "by_cat": {k: round(v, 2) for k, v in sorted(spent.items(), key=lambda x: -x[1]) if abs(v) >= .005},
-            "count": len(tx)}
+            "count": len(tx), "papiers": [{k: t[k] for k in ("doc", "date", "amount", "category", "label")} for t in du_papier]}
 
 
 def recurring(d):
@@ -627,10 +670,17 @@ def overview():
     user = g.user["name"]
     d = load(user)
     month = request.args.get("month") or date.today().isoformat()[:7]
-    if d["tx"] and not request.args.get("month") and not any(t["date"].startswith(month) for t in d["tx"]):
-        month = d["tx"][0]["date"][:7]  # pas encore d'opérations ce mois-ci : on montre le dernier mois importé
+    try:
+        import paperasse
+        papiers = papiers_du_budget(d, paperasse.visibles(g.user))
+    except Exception as e:  # noqa: BLE001
+        print("budget paperasse", e)
+        papiers = []
+    tout = sorted(d["tx"] + papiers, key=lambda t: t["date"], reverse=True)
+    if tout and not request.args.get("month") and not any(t["date"].startswith(month) for t in tout):
+        month = tout[0]["date"][:7]  # pas encore d'opérations ce mois-ci : on montre le dernier mois connu
     ref = date.fromisoformat(month + "-15")
-    hist = [summary(d, m) | {"by_cat": None} for m in months_back(12, ref)]
+    hist = [summary(d, m, papiers) | {"by_cat": None, "papiers": None} for m in months_back(12, ref)]
     rec = recurring(d)
     try:
         import paperasse
@@ -639,7 +689,7 @@ def overview():
     except Exception:  # noqa: BLE001
         bills = []
     sugg = suggestions(d)
-    return jsonify(month=month, summary=summary(d, month), history=hist, budgets=d["budgets"],
+    return jsonify(month=month, summary=summary(d, month, papiers), history=hist, papiers_count=len(papiers), budgets=d["budgets"],
                    categories=[{"name": n, "icon": i, "color": c} for n, i, c in CATEGORIES], accounts=d["accounts"],
                    recurring=[r for r in rec if r["active"]], fixed_monthly=round(sum(r["monthly"] for r in rec if r["active"]), 2),
                    bills=bills, suggestions=sugg, savings=round(sum(s["saving"] or 0 for s in sugg)), count=len(d["tx"]),

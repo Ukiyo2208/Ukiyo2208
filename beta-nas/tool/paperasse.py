@@ -176,12 +176,13 @@ def process(job, src, name, user, source):
         else:
             shutil.copy(src, pdf)
         text = doctype.pdf_text(pdf)
-        if len(text.strip()) < 40:  # scan sans texte : OCR → PDF cherchable
+        if not doctype.lisible(text):  # scan sans texte, ou texte illisible : OCR → PDF cherchable
             _set(job, step="Lecture du texte (OCR)")
             out, side = os.path.join(work, "ocr.pdf"), os.path.join(work, "ocr.txt")
             if doctype.ocr_pdf(pdf, out, side, force=True) and os.path.exists(out):
                 pdf = out
-                text = open(side, encoding="utf-8", errors="replace").read() if os.path.exists(side) else doctype.pdf_text(out)
+                lu = open(side, encoding="utf-8", errors="replace").read() if os.path.exists(side) else doctype.pdf_text(out)
+                text = lu if len(lu.strip()) >= len(text.strip()) * .5 or not text.strip() else text
         emp_texte = rangements.empreinte_texte(text)
         pareil = rangements.identique(emp_texte, "empreinte_texte") if emp_texte else None
         if pareil:  # même contenu (même PDF réenregistré, renommé…)
@@ -605,13 +606,16 @@ def delete(doc_id):
     return jsonify(ok=True)
 
 
-def supprimer(doc_id):
-    """Retire un document de Paperasse ; son fichier va dans la corbeille de Documents (récupérable)."""
+def supprimer(doc_id, definitif=False):
+    """Retire un document de Paperasse ; son fichier va dans la corbeille de Documents (récupérable), ou est effacé
+    pour de bon (definitif : une copie identique d'un autre papier)."""
     doc = load()["docs"].get(doc_id)
     if not doc:
         raise ValueError("Document introuvable")
     src = abs_path(doc)
-    if os.path.exists(src):
+    if os.path.exists(src) and definitif:
+        os.remove(src)
+    elif os.path.exists(src):
         trash = os.path.join(DOCS_DIR, ".corbeille")
         os.makedirs(trash, exist_ok=True)
         shutil.move(src, unique_path(trash, doc.get("name") or os.path.basename(src)))
@@ -684,8 +688,13 @@ def partager(doc_id):
 
 @bp.put("/api/papers/settings")
 def set_settings():
-    auto = bool((request.get_json(silent=True) or {}).get("auto"))
-    store.update("paperasse", {"docs": {}, "settings": {"auto": False}}, lambda d: d["settings"].update(auto=auto))
+    f = request.get_json(silent=True) or {}
+    patch = {}
+    if "auto" in f:
+        patch["auto"] = bool(f["auto"])
+    if f.get("doublons") in ("supprimer", "corbeille"):
+        patch["doublons"] = f["doublons"]
+    store.update("paperasse", {"docs": {}, "settings": {"auto": False}}, lambda d: d["settings"].update(patch))
     return jsonify(load()["settings"])
 
 

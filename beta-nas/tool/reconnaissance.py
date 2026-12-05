@@ -79,7 +79,7 @@ def demander_ia(texte, nom):
                 'travail, logement, assurance, véhicule, identité, scolarité, garantie, courrier officiel), '
                 f'"categorie": une valeur exacte parmi {json.dumps(doctype.CATEGORY_NAMES, ensure_ascii=False)}, '
                 '"type": type précis en français (ex : « Facture d\'énergie », « Fiche de paie », « Ordonnance »), '
-                '"emetteur": organisme ou entreprise qui a écrit le document, '
+                '"emetteur": organisme ou entreprise qui a écrit ou envoyé le document (jamais le destinataire, ni une personne à qui il est adressé), '
                 '"date": date du document AAAA-MM-JJ ou "", "montant": montant total en euros (nombre) ou null, '
                 '"echeance": date limite de paiement AAAA-MM-JJ ou "", "titre": titre court}.\n\n'
                 f"Nom du fichier : {nom}\nTexte :\n{texte[:4000]}")
@@ -123,7 +123,8 @@ def reconnaitre(texte, nom, ia=True):
         if info["title"] in ("Document", os.path.splitext(os.path.basename(nom))[0][:60]):
             info["title"] = vu["type"]
     faible = info["confidence"] == "faible" or info["category"] == "Autres"
-    manque = not info.get("issuer") or not info.get("date") or (info["category"] in ("Factures", "Impôts") and info.get("amount") is None)
+    douteux = info.get("issuer_source") == "entete"  # émetteur deviné d'après l'en-tête : l'IA le vérifie
+    manque = douteux or not info.get("issuer") or not info.get("date") or (info["category"] in ("Factures", "Impôts") and info.get("amount") is None)
     if ia and (faible or manque) and info["source"] != "appris":
         rep = demander_ia(texte, nom)
         if rep:
@@ -134,15 +135,20 @@ def reconnaitre(texte, nom, ia=True):
                     info.update(category=rep["categorie"], confidence="moyenne", papier=True, source="IA locale")
                     if rep.get("type"):
                         info["type"] = str(rep["type"])[:60]
-            info["issuer"] = info.get("issuer") or (str(rep.get("emetteur") or "").strip()[:60] or None)
+            emetteur = str(rep.get("emetteur") or "").strip()[:60]
+            if emetteur and emetteur.lower() not in ("", "inconnu", "null", "none", "n/a") and (douteux or not info.get("issuer")):
+                info["issuer"], info["issuer_source"] = doctype.joli(emetteur), "IA locale"
             info["date"] = info.get("date") or _date(rep.get("date"))
             info["due"] = info.get("due") or _date(rep.get("echeance"))
             if info.get("amount") is None:
                 info["amount"] = _montant(rep.get("montant"))
-            if info["source"] == "IA locale" and rep.get("titre"):
+            if rep.get("titre") and (info["source"] == "IA locale" or info.get("type") == "Document"):
                 info["title"] = str(rep["titre"])[:80]
             if info["source"] == "mots-clés" and manque:
                 info["source"] = "mots-clés + IA locale"
     d = date.fromisoformat(info["date"]) if info.get("date") else None
-    info["suggested_name"] = doctype.suggested_name(info["type"], info.get("issuer"), d, nom)
+    if info.get("type") in doctype.PERIODIQUES and d:
+        info["title"] = doctype.make_title(info["type"], d, "", nom)
+    libelle = info["title"] if info.get("type") == "Document" or info["title"].startswith(info.get("type") or "\0") else info["type"]
+    info["suggested_name"] = doctype.suggested_name(libelle, info.get("issuer"), d, nom)
     return info

@@ -2422,3 +2422,17 @@ body {
 .bg-doc:hover { background: var(--hover, rgba(127,127,127,.08)); }
 .bg-doc .grow { min-width: 0; display: grid; }
 .bg-doc small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Budget : camembert des dépenses */
+.bg-camembert { display: flex; align-items: center; gap: 18px; margin: 4px 0 14px; flex-wrap: wrap; }
+.bg-camembert svg { width: 150px; height: 150px; flex: none; }
+.bg-camembert circle { cursor: pointer; transition: stroke-width .15s; }
+.bg-camembert circle:hover { stroke-width: 30; }
+.bg-cam-t { font-size: 17px; font-weight: 700; fill: var(--text); }
+.bg-cam-s { font-size: 11px; fill: var(--muted); }
+.bg-camembert ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; flex: 1; min-width: 160px; font-size: .88rem; }
+.bg-camembert li { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.bg-camembert li i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.bg-camembert li b { margin-left: auto; font-weight: 600; color: var(--muted); }
+.bg-papiers { margin: 10px 0; }
+.bg-papiers summary { cursor: pointer; display: flex; gap: 6px; align-items: center; font-size: .9rem; }

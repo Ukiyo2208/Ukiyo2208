@@ -178,3 +178,16 @@ def test_un_enfant_ne_change_pas_la_visibilite_des_autres(famille):
     c = appli().test_client()
     c.put(f"/api/papers/{d['id']}", json={"visibilite": "prive"}, headers={"X-Compte": "leo"})
     assert paperasse.load()["docs"][d["id"]]["visibilite"] == "famille"
+
+
+def test_le_budget_compte_les_factures_de_paperasse(famille):
+    import budget
+    edf = papier("Factures", "papa", type="Facture d'énergie", issuer="EDF", date="2026-11-05", due="2026-11-20", amount=84.12)
+    free = papier("Factures", "papa", type="Facture internet / téléphone", issuer="Free", date="2026-11-03", amount=29.99)
+    devis = papier("Maison", "papa", type="Devis", issuer="Plomberie Martin", date="2026-11-10", amount=890.0)
+    paie = papier("Travail", "papa", type="Fiche de paie", issuer="ACME", date="2026-11-30", amount=1801.22)
+    d = {"tx": [{"date": "2026-11-04", "amount": -29.99, "label": "PRLV FREE", "category": "Internet & téléphone"}]}  # Free déjà prélevé
+    pap = budget.papiers_du_budget(d, [edf, free, devis, paie])
+    assert {(x["category"], x["amount"]) for x in pap} == {("Énergie", -84.12), ("Revenus", 1801.22)}
+    s = budget.summary(d, "2026-11", pap)
+    assert s["by_cat"] == {"Énergie": 84.12, "Internet & téléphone": 29.99} and s["income"] == 1801.22 and len(s["papiers"]) == 2
