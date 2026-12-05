@@ -58,7 +58,7 @@ async function plus() {
 const mois = d => d ? new Date(d).toLocaleDateString("fr-FR", { month: "long", year: "numeric" }) : "Sans date";
 function vignette(p, i) {
   return `<button class="im-v" data-i="${i}" title="${esc(p.nom || "")}"><img src="${mini(p.id)}" alt="" loading="lazy">
-    ${p.type === "video" ? `<span class="im-badge">${icon("play")}${esc((p.duree || "").replace(/^0:0?|\.\d+$/g, ""))}</span>` : ""}${p.favori ? `<span class="im-fav">${icon("star")}</span>` : ""}</button>`;
+    ${p.type === "video" ? `<span class="im-badge">${icon("play")}${esc(String(p.duree || ""))}</span>` : ""}${p.favori ? `<span class="im-fav">${icon("star")}</span>` : ""}</button>`;
 }
 function peindre() {
   const g = $("#im-grille");

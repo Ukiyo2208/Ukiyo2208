@@ -147,3 +147,11 @@ def test_tri_global():
     assert app.test_client().post("/api/papers/retrier/appliquer", json={"ids": [a["id"]]}).get_json()["faits"] == 1
     a2 = paperasse.load()["docs"][a["id"]]
     assert a2["category"] == "Scolarité" and a2["path"].startswith("Scolarité/2026/") and paperasse.load()["docs"][b["id"]]["category"] == "Factures"
+
+
+def test_duree_des_videos_immich():
+    import immich
+    assert immich._duree("0:00:12.345") == "0:12" and immich._duree("1:02:03.5") == "1:02:04"
+    assert immich._duree(185) == "3:05" and immich._duree(None) == "" and immich._duree("n/a") == ""
+    assert immich._photo({"id": "x", "type": "VIDEO", "duration": 42})["duree"] == "0:42"
+    assert immich._photo({"id": "y", "type": "IMAGE", "duration": "0:00:00.00000"})["duree"] == ""

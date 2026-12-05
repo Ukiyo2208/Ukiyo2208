@@ -39,9 +39,33 @@ def _appel(methode, chemin, cle=None, brut=False, **kw):
     return r if brut else (r.json() if r.content else {})
 
 
+def _duree(v):
+    """Durée d'une vidéo en « m:ss » (ou « h:mm:ss »). Immich la donne en texte « 0:00:12.345 » ou, selon la
+    version, en nombre (secondes, ou millisecondes pour les grands nombres)."""
+    try:
+        if isinstance(v, str):
+            if ":" not in v:
+                v = float(v)
+            else:
+                h, m, sec = (v.split(":") + ["0", "0"])[:3] if v.count(":") == 2 else ["0", *v.split(":")]
+                v = int(h) * 3600 + int(m) * 60 + float(sec)
+        if isinstance(v, dict):
+            v = v.get("seconds") or v.get("value") or 0
+        v = float(v or 0)
+    except (TypeError, ValueError):
+        return ""
+    if v > 86400:  # millisecondes
+        v /= 1000
+    if v <= 0:
+        return ""
+    v = int(round(v))
+    h, m, sec = v // 3600, v % 3600 // 60, v % 60
+    return f"{h}:{m:02d}:{sec:02d}" if h else f"{m}:{sec:02d}"
+
+
 def _photo(a):
     return {"id": a["id"], "type": "video" if a.get("type") == "VIDEO" else "image", "date": a.get("localDateTime") or a.get("fileCreatedAt"),
-            "nom": a.get("originalFileName"), "favori": bool(a.get("isFavorite")), "duree": a.get("duration"),
+            "nom": a.get("originalFileName"), "favori": bool(a.get("isFavorite")), "duree": _duree(a.get("duration")) if a.get("type") == "VIDEO" else "",
             "largeur": (a.get("exifInfo") or {}).get("exifImageWidth"), "hauteur": (a.get("exifInfo") or {}).get("exifImageHeight")}
 
 
