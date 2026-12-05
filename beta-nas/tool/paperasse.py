@@ -4,8 +4,10 @@ impôts, contrats…). Chaque document est lu (OCR si c'est un scan), reconnu
 PAPERS_DIR/<Catégorie>/<Année>/. Les échéances (« à payer avant le… ») donnent
 lieu à des rappels.
 
-Entrées : envoi depuis la page, Scanner, Rangement (Stockage), ou le dossier
-« À classer » (pratique pour un scanner réseau ou le téléphone)."""
+Entrées : envoi depuis la page, Scanner, Rangement (Stockage), « Sur le NAS », le dossier
+« À classer » (pratique pour un scanner réseau ou le téléphone), et les dossiers de catégorie :
+un fichier posé directement dans Paperasse/Santé (par exemple) est lu et rangé dans Santé/<Année>/.
+Paperasse apprend de tes corrections (reconnaissance.py) et s'aide de l'IA locale du NAS."""
 
 import os
 import queue as queue_mod
@@ -21,6 +23,7 @@ from flask import Blueprint, g, jsonify, request, send_file
 
 import activity
 import doctype
+import reconnaissance
 import store
 from converter import WORK_DIR, sanitize_name, unique_path
 
@@ -96,7 +99,7 @@ def process(job, src, name, user, source):
                 pdf = out
                 text = open(side, encoding="utf-8", errors="replace").read() if os.path.exists(side) else doctype.pdf_text(out)
         _set(job, step="Reconnaissance")
-        info = doctype.analyze(text, name)
+        info = reconnaissance.reconnaitre(text, name, ia=job not in _presets or not _presets[job].get("category"))
         doc_id = uuid.uuid4().hex[:10]
         staging = os.path.join(PAPERS_DIR, STAGING)
         os.makedirs(staging, exist_ok=True)
@@ -109,10 +112,12 @@ def process(job, src, name, user, source):
         doc = {"id": doc_id, "status": "inbox", "path": os.path.relpath(dest, PAPERS_DIR), "original": name, "source": source,
                "added_by": user, "added": time.time(), "pages": page_count(dest), "paid": False, "notes": "",
                **{k: info[k] for k in ("type", "category", "issuer", "date", "due", "amount", "title", "confidence")},
+               "source_reco": info.get("source"),
                "name": info["suggested_name"]}
         save_doc(doc)
-        if job in _presets:  # déjà validé dans « Sur le NAS »
-            doc = file_doc(doc_id, _presets.pop(job))
+        if job in _presets:  # déjà validé (« Sur le NAS », dossier de catégorie) : rangé tout de suite
+            preset = _presets.pop(job)
+            doc = file_doc(doc_id, {k: v for k, v in preset.items() if k != "apprendre"}, apprendre=preset.get("apprendre", True))
             activity.log(user, "paperasse", f"Rangé : {doc['name']} ({doc['category']})", "#/paperasse/docs", push=False)
         elif load()["settings"].get("auto") and info["confidence"] == "haute":
             doc = file_doc(doc_id, {})
@@ -151,11 +156,14 @@ def worker():
         _queue.task_done()
 
 
-def enqueue(src, name, user, source="upload", cleanup=True):
-    """Ajoute un fichier à traiter ; src est copié/déplacé par l'appelant dans un endroit temporaire."""
+def enqueue(src, name, user, source="upload", cleanup=True, preset=None):
+    """Ajoute un fichier à traiter ; src est copié/déplacé par l'appelant dans un endroit temporaire.
+    preset : document déjà validé, rangé dès qu'il est lu avec ces champs (ex. {"category": "Santé"})."""
     if not name.lower().endswith(ACCEPTED):
         raise ValueError(f"« {name} » : seuls les PDF et les images (photo, scan) sont acceptés")
     job = uuid.uuid4().hex[:10]
+    if preset is not None:
+        _presets[job] = preset
     with _lock:
         _status[job] = {"id": job, "name": name, "step": "En attente", "error": None, "done": False, "at": time.time()}
     _queue.put((job, src, name, user, source, cleanup))
@@ -173,10 +181,7 @@ def ingest_file(path, user, source="rangement", move=True, preset=None):
     os.makedirs(tmp_dir, exist_ok=True)
     tmp = os.path.join(tmp_dir, uuid.uuid4().hex[:8] + os.path.splitext(path)[1].lower())
     (shutil.move if move else shutil.copy2)(path, tmp)
-    job = enqueue(tmp, os.path.basename(path), user, source)
-    if preset is not None:
-        _presets[job] = preset
-    return job
+    return enqueue(tmp, os.path.basename(path), user, source, preset=preset)
 
 
 def folder_for(doc):
@@ -190,7 +195,9 @@ def clean_name(name):
     return name if name.lower().endswith(".pdf") else name + ".pdf"
 
 
-def file_doc(doc_id, fields):
+def file_doc(doc_id, fields, apprendre=False):
+    """Range un document (déplacé dans <Catégorie>/<Année>/). apprendre : c'est toi qui l'as classé, Paperasse
+    retient son émetteur pour reconnaître les suivants."""
     doc = load()["docs"].get(doc_id)
     if not doc:
         raise ValueError("Document introuvable")
@@ -206,6 +213,8 @@ def file_doc(doc_id, fields):
         shutil.move(src, dest)
     doc.update(path=os.path.relpath(dest, PAPERS_DIR), name=os.path.basename(dest), status="filed", filed=time.time())
     save_doc(doc)
+    if apprendre:
+        reconnaissance.apprendre(doc.get("category"), doc.get("type"), doc.get("issuer"))
     try:
         import files
         files.invalidate()
@@ -237,32 +246,100 @@ def apply_fields(doc, f):
 
 # --- Dossier « À classer » et rappels d'échéances -------------------------------
 
-def watcher():
-    seen = {}
-    while True:
-        time.sleep(30)
-        inbox = os.path.join(PAPERS_DIR, WATCH)
-        try:
-            os.makedirs(inbox, exist_ok=True)
-            names = [n for n in os.listdir(inbox) if not n.startswith(".") and n.lower().endswith(ACCEPTED)]
-        except OSError:
-            continue
-        for n in names:
-            p = os.path.join(inbox, n)
+LISEZ_MOI = """PAPERASSE : TES PAPIERS, RANGÉS COMME DANS BÊTA TOOL
+==================================================
+
+Ce dossier est celui de Paperasse (Bêta Tool › Paperasse). Il a un dossier par catégorie,
+les mêmes que dans Paperasse :
+
+{categories}
+
+Dans chaque catégorie, un dossier par année : Factures/2026/2026-03-12 EDF - Facture d'énergie.pdf
+
+POUR RANGER UN PAPIER À LA MAIN
+  Pose le fichier (PDF ou photo) directement dans le dossier de sa catégorie, par exemple Santé/.
+  En moins d'une minute, Paperasse le lit, le renomme (date, émetteur, type), le range dans
+  Santé/<Année>/ et l'ajoute à Paperasse (recherche, échéances, rappels). Il retient aussi
+  l'émetteur : les prochains papiers du même émetteur seront reconnus tout seuls.
+
+POUR LAISSER PAPERASSE CHOISIR
+  Pose le fichier dans « À classer » (pratique pour un scanner réseau ou le téléphone).
+  Paperasse le reconnaît et le propose dans l'onglet « À valider » (ou le range tout seul si le
+  classement automatique est activé et qu'il est sûr de lui).
+
+LES PAPIERS DÉJÀ AILLEURS SUR LE NAS
+  Bêta Tool › Paperasse › « Sur le NAS » les trouve chaque nuit et propose de les ranger ici.
+
+À NE PAS FAIRE
+  Ne renomme pas et ne déplace pas les fichiers déjà rangés dans les dossiers d'années : fais-le
+  depuis Paperasse (sinon Paperasse ne les retrouve plus). Le dossier « .a-valider » est interne.
+
+Ce fichier est réécrit par Bêta Tool à chaque démarrage.
+"""
+
+
+def preparer_dossiers():
+    """Un dossier par catégorie de Paperasse (les mêmes onglets), « À classer », et le LISEZ-MOI qui explique tout."""
+    os.makedirs(os.path.join(PAPERS_DIR, WATCH), exist_ok=True)
+    for cat in doctype.CATEGORY_NAMES:
+        os.makedirs(os.path.join(PAPERS_DIR, cat), exist_ok=True)
+    liste = "\n".join(f"  {cat:<22} {EXEMPLES.get(cat, '')}" for cat in doctype.CATEGORY_NAMES)
+    liste += f"\n  {WATCH:<22} papiers à reconnaître (Paperasse choisit la catégorie)"
+    try:
+        with open(os.path.join(PAPERS_DIR, "LISEZ-MOI.txt"), "w", encoding="utf-8") as f:
+            f.write(LISEZ_MOI.format(categories=liste))
+    except OSError as e:
+        print("paperasse lisez-moi", e)
+
+
+EXEMPLES = {"Factures": "électricité, gaz, eau, internet, téléphone…", "Impôts": "avis d'impôt, taxe foncière, taxe d'habitation",
+            "Banque": "relevés, prêts, crédits", "Travail": "fiches de paie, contrats, attestations",
+            "Santé": "ordonnances, remboursements, comptes rendus", "Logement": "bail, quittances, copropriété",
+            "Assurances": "attestations, avis d'échéance, sinistres", "Véhicule": "carte grise, entretien, amendes",
+            "Identité & famille": "papiers d'identité, livret de famille, CAF", "Scolarité": "bulletins, certificats, cantine",
+            "Achats & garanties": "tickets, factures d'achat, garanties", "Autres": "le reste"}
+
+
+def _a_lire(dossier):
+    try:
+        return [n for n in os.listdir(dossier) if not n.startswith(".") and n.lower().endswith(ACCEPTED)
+                and os.path.isfile(os.path.join(dossier, n))]
+    except OSError:
+        return []
+
+
+def releve_dossiers(seen):
+    """Un passage : « À classer » (Paperasse choisit) et Paperasse/<Catégorie>/ (pas les années : la catégorie est
+    celle du dossier). Un fichier n'est pris qu'une fois immobile (scanner ou copie terminés). Renvoie les tâches."""
+    taches = []
+    sources = [(os.path.join(PAPERS_DIR, WATCH), None)] + [(os.path.join(PAPERS_DIR, c), c) for c in doctype.CATEGORY_NAMES]
+    for dossier, categorie in sources:
+        for n in _a_lire(dossier):
+            p = os.path.join(dossier, n)
             try:
                 st = os.stat(p)
             except OSError:
                 continue
-            key = (n, st.st_size)
-            # on attend que le fichier ne bouge plus (scanner ou copie en cours)
-            if seen.get(n) == key and time.time() - st.st_mtime > 20:
-                seen.pop(n, None)
+            key = (st.st_size, st.st_mtime)
+            if seen.get(p) == key and time.time() - st.st_mtime > 20:
+                seen.pop(p, None)
                 try:
-                    ingest_file(p, "*", "watch")
+                    if categorie:
+                        taches.append(ingest_file(p, "*", "dossier", preset={"category": categorie, "apprendre": True}))
+                    else:
+                        taches.append(ingest_file(p, "*", "watch"))
                 except Exception as e:  # noqa: BLE001
                     print("paperasse", n, e)
             else:
-                seen[n] = key
+                seen[p] = key
+    return taches
+
+
+def watcher():
+    seen = {}
+    while True:
+        time.sleep(30)
+        releve_dossiers(seen)
 
 
 def reminders():
@@ -292,7 +369,7 @@ def reminders():
 
 
 def start():
-    os.makedirs(os.path.join(PAPERS_DIR, WATCH), exist_ok=True)
+    preparer_dossiers()
     threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=watcher, daemon=True).start()
     threading.Thread(target=reminders, daemon=True).start()
@@ -369,7 +446,7 @@ def edit(doc_id):
     if not doc:
         raise ValueError("Document introuvable")
     if d.get("file") or doc["status"] == "filed" and any(k in d for k in ("category", "date", "name")):
-        return jsonify(public(file_doc(doc_id, d)))  # (re)classe : déplace le fichier si besoin
+        return jsonify(public(file_doc(doc_id, d, apprendre=True)))  # (re)classe : déplace le fichier si besoin, et retient
     apply_fields(doc, d)
     save_doc(doc)
     return jsonify(public(doc))
@@ -380,7 +457,7 @@ def reanalyze(doc_id):
     doc = load()["docs"].get(doc_id)
     if not doc:
         raise ValueError("Document introuvable")
-    info = doctype.analyze(text(doc_id), doc.get("original") or doc["name"])
+    info = reconnaissance.reconnaitre(text(doc_id), doc.get("original") or doc["name"])
     return jsonify(info)
 
 
@@ -438,6 +515,21 @@ def set_settings():
     auto = bool((request.get_json(silent=True) or {}).get("auto"))
     store.update("paperasse", {"docs": {}, "settings": {"auto": False}}, lambda d: d["settings"].update(auto=auto))
     return jsonify(load()["settings"])
+
+
+@bp.get("/api/papers/appris")
+def learned():
+    """Les émetteurs que Paperasse a appris de tes classements."""
+    em = reconnaissance.appris().get("emetteurs", {})
+    return jsonify(emetteurs=sorted(({"nom": v["nom"], "category": v["category"], "type": v["type"], "n": v.get("n", 1)} for v in em.values()),
+                                    key=lambda x: x["nom"].lower()))
+
+
+@bp.delete("/api/papers/appris")
+def forget():
+    nom = (request.get_json(silent=True) or {}).get("nom") or request.args.get("nom")
+    reconnaissance.oublier(nom)
+    return jsonify(ok=True)
 
 
 @bp.post("/api/papers/approve-all")

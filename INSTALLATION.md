@@ -12,7 +12,7 @@ Compte environ **1 h 30** au total, dont la moitié à attendre des télécharge
 | F. La tablette | tablette | 10 min |
 | G. Les visages | tablette (+ caméras) | 10 min |
 | H. Les caméras Reolink (optionnel) | Home Assistant + SSH | 15 min |
-| I. Le tri des documents (optionnel) | navigateur | 5 min |
+| I. Tes papiers : Paperasse (Bêta Tool) | navigateur | 5 min |
 | J. IA cloud ou PC puissant (optionnel) | SSH | 5 min |
 | K. « Hey Bêta » personnalisé (optionnel) | Google Colab | 1 h (automatique) |
 | L. Afficher les infos sur ton site (optionnel) | SSH | 5 min |
@@ -69,7 +69,7 @@ Il faut que SSH soit activé sur le NAS (étape A). Les étapes B et C ci-dessou
 | Dossier d'installation | Entrée (`/volume1/docker/beta`) |
 | Ton prénom | ton prénom, ex : `bastien` |
 | Pièce de la tablette | `salon` |
-| Activer le tri des documents (tous les volumes du NAS) ? | `o` (oui) ou `n` |
+| Laisser Paperasse chercher tes papiers dans tous les volumes du NAS ? | `o` (oui) ou `n` |
 | Dossier où ranger les documents triés | Entrée (ton dossier `Document` ou `Documents`) |
 | Compte Home Assistant : identifiant | Entrée (ton prénom) |
 | Compte Home Assistant : mot de passe | le tien, ou Entrée pour en générer un |
@@ -78,7 +78,7 @@ Il faut que SSH soit activé sur le NAS (étape A). Les étapes B et C ci-dessou
 
 4. **Attends** : l'installateur télécharge et démarre tout (environ 8 Go de modèles d'IA).
 5. À la fin, il affiche :
-   - les adresses (Bêta, tri des documents, Home Assistant) ;
+   - les adresses (Bêta, Bêta Tool, Home Assistant) ;
    - **le mot de passe Home Assistant** s'il l'a généré : **note-le** ;
    - **un QR code** pour la tablette : laisse le terminal ouvert, ou retrouve-le à l'étape F.
 
@@ -90,7 +90,7 @@ Il faut que SSH soit activé sur le NAS (étape A). Les étapes B et C ci-dessou
    À la maison, **aucun jeton n'est demandé**. Hors de chez toi, la page demande le **BETA_TOKEN**
    (`sudo /volume1/docker/beta/beta-nas/outils/fiche-api.sh --secrets`).
 2. Dans **Services**, les points doivent être verts : Home Assistant, IA locale, écoute, voix, présence
-   et tri des documents. Juste après l'installation, l'IA locale peut rester rouge une ou deux minutes.
+   et Bêta Tool. Juste après l'installation, l'IA locale peut rester rouge une ou deux minutes.
 3. L'état détaillé (chaque requête, temps de réponse) est sur **`http://192.168.1.20:8800/tableau`**.
 4. **Bêta Tool** (ta boîte à outils) est sur **`http://192.168.1.20:8080`**, aussi dans la barre du haut.
    S'il était déjà installé dans `/volume3/Docker/Beta-tool`, ses comptes et ses données sont repris.
@@ -172,40 +172,42 @@ Un test rapide en ligne de commande : `sudo /volume1/docker/beta/beta-nas/outils
    → *Authorize* (BETA_TOKEN) → `POST /visages/{nom}/capturer` → nom `bastien`,
    `{"camera": "camera.salon_clair"}` → reste **seul** devant la caméra, à 1 ou 2 m, pendant 15 secondes.
 
-## I. Le tri des documents (si tu as répondu « o »)
+## I. Tes papiers : Paperasse (Bêta Tool)
 
-Le trieur voit **tous les volumes du NAS** (`volume1`, `volume3`…, y compris les dossiers personnels) et
-cherche les PDF, Word et fichiers texte partout. Les dossiers `Docker` et `Application` sont laissés de
-côté par défaut. Les documents validés sont rangés dans ton dossier `Document`. Ses fichiers de travail
-(propositions, journal, index) restent dans l'installation de Bêta : rien n'est écrit dans tes dossiers.
+Tous les papiers passent par **Paperasse** (Bêta Tool › Paperasse, ou l'onglet « Papiers du NAS » en haut du
+site). L'ancien « tri des documents » de Bêta est supprimé.
 
-1. Ouvre **`http://192.168.1.20:8800/tri/`** (ou le bouton **Valider les propositions** de l'accueil).
-2. Dans **Ce qui est trié**, ouvre `volume1`, `volume3`… et décoche les dossiers à laisser de côté
-   (Photos, Films, Archives…), puis **Enregistrer**.
-3. Clique sur **Tout traiter** : le modèle analyse tous les documents à la suite, à toute heure, jusqu'au
-   dernier (1 à 2 minutes chacun). Tu peux fermer la page. **Arrêter** le stoppe après le document en
-   cours. Pour un simple essai : **Préparer 5 documents**.
-4. Les propositions apparaissent avec un titre, un dossier et des tags. Corrige-les si besoin, puis
-   **Valider** (le fichier est rangé dans la minute) ou **Garder où il est** (il ne sera plus proposé).
-5. Ensuite, le trieur avance tout seul **chaque nuit** : tu n'as plus qu'à valider sur la page.
-   - **Il n'oublie rien** : chaque document rangé ou gardé est retenu par une empreinte de son contenu.
-     Déplacé, renommé, restauré d'une sauvegarde ou après une réorganisation du NAS, il est reconnu et
-     n'est jamais reproposé (chiffre « Reconnus » sur la page). Rien n'est écrit dans tes fichiers.
-   - **Il apprend de toi** : pour chaque nouveau document, le modèle voit les documents déjà rangés qui lui
-     ressemblent le plus, avec le titre et le dossier que tu as validés, et reprend la même forme. Quand tu
-     corriges une proposition, les propositions en attente du même genre sont refaites avec ta correction.
-     Plus tu valides, plus il devient juste.
-6. **Notifications** (conseillé) : Bêta te prévient quand un « Tout traiter » est fini, le matin s'il a
-   préparé des propositions dans la nuit, et si le tri est bloqué. Le plus simple : l'application Home
-   Assistant de ton téléphone. Dans Home Assistant, *Outils de développement → Actions*, tape
-   `notify.mobile_app` pour trouver le nom de ton téléphone (ex : `notify.mobile_app_pixel_8`), puis :
-   ```bash
-   sudo /volume1/docker/beta/beta-nas/outils/fiche-api.sh regler NOTIFICATIONS ha:mobile_app_pixel_8
-   ```
-   Autres possibilités (plusieurs à la fois, séparées par des espaces) : un webhook **Discord**
-   (*Modifier le salon → Intégrations → Webhooks → Copier l'URL*), **ntfy**
-   (`ntfy:https://ntfy.sh/un-nom-long-secret`) ou n'importe quel webhook. Vérifie avec le bouton
-   **Envoyer une notification de test** de la page du tri.
+**Où sont tes papiers ?** Dans le dossier `Documents/Paperasse` de Bêta Tool, par défaut
+`/volume3/BetaTool/Documents/Paperasse` (réglage `BETA_TOOL_FICHIERS`). Un dossier par catégorie, **les mêmes que
+dans Paperasse**, puis un dossier par année :
+
+```
+Paperasse/
+  LISEZ-MOI.txt            explique tout (réécrit à chaque démarrage)
+  À classer/               pose un fichier ici : Paperasse choisit la catégorie
+  Factures/2026/2026-03-12 EDF - Facture d'énergie.pdf
+  Impôts/  Banque/  Travail/  Santé/  Logement/  Assurances/  Véhicule/
+  Identité & famille/  Scolarité/  Achats & garanties/  Autres/
+```
+
+L'index de Paperasse (textes lus, miniatures, ce qu'il a appris) est dans les données de Bêta Tool
+(`BETA_TOOL_DONNEES`), sauvegardées chaque nuit.
+
+**Trois façons de ranger, de la plus simple à la plus rapide :**
+1. **Pose un fichier dans le dossier de sa catégorie** (ex. `Paperasse/Santé/`) depuis ton PC ou ton téléphone :
+   en moins d'une minute il est lu, renommé, rangé dans `Santé/<Année>/` et ajouté à Paperasse.
+2. **Pose-le dans `À classer`** (ou envoie-le depuis la page, le scanner, l'extension, Discord) : Paperasse le
+   reconnaît et le propose dans « À valider ».
+3. **Sur le NAS** : chaque nuit, Paperasse parcourt les volumes du NAS et propose les papiers rangés ailleurs.
+   « Ajouter » (un par un ou tout d'un coup) les range dans Paperasse ; les relevés CSV/OFX vont dans le Budget.
+
+**Il devient plus malin avec le temps** : chaque papier que tu classes ou corriges lui apprend son émetteur
+(« Plomberie Dupont → Logement / Devis de travaux »). Les suivants du même émetteur sont reconnus à coup sûr.
+Pour ce qu'il ne connaît pas, l'IA locale du NAS (`TRI_MODELE`) lit le document et trouve la catégorie,
+l'émetteur, la date et le montant. Active ensuite :
+- **Classer automatiquement** (onglet « À valider ») : les papiers sûrs sont rangés sans passer par toi ;
+- **Ranger tout seul les papiers sûrs** (onglet « Sur le NAS ») : idem pour ceux trouvés sur le NAS.
+La liste de ce qu'il a appris est en bas de l'onglet « À valider » (avec « oublier » en cas d'erreur).
 
 ## I bis. Bêta home : maison, musique, Plex, Alexa et HomeKit
 
@@ -232,7 +234,7 @@ design de Bêta home, et rien à configurer : tout passe par la connexion Home A
     semaine… Exemple : « En automne et en hiver, ferme les volets du salon à 17h30 ; au printemps et en été, à 21h30 ».
     Pour les **saisons**, ajoute une fois l'intégration **Saison** dans Home Assistant (Paramètres → Appareils et
     services → Ajouter une intégration → « Saison »). Sinon, demande « au coucher du soleil » : il suit les saisons.
-  - Sans IA cloud ni PC puissant, c'est le **modèle local du NAS** (`qwen3.5:9b`, celui du tri des documents) qui
+  - Sans IA cloud ni PC puissant, c'est le **modèle local du NAS** (`qwen3.5:9b`, celui qui aide aussi Paperasse) qui
     écrit : rien ne sort de chez toi, mais compte **1 à 2 minutes** (un peu plus si le tri tourne en même temps).
 - **Caméras sans Home Assistant (ONVIF ou RTSP)** : bouton **+ Caméra** en haut de la vue Maison.
   - **ONVIF** (le plus simple) : adresse IP de la caméra, port (80, 8000 pour Reolink et Hikvision, 2020 pour Tapo),
@@ -395,7 +397,7 @@ L'app utilise « Hey Jarvis » en attendant ton propre mot d'activation :
 
 | Pour… | Commande ou adresse |
 |---|---|
-| **Le site de Bêta**, trois onglets en haut de chaque page : **Bêta IA** (accueil, discussion), **Domotique**, **Tri automatique** | `http://192.168.1.20:8800` |
+| **Le site de Bêta**, quatre onglets en haut de chaque page : **Bêta IA** (accueil, discussion), **Domotique**, **Papiers du NAS**, **Outils** (Bêta Tool) | `http://192.168.1.20:8800` |
 | **Bêta home** : le tableau de bord de la maison | `http://192.168.1.20:8800/home/` |
 | Voir l'état détaillé et l'utilisation | `http://192.168.1.20:8800/tableau` |
 | Tous les codes et commandes | `sudo /volume1/docker/beta/beta-nas/outils/fiche-api.sh` |

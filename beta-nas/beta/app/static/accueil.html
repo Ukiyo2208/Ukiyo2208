@@ -71,8 +71,6 @@
     color: inherit; background: rgba(255, 255, 255, .04); border: 1px solid rgba(110, 150, 255, .16); font-size: 13px; text-align: center; transition: background .15s; }
   .outils a:hover { background: rgba(47, 134, 255, .16); }
   .outils a span { font-size: 22px; line-height: 1; }
-  .barre-tri { height: 8px; border-radius: 4px; background: rgba(255,255,255,.08); overflow: hidden; margin-bottom: 10px; }
-  .barre-tri i { display: block; height: 100%; background: var(--degrade); transition: width .6s; }
   .ligne-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
   .bouton { border: 0; border-radius: 12px; padding: 10px 16px; cursor: pointer; font-weight: 600; text-decoration: none;
             display: inline-flex; gap: 8px; align-items: center; }
@@ -248,7 +246,7 @@
     $("date").textContent = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
   }
 
-  const NOMS_SERVICES = { home_assistant: "Home Assistant", ollama: "IA locale", whisper: "Écoute", piper: "Voix", presence: "Présence", trieur: "Tri des documents", paperasse: "Bêta Tool" };
+  const NOMS_SERVICES = { home_assistant: "Home Assistant", ollama: "IA locale", whisper: "Écoute", piper: "Voix", presence: "Présence", paperasse: "Bêta Tool" };
   const NOMS_TACHES = { comprendre: "comprendre", conversation: "discussion", automatisations: "automatisations" };
 
   async function chargerAccueil() {
@@ -263,8 +261,8 @@
         .map(([n, s]) => `${NOMS_TACHES[n.slice(5)] || n.slice(5)} : ${s.detail}`).join(" · ");
     } catch (_) {}
     try {
-      const t = await api("/v1/tri/etat");
-      if ("paperasse" in t) {  // Paperasse (Bêta Tool) remplace l'ancien trieur
+      const t = await api("/v1/papiers");
+      {  // Paperasse (Bêta Tool) : les papiers du NAS
         const p = t.paperasse, lien = `${location.protocol}//${location.hostname}:8080/`;
         $("tri").innerHTML = p ? `
           <div class="chiffres">
@@ -278,36 +276,9 @@
             <a class="bouton secondaire" href="${lien}#/paperasse">Paperasse</a></div>`
           : `<p class="doux">Paperasse (Bêta Tool) range tes papiers du NAS. Relance l'installateur pour relier Bêta et Bêta Tool.</p>
              <div class="ligne-actions"><a class="bouton principal" href="${lien}#/paperasse/nas">Ouvrir Paperasse</a></div>`;
-        return;
       }
-      const total = t.en_attente + t.propositions + t.ranges + t.gardes.length;
-      const fait = t.ranges + t.gardes.length;
-      const p = t.proposeur;
-      $("tri").innerHTML = `
-        <div class="chiffres">
-          <div class="chiffre"><b>${t.en_attente}</b><span>à analyser</span></div>
-          <div class="chiffre"><b>${t.propositions}</b><span>à valider</span></div>
-          <div class="chiffre"><b>${t.ranges}</b><span>rangés</span></div>
-        </div>
-        <div class="barre-tri" title="${fait} sur ${total}"><i style="width:${total ? Math.round(100 * fait / total) : 0}%"></i></div>
-        ${p && p.en_cours ? `<p class="analyse">Analyse de ${e(p.en_cours.fichier.split("/").pop())} (${p.en_cours.depuis_s} s)</p>`
-          : `<p class="doux">${p ? `Automatique de ${p.heures[0]} h à ${p.heures[p.heures.length - 1] + 1} h · modèle ${e(p.modele)}` : ""}</p>`}
-        <div class="ligne-actions">
-          ${p && (p.continu || p.a_la_demande > 0)
-            ? `<button class="bouton secondaire" id="arreter-tri">Arrêter${p.continu ? ` (${p.faits_continu} faits)` : ""}</button>`
-            : `<button class="bouton secondaire" id="preparer">Tout traiter</button>`}
-          <a class="bouton principal" href="/tri/">Valider les propositions</a>
-        </div>`;
-      $("preparer")?.addEventListener("click", async () => {
-        await api("/v1/tri/lancer", { method: "POST", body: JSON.stringify({ tout: true }) }).catch(() => {});
-        chargerAccueil();
-      });
-      $("arreter-tri")?.addEventListener("click", async () => {
-        await api("/v1/tri/arreter", { method: "POST" }).catch(() => {});
-        chargerAccueil();
-      });
     } catch (_) {
-      $("tri").innerHTML = `<p class="doux">Le tri des documents n'est pas installé ou ne répond pas.</p>`;
+      $("tri").innerHTML = `<p class="doux">Paperasse (Bêta Tool) ne répond pas.</p>`;
     }
   }
 

@@ -118,7 +118,7 @@
     actualiser();
   });
 
-  $("lien-tri").href = "/tri/";
+  $("lien-tri").href = `${location.protocol}//${location.hostname}:8080/#/paperasse`;
 
   $("form-qr").addEventListener("submit", async (e) => {
     e.preventDefault();

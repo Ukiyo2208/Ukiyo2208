@@ -1162,6 +1162,7 @@ button.chip { cursor: pointer; font: inherit; font-size: .8rem; }
 .nas-chemin .i { width: 13px; height: 13px; vertical-align: -2px; }
 .nas-dest { display: flex; align-items: center; gap: 8px; } .nas-dest label { display: flex; flex-direction: column; gap: 4px; font-size: .75rem; }
 .nas-btns { display: flex; gap: 6px; }
+.pp-appris { display: flex; flex-wrap: wrap; gap: 6px; } .pp-appris .badge { display: inline-flex; align-items: center; gap: 4px; } .pp-appris .icon-btn { width: 22px; height: 22px; }
 @media (max-width: 760px) { .nas-row { grid-template-columns: auto 52px 1fr; } .nas-dest, .nas-btns { grid-column: 2 / -1; } .nas-thumb { width: 52px; height: 68px; } }
 .pp-layout { display: flex; gap: 20px; align-items: flex-start; }
 .pp-cats { width: 230px; flex: none; display: grid; gap: 4px; position: sticky; top: 12px; }

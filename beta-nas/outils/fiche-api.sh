@@ -88,7 +88,7 @@ fiche() {
   local e_beta e_pres e_tri e_ha e_ol e_wh e_pi
   e_beta=$(http_code "${auth[@]}" "$BETA/v1/stats")
   e_pres=$(http_code "${auth[@]}" "http://$IP:$PORT_PRESENCE/positions")
-  e_tri=$(http_code "${auth[@]}" "$BETA/v1/tri/etat")
+  e_tri=$(http_code "${auth[@]}" "$BETA/v1/papiers")
   e_ha=$(http_code -H "Authorization: Bearer $HA_TOKEN" "$HA/api/")
   e_ol=$(http_code "http://127.0.0.1:11434/api/tags")
   tcp_ok 127.0.0.1 10300 && e_wh=ok || e_wh=ko
@@ -138,7 +138,7 @@ ${G}COMMANDES${N} ${D}(d'abord : eval "\$(./fiche-api.sh env)")${N}
   sudo docker exec beta-ollama ollama ps
 
   # Papiers du NAS (Paperasse de Bêta Tool) : état, journal de Bêta Tool
-  curl $BETA/v1/tri/etat
+  curl $BETA/v1/papiers
   sudo docker logs --tail 30 beta-tool
 
 ${G}À LA MAISON${N}  pas de jeton à saisir sur ${G}$BETA${N} (il est demandé seulement hors du réseau local)
@@ -188,7 +188,7 @@ cmd_tester() {
   echo "  ➜ « quelle heure est-il » : $r"
   echo "  Home Assistant : $(etat "$(http_code -H "Authorization: Bearer $HA_TOKEN" "$HA/api/")")"
   echo "  Présence       : $(etat "$(http_code -H "Authorization: Bearer $BETA_TOKEN" "http://$IP:$PORT_PRESENCE/positions")")"
-  echo "  Tri            : $(etat "$(http_code -H "Authorization: Bearer $BETA_TOKEN" "$BETA/v1/tri/etat")")"
+  echo "  Papiers        : $(etat "$(http_code -H "Authorization: Bearer $BETA_TOKEN" "$BETA/v1/papiers")")"
   echo "  Ollama         : $(curl -s -m 3 http://127.0.0.1:11434/api/ps | grep -o '"name":"[^"]*"' | cut -d'"' -f4 | paste -sd, - | sed 's/^$/aucun modèle chargé/')"
 }
 

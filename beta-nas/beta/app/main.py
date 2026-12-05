@@ -102,7 +102,7 @@ if _reglages_demarrage.cors_origines:
 
 statistiques = st.Statistiques()
 _PAS_SUIVIS = (
-    "/static", "/favicon.ico", "/v1/stats", "/v1/nas", "/v1/appairage", "/v1/tri/etat", "/v1/maison/appareils",
+    "/static", "/favicon.ico", "/v1/stats", "/v1/nas", "/v1/appairage", "/v1/tri/etat", "/v1/papiers", "/v1/maison/appareils",
     "/tableau", "/tri", "/home", "/v1/maison/etat", "/v1/maison/image", "/v1/maison/camera", "/v1/cameras", "/v1/automatisations", "/v1/plex", "/v1/ponts", "/docs", "/openapi.json",
 )
 
@@ -459,32 +459,13 @@ async def basculer(demande: Bascule):
     return {"ok": True}
 
 
-async def _tri(methode: str, chemin: str, **kwargs) -> httpx.Response:
-    """Le trieur n'est joignable que par Bêta (réseau Docker interne) : c'est Bêta qui contrôle l'accès."""
-    s: cfg.Settings = etat["settings"]
-    try:
-        async with httpx.AsyncClient(timeout=30) as client:
-            return await client.request(methode, f"{s.tri_url}{chemin}", **kwargs)
-    except httpx.HTTPError as e:
-        raise HTTPException(status_code=503, detail="Tri des documents injoignable") from e
+# ---------------------------------------------------------------- Papiers (Paperasse de Bêta Tool)
+# Le tri des documents est fait par Paperasse (Bêta Tool › Paperasse) : Bêta affiche seulement son état.
 
-
-async def _tri_json(methode: str, chemin: str, **kwargs) -> dict:
-    r = await _tri(methode, chemin, **kwargs)
-    if r.status_code >= 400:
-        raise HTTPException(status_code=503, detail="Tri des documents injoignable")
-    return r.json()
-
-
-def _tri_remplace() -> bool:
-    return etat["settings"].tri_url in ("", "off")
-
-
-@app.get("/v1/tri/etat", dependencies=[Depends(verifier_jeton)])
-async def etat_tri():
-    """État du tri des documents : Paperasse (Bêta Tool) qui remplace l'ancien trieur, ou le trieur s'il tourne encore."""
-    if not _tri_remplace():
-        return await _tri_json("GET", "/api/etat")
+@app.get("/v1/papiers", dependencies=[Depends(verifier_jeton)])
+@app.get("/v1/tri/etat", dependencies=[Depends(verifier_jeton)], include_in_schema=False)  # ancienne adresse
+async def etat_papiers():
+    """Paperasse : papiers trouvés sur le NAS, à valider, à payer bientôt (None si Bêta Tool n'est pas relié)."""
     s: cfg.Settings = etat["settings"]
     if not s.beta_tool_jeton:
         return {"paperasse": None}
@@ -497,45 +478,11 @@ async def etat_tri():
         return {"paperasse": None}
 
 
-class LancementTri(BaseModel):
-    nombre: int = 5
-    tout: bool = False  # tous les documents à la suite, jusqu'à l'arrêt
-
-
-@app.post("/v1/tri/lancer", dependencies=[Depends(verifier_jeton)])
-async def lancer_tri(demande: LancementTri | None = None):
-    """Prépare `nombre` propositions tout de suite, ou toutes (`tout`) jusqu'à /v1/tri/arreter."""
-    return await _tri_json("POST", "/api/lancer", json=(demande or LancementTri()).model_dump())
-
-
-@app.post("/v1/tri/arreter", dependencies=[Depends(verifier_jeton)])
-async def arreter_tri():
-    """Arrête le traitement en cours après le document en cours d'analyse."""
-    return await _tri_json("POST", "/api/arreter", json={})
-
-
 @app.get("/tri", include_in_schema=False)
-async def page_tri_sans_barre():
-    return RedirectResponse("/tri/")
-
-
 @app.get("/tri/", include_in_schema=False)
 async def page_tri(request: Request):
-    """Page du tri (validation des propositions, dossiers à trier). Elle appelle /tri/api/…
-    Remplacé par Paperasse : renvoie vers Bêta Tool › Paperasse › Sur le NAS."""
-    if _tri_remplace():
-        return RedirectResponse(f"{request.url.scheme}://{request.url.hostname}:8080/#/paperasse/nas")
-    r = await _tri("GET", "/")
-    return HTMLResponse(r.text, status_code=r.status_code)
-
-
-@app.api_route("/tri/api/{chemin:path}", methods=["GET", "POST"], include_in_schema=False,
-               dependencies=[Depends(verifier_jeton)])
-async def api_tri(chemin: str, request: Request):
-    r = await _tri(request.method, f"/api/{chemin}", params=request.query_params, content=await request.body(),
-                   headers={"Content-Type": "application/json"})
-    return Response(r.content, status_code=r.status_code, media_type="application/json",
-                    headers={"Cache-Control": "no-store"})
+    """Ancienne page du tri : renvoie vers Bêta Tool › Paperasse › Sur le NAS."""
+    return RedirectResponse(f"{request.url.scheme}://{request.url.hostname}:8080/#/paperasse/nas")
 
 
 # ---------------------------------------------------------------- Bêta home (http://IP_DU_NAS:8800/home/)

@@ -61,7 +61,7 @@ def test_page_et_appareils(monkeypatch, tmp_path):
     monkeypatch.setenv("BETA_TOKEN", "secret")
     monkeypatch.setenv("BETA_CONFIG", str(tmp_path / "absent.yaml"))
     monkeypatch.setenv("OLLAMA_URL", "http://127.0.0.1:9")
-    monkeypatch.setenv("TRI_URL", "http://127.0.0.1:9")
+    monkeypatch.delenv("BETA_TOOL_JETON", raising=False)
     from app import main
 
     h = {"Authorization": "Bearer secret"}
@@ -75,17 +75,16 @@ def test_page_et_appareils(monkeypatch, tmp_path):
         # Une serrure ne s'ouvre jamais depuis la page
         assert client.post("/v1/maison/basculer", headers=h, json={"entite": "lock.porte"}).status_code == 400
         assert rt.ha.bascules == ["light.salon"]
-        # Trieur absent : message clair
-        assert client.get("/v1/tri/etat", headers=h).status_code == 503
+        # Bêta Tool pas relié : Paperasse indisponible, sans erreur
+        assert client.get("/v1/papiers", headers=h).json() == {"paperasse": None}
         r = client.post("/v1/texte", headers=h, json={"texte": "salut", "mode": "discussion"}).json()
         assert r["reponse"] == "Une blague !"
 
 
-def _client(monkeypatch, tmp_path, ip, tri_url="http://127.0.0.1:9"):
+def _client(monkeypatch, tmp_path, ip):
     monkeypatch.setenv("BETA_TOKEN", "secret")
     monkeypatch.setenv("BETA_CONFIG", str(tmp_path / "absent.yaml"))
     monkeypatch.setenv("OLLAMA_URL", "http://127.0.0.1:9")
-    monkeypatch.setenv("TRI_URL", tri_url)
     from app import main
 
     return main, TestClient(main.app, client=(ip, 50000))
@@ -108,7 +107,7 @@ def test_jeton_obligatoire_hors_de_la_maison(monkeypatch, tmp_path, ip):
         main.etat["routeur"] = routeur()
         assert client.get("/v1/maison/appareils").status_code == 401
         assert client.get("/v1/stats").status_code == 401
-        assert client.get("/tri/api/etat").status_code == 401
+        assert client.get("/v1/papiers").status_code == 401
         assert client.get("/v1/maison/appareils", headers={"Authorization": "Bearer secret"}).status_code == 200
 
 
@@ -127,34 +126,11 @@ def test_acces_local_desactivable(monkeypatch, tmp_path):
         assert client.get("/v1/maison/appareils").status_code == 401
 
 
-def test_page_du_tri_servie_par_beta(monkeypatch, tmp_path):
-    import sys
-    import threading
-    from pathlib import Path
-
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "trieur"))
-    import trieur
-    import web
-
-    c = trieur.Chemins(tmp_path / "nas", tmp_path / "etat", "volume1")
-    (c.rangement / "Banque").mkdir(parents=True)
-    c.creer()
-    srv = web.serveur(c, 0, hote="127.0.0.1")
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    try:
-        main, client = _client(monkeypatch, tmp_path, "192.168.68.20", f"http://127.0.0.1:{srv.server_address[1]}")
-        with client:
-            main.etat["routeur"] = routeur()
-            assert client.get("/tri", follow_redirects=False).headers["location"] == "/tri/"
-            assert "Tri des documents" in client.get("/tri/").text
-            assert client.get("/tri/api/dossiers?chemin=volume1").json()[0]["nom"] == "Banque"
-            r = client.post("/tri/api/reglages", json={"exclusions": ["volume1/Banque"]})
-            assert r.status_code == 200 and r.json()["exclusions"] == ["volume1/Banque"]
-            assert client.get("/v1/tri/etat").json()["rangement"] == "volume1"
-            assert client.get("/v1/stats").json()["services"]["trieur"]["ok"] is True
-            assert client.post("/v1/tri/lancer", json={"tout": True}).status_code == 200
-            assert client.post("/v1/tri/lancer").status_code == 200  # sans corps : 5 documents
-            assert client.post("/v1/tri/arreter").status_code == 200
-    finally:
-        srv.shutdown()
-
+def test_ancienne_page_du_tri_renvoie_vers_paperasse(monkeypatch, tmp_path):
+    main, client = _client(monkeypatch, tmp_path, "192.168.68.20")
+    with client:
+        main.etat["routeur"] = routeur()
+        for chemin in ("/tri", "/tri/"):
+            r = client.get(chemin, follow_redirects=False)
+            assert r.status_code == 307 and r.headers["location"].endswith(":8080/#/paperasse/nas")
+        assert "trieur" not in client.get("/v1/stats").json()["services"]

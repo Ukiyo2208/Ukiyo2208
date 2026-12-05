@@ -100,7 +100,6 @@ class Settings:
     publication_url: str = ""
     publication_jeton: str = ""
     publication_intervalle: int = 60
-    tri_url: str = "off"  # ancien trieur (http://trieur:8802) ; « off » : Paperasse de Bêta Tool le remplace
     donnees: str = "/data"  # ce que Bêta enregistre (choix des appareils visibles par Alexa…)
     voiture_motif: str = "fordpass"  # entités de la voiture dans Home Assistant (leur identifiant contient ce mot)
     voiture_nom: str = "Voiture"
@@ -170,7 +169,6 @@ def charger(chemin_config: str | None = None) -> Settings:
         publication_url=_env("PUBLICATION_URL"),
         publication_jeton=_env("PUBLICATION_JETON"),
         publication_intervalle=max(15, int(_env("PUBLICATION_INTERVALLE", "60") or 60)),
-        tri_url=_env("TRI_URL", Settings.tri_url).rstrip("/"),
         donnees=_env("BETA_DONNEES", Settings.donnees),
         voiture_motif=_env("VOITURE_MOTIF", Settings.voiture_motif),
         voiture_nom=_env("VOITURE_NOM", Settings.voiture_nom),

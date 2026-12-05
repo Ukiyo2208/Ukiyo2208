@@ -68,6 +68,9 @@ function nas(el, e, root, parts) {
       <select id="nas-dep"><option value="1" ${e.settings.deplacer ? "selected" : ""}>Le déplacer</option><option value="0" ${!e.settings.deplacer ? "selected" : ""}>Le copier</option></select>
       <label class="meta" style="display:flex;gap:6px;align-items:center">Chaque nuit à <input type="time" id="nas-heure" value="${esc(e.settings.heure)}"></label>
       <label class="switch" title="Analyse automatique chaque nuit"><input type="checkbox" id="nas-actif" ${e.settings.actif ? "checked" : ""}><span></span></label></div>
+    <div class="card set-row nas-reglages"><span class="tile">${icon("sparkles")}</span>
+      <div class="txt"><b>Ranger tout seul les papiers sûrs</b><small>Après l'analyse, ceux dont l'émetteur est déjà connu (ou reconnus à coup sûr) sont rangés sans attendre ; les autres restent ici, à vérifier.</small></div>
+      <label class="switch"><input type="checkbox" id="nas-auto" ${e.settings.auto ? "checked" : ""}><span></span></label></div>
     ${props.length ? `<div class="pp-bar"><label class="meta" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="nas-tout"> Tout choisir</label>
         <span class="grow"></span><button class="btn ghost small" id="nas-ign">Ignorer la sélection</button>
         <button class="btn small" id="nas-add">${icon("check")}Ajouter la sélection</button>
@@ -103,6 +106,7 @@ function nas(el, e, root, parts) {
   el.querySelector("#nas-dep").onchange = ev => reglage({ deplacer: ev.target.value === "1" });
   el.querySelector("#nas-heure").onchange = ev => reglage({ heure: ev.target.value });
   el.querySelector("#nas-actif").onchange = ev => reglage({ actif: ev.target.checked });
+  el.querySelector("#nas-auto").onchange = ev => reglage({ auto: ev.target.checked });
   clearTimeout(nasTimer);
   if (enCours) nasTimer = setTimeout(() => { if (location.hash.startsWith("#/paperasse/nas")) recharger(); }, 4000);
 }
@@ -145,6 +149,7 @@ function inbox(el, d, root, parts) {
     : `<div class="card"><div class="empty">${icon("receipt")}<b>Rien à valider</b>Ajoute une facture, une fiche de paie, un avis d'impôt…
         en PDF ou en photo : Bêta Tool la lit, la reconnaît, la renomme et la range pour toi.
         <span class="hint">Astuce : tout ce qui arrive dans le dossier <b>${esc(d.watch)}</b> du NAS (scanner réseau, appli du téléphone…) est traité automatiquement.</span></div></div>${autoSwitch(d)}`;
+  appris();
   el.querySelector("[data-auto]").onchange = async e => {
     await api("/api/papers/settings", { method: "PUT", json: { auto: e.target.checked } });
     toast(e.target.checked ? "Classement automatique activé" : "Chaque document sera à valider");
@@ -190,8 +195,30 @@ function inbox(el, d, root, parts) {
 }
 
 const autoSwitch = d => `<div class="card set-row" style="margin-top:16px"><span class="tile">${icon("sparkles")}</span>
-  <div class="txt"><b>Classer automatiquement</b><small>Quand la reconnaissance est sûre, le document est rangé directement, sans passer par « À valider ».</small></div>
-  <label class="switch"><input type="checkbox" data-auto ${d.settings.auto ? "checked" : ""}><span></span></label></div>`;
+  <div class="txt"><b>Classer automatiquement</b><small>Quand la reconnaissance est sûre (émetteur déjà connu, ou mots-clés clairs), le document est rangé directement, sans passer par « À valider ».</small></div>
+  <label class="switch"><input type="checkbox" data-auto ${d.settings.auto ? "checked" : ""}><span></span></label></div>
+  <div class="card" style="margin-top:12px" id="pp-appris"></div>`;
+
+// Ce que Paperasse a appris : chaque document que tu classes ou corriges lui apprend son émetteur
+async function appris() {
+  const el = $("#pp-appris");
+  if (!el) return;
+  let d;
+  try { d = await api("/api/papers/appris"); } catch { el.remove(); return; }
+  el.innerHTML = `<div class="card-title">${icon("sparkles")}Ce que Paperasse a appris <small class="meta">${d.emetteurs.length} émetteur${d.emetteurs.length > 1 ? "s" : ""}</small></div>
+    <p class="hint" style="margin-top:0">Chaque fois que tu classes ou corriges un papier, Paperasse retient son émetteur : les suivants sont reconnus tout seuls.
+      Tu peux aussi poser un fichier directement dans le dossier de sa catégorie sur le NAS (Paperasse/Santé…), il sera rangé et appris.</p>
+    ${d.emetteurs.length ? `<div class="pp-appris">${d.emetteurs.map(x => `<span class="badge" title="${esc(x.type)} · ${x.n} document${x.n > 1 ? "s" : ""}">
+      <b>${esc(x.nom)}</b> → ${esc(x.category)} <button class="icon-btn plain" data-oublier="${esc(x.nom)}" title="Oublier">${icon("x")}</button></span>`).join(" ")}</div>`
+      : `<p class="meta">Rien pour l'instant : classe quelques papiers et Paperasse apprendra.</p>`}`;
+  el.onclick = async e => {
+    const b = e.target.closest("[data-oublier]");
+    if (!b) return;
+    await api("/api/papers/appris", { method: "DELETE", json: { nom: b.dataset.oublier } });
+    toast(`${b.dataset.oublier} oublié`);
+    appris();
+  };
+}
 
 function inboxCard(doc) {
   const [, ic, tile] = catOf(doc.category);
@@ -200,7 +227,8 @@ function inboxCard(doc) {
       ${doc.pages > 1 ? `<span class="sb-dur">${doc.pages} pages</span>` : ""}</a>
     <form>
       <div class="pp-guess"><span class="tile ${tile}">${icon(ic)}</span><div><b>${esc(doc.title)}</b>
-        <small class="meta">${esc(doc.original)} · reconnaissance ${doc.confidence === "haute" ? "sûre" : doc.confidence === "moyenne" ? "probable" : "incertaine"}</small></div>
+        <small class="meta">${esc(doc.original)} · reconnaissance ${doc.confidence === "haute" ? "sûre" : doc.confidence === "moyenne" ? "probable" : "incertaine"}${
+          doc.source_reco === "appris" ? " · émetteur déjà connu" : (doc.source_reco || "").includes("IA") ? " · lu par l'IA locale" : ""}</small></div>
         <span class="pp-conf ${doc.confidence}">${doc.confidence === "haute" ? "✓" : doc.confidence === "moyenne" ? "~" : "?"}</span></div>
       <div class="pp-fields">
         <label>Catégorie ${catSelect(doc.category)}</label>

@@ -5,8 +5,8 @@
 #   sudo ./installer.sh --auto     aucune question : réponses par défaut
 #
 # Relançable sans risque : ce qui est déjà configuré (.env, config.yaml, comptes, jetons) est conservé.
-# Options : --sans-tri · --dossier /volume1/docker/beta · --prenom bastien · --piece salon
-#           --documents /volume1/Documents (où ranger les documents triés)
+# Options : --sans-tri (Paperasse ne parcourt pas les volumes du NAS) · --dossier /volume1/docker/beta
+#           --prenom bastien · --piece salon
 
 set -euo pipefail
 
@@ -122,7 +122,7 @@ docker info >/dev/null 2>&1 || echec "Docker ne répond pas (est-il démarré ?)
 ok "Docker $(docker version --format '{{.Server.Version}}' 2>/dev/null)"
 [ "$(uname -m)" = x86_64 ] || avertir "Processeur $(uname -m) : prévu pour Intel/AMD (x86_64), certains modèles peuvent manquer."
 ram=$(awk '/MemTotal/ {printf "%d", $2 / 1048576}' /proc/meminfo)
-[ "$ram" -ge 8 ] && ok "Mémoire : ${ram} Go" || avertir "Mémoire : ${ram} Go (8 Go conseillés, 16 Go avec le tri des documents)"
+[ "$ram" -ge 8 ] && ok "Mémoire : ${ram} Go" || avertir "Mémoire : ${ram} Go (8 Go conseillés, 16 Go avec l'IA locale de Paperasse)"
 [ -d "$SOURCE/beta-nas" ] || echec "Lance ce script depuis le dossier du projet (celui qui contient beta-nas/)."
 
 # ====================================================================== 2. Questions
@@ -244,7 +244,7 @@ else
   ok "Configuration existante conservée"
 fi
 
-# ====================================================================== 4. Tri des documents
+# ====================================================================== 4. Papiers (Paperasse de Bêta Tool)
 
 # OpenClaw n'est plus utilisé : ses conteneurs, son image et son dossier sont retirés
 if [ -d "$DEST/openclaw-nas" ] || docker inspect openclaw >/dev/null 2>&1 || docker inspect openclaw-trieur >/dev/null 2>&1; then
@@ -256,7 +256,7 @@ if [ -d "$DEST/openclaw-nas" ] || docker inspect openclaw >/dev/null 2>&1 || doc
   docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -E '(^|/)openclaw' | xargs -r docker rmi -f >/dev/null 2>&1 || true
   docker network rm openclaw_defaut >/dev/null 2>&1 || true
   rm -rf "$DEST/openclaw-nas" "$DEST/installation-openclaw.log"
-  ok "OpenClaw retiré (le tri des documents fait maintenant partie de Bêta)"
+  ok "OpenClaw retiré (les papiers sont rangés par Paperasse, dans Bêta Tool)"
 fi
 
 sous_nas() { # /volume3/Docker/beta -> /nas/volume3/Docker/beta (chemin vu par Bêta Tool)
@@ -266,11 +266,16 @@ SURCHARGE="$DEST/beta-nas/docker-compose.override.yml"
 mkdir -p "$DEST/beta-nas/data/beta" "$DEST/beta-nas/data/ponts"
 # Bêta home n'est plus un conteneur à part : sa page fait partie de Bêta
 docker rm -f beta-home beta-alexa >/dev/null 2>&1 || true
-# Le trieur de documents est remplacé par Paperasse (Bêta Tool › Paperasse › Sur le NAS) ; ses données restent dans data/tri
-if docker inspect beta-trieur >/dev/null 2>&1; then
-  docker rm -f beta-trieur >/dev/null 2>&1 && ok "Ancien trieur de documents retiré : Paperasse (Bêta Tool) le remplace"
+# L'ancien trieur de documents est supprimé : tout passe par Paperasse (Bêta Tool › Paperasse)
+if docker inspect beta-trieur >/dev/null 2>&1 || [ -d "$DEST/beta-nas/data/tri" ]; then
+  docker rm -f beta-trieur >/dev/null 2>&1 || true
+  docker images --format '{{.Repository}}' 2>/dev/null | grep -E '(^|[-_])trieur$' | xargs -r docker rmi -f >/dev/null 2>&1 || true
+  rm -rf "$DEST/beta-nas/data/tri" "$DEST/beta-nas/trieur"  # seulement l'état de l'ancien trieur : tes fichiers ne sont pas touchés
+  ok "Ancien trieur de documents supprimé : Paperasse (Bêta Tool) range tes papiers"
 fi
-env_ecrire "$ENV_BETA" TRI_URL off
+if [ -f "$ENV_BETA" ]; then  # réglages de l'ancien trieur, devenus inutiles
+  sed -i -E '/^(TRI_URL|TRI_HEURES|TRI_RANGEMENT|TRI_IGNORER|TRI_LIEN|TRI_PROPOSITIONS|PUID|PGID)=/d' "$ENV_BETA"
+fi
 env_ecrire "$ENV_BETA" BETA_TOOL_LIEN "http://$(ip_nas):8080"
 VOLUMES_NAS=$(ls -d /volume[0-9]* 2>/dev/null || true)
 if [ "$TRI" = o ] && [ -n "$VOLUMES_NAS" ]; then
@@ -399,7 +404,7 @@ fi
 etape "Alertes sur le téléphone et Bêta Tool"
 REDEMARRER=0
 if ! env_lire "$ENV_BETA" NOTIFICATIONS | grep -q "ha:" && [ -n "$(env_lire "$ENV_BETA" HA_TOKEN)" ]; then
-  # Les téléphones qui ont l'appli Home Assistant reçoivent les alertes (et les notifications du tri)
+  # Les téléphones qui ont l'appli Home Assistant reçoivent les alertes (et les notifications de Bêta Tool)
   TELEPHONES=$(docker exec beta python -m app.installation telephones --url "$(env_lire "$ENV_BETA" HA_URL)" \
     --jeton "$(env_lire "$ENV_BETA" HA_TOKEN)" 2>/dev/null | tail -n1 || true)
   if [ -n "$TELEPHONES" ]; then
@@ -438,9 +443,10 @@ etape "Modèle d'IA local de Bêta"
 MODELE=$(env_lire "$ENV_BETA" OLLAMA_MODEL); MODELE=${MODELE:-qwen2.5:3b}
 attendre "Ollama" 120 docker exec beta-ollama ollama list || true
 docker exec beta-ollama ollama pull "$MODELE" 2>&1 | tail -n1 && ok "$MODELE prêt" || avertir "Téléchargement de $MODELE à refaire"
-if [ "$TRI" = o ]; then
+env_si_vide "$ENV_BETA" TRI_MODELE "qwen3.5:9b"
+if [ -n "$(env_lire "$ENV_BETA" TRI_MODELE)" ]; then
   MODELE_TRI=$(env_lire "$ENV_BETA" TRI_MODELE)
-  echo "  Modèle qui aide Paperasse pour les papiers difficiles : $MODELE_TRI (environ 6 Go, une seule fois)…"
+  echo "  Modèle qui lit les papiers difficiles (Paperasse) et écrit les automatisations : $MODELE_TRI (environ 6 Go, une seule fois)…"
   docker exec beta-ollama ollama pull "$MODELE_TRI" 2>&1 | tail -n1 && ok "$MODELE_TRI prêt" || avertir "Téléchargement de $MODELE_TRI à refaire"
 fi
 

@@ -45,7 +45,7 @@ prend le relais.
 | Comprendre la demande | `rapide` : petit modèle du NAS | Rapide, local, ne fait que trier |
 | **Discussion et questions** | `cloud`, puis `puissant`, puis `rapide` | Réponses de qualité, avec mémoire de la conversation (10 min) |
 | Créer une automatisation | `cloud`, puis `puissant` | Tâche difficile, toujours confirmée avant création |
-| Tri des documents | `TRI_MODELE` (qwen3.5:9b), la nuit | Page `http://IP_DU_NAS:8800/tri/`, dossier `trieur/` |
+| Papiers (Paperasse de Bêta Tool) | `TRI_MODELE` (qwen3.5:9b), pour les papiers que les mots-clés ne reconnaissent pas | Bêta Tool › Paperasse |
 
 - `cloud` = Claude : il faut `ANTHROPIC_API_KEY` dans `.env`. Pour la discussion, seule la phrase
   dite (et les échanges des 10 dernières minutes) part sur Internet, sans ton prénom ni rien de la maison.
@@ -201,18 +201,16 @@ enregistrées : seules les empreintes des visages enregistrés sont gardées (`d
 
 ## Le site : `http://IP_DU_NAS:8800`
 
-Trois onglets en haut de chaque page (`static/nav.js`) : **Bêta IA** (`/`), **Domotique** (`/home/`) et
-**Tri automatique** (`/tri/`).
+Quatre onglets en haut de chaque page (`static/nav.js`) : **Bêta IA** (`/`), **Domotique** (`/home/`),
+**Papiers du NAS** (Paperasse de Bêta Tool) et **Outils** (Bêta Tool, port 8080).
 
 ### Bêta IA : `http://IP_DU_NAS:8800`
 
 Une seule page pour tout, sur PC comme sur téléphone. **À la maison, aucun jeton n'est demandé** (appareils
 du réseau local : 192.168.x.x, 10.x.x.x…). Hors de chez toi, ou derrière un proxy, la page demande le
 `BETA_TOKEN` (option « Se souvenir de moi »). Pour l'exiger partout : `BETA_LOCAL_LIBRE=non` dans `.env`.
-- **Accueil** : état des services et du tri des documents (à analyser, à valider, rangés, document en cours),
-  avec les boutons « Tout traiter » (tous les documents à la suite, avec « Arrêter ») et « Valider les
-  propositions » (page `/tri/`). Notifications de fin de tri : `NOTIFICATIONS` dans `.env` (Home Assistant,
-  Discord, ntfy ou webhook) ;
+- **Accueil** : état des services, papiers du NAS (Paperasse : trouvés, à valider, à payer) et raccourcis vers
+  les outils de Bêta Tool ;
 - **Discussion** : parler à l'IA de discussion (cloud, modèle puissant ou IA locale), avec la mémoire de la conversation ;
 - un bouton haut-parleur pour **entendre les réponses** avec la voix de Bêta.
 
@@ -281,15 +279,17 @@ Bêta Tool relié (`BETA_TOOL_JETON`) et la personne reconnue : « ajoute du lai
 | `GET /v1/alertes`, `POST /v1/alertes/test` | dernières alertes, destinations ; notification d'essai |
 | `GET /v1/sauvegarde` | état de la sauvegarde de la nuit |
 
-## Papiers du NAS : Paperasse (Bêta Tool) remplace le trieur
+## Papiers : Paperasse (Bêta Tool)
 
-Bêta Tool › **Paperasse › Sur le NAS** parcourt les volumes du NAS (montés dans `/nas` par l'installateur), chaque
-nuit et à la demande, et propose de ranger ce qu'il trouve : factures, impôts, fiches de paie, santé (visibles aussi
-dans l'outil Santé), logement, assurances… dans Paperasse ; relevés bancaires CSV/OFX/QIF dans le Budget. Rien ne
-bouge sans ta validation (« Ajouter » déplace le papier dans Paperasse, ou le copie selon le réglage ; « Ignorer »
-ne le propose plus). Reconnaissance par mots-clés, puis l'IA locale (`TRI_MODELE`) pour les cas difficiles ; les
-doublons, les dossiers système, Docker, Bêta Tool et les sauvegardes sont ignorés (`PAPERASSE_IGNORER`). L'ancien
-trieur reste disponible : `COMPOSE_PROFILES=tri-ancien` et `TRI_URL=http://trieur:8802`.
+L'ancien trieur de documents est supprimé : tout passe par Paperasse. Papiers rangés dans
+`BETA_TOOL_FICHIERS/Documents/Paperasse/<Catégorie>/<Année>/` (les mêmes catégories que dans Paperasse ;
+`LISEZ-MOI.txt` à la racine). Un fichier posé dans `Paperasse/<Catégorie>/` est lu, renommé et rangé dans
+l'année ; dans `À classer/`, Paperasse choisit la catégorie. **Sur le NAS** parcourt les volumes (montés dans
+`/nas` par l'installateur), chaque nuit et à la demande, et propose de ranger les papiers trouvés (Paperasse, ou
+le Budget pour les relevés CSV/OFX/QIF). Reconnaissance (`tool/reconnaissance.py`) : émetteurs appris de tes
+classements et corrections, mots-clés, puis l'IA locale (`TRI_MODELE`). Options « Classer automatiquement » et
+« Ranger tout seul les papiers sûrs ». Ignorés : doublons, dossiers système, Docker, Bêta Tool, sauvegardes
+(`PAPERASSE_IGNORER`). `GET /v1/papiers` : l'état pour l'accueil.
 
 ## Bêta Tool dans Home Assistant
 

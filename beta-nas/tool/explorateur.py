@@ -7,8 +7,9 @@ les ranger dans le bon outil. C'est le remplaçant du trieur automatique de Bêt
 - rien ne bouge sans ta validation : « Ajouter » envoie le fichier dans Paperasse (déplacé, ou copié si tu
   préfères garder l'original à sa place), « Ignorer » ne le propose plus.
 
-Reconnaissance locale par mots-clés (doctype.py) ; pour ce qu'elle ne reconnaît pas, l'IA locale du NAS
-(Ollama, PAPERASSE_IA_URL) peut aider. Rien ne part sur Internet.
+Reconnaissance (reconnaissance.py) : ce que Paperasse a appris de tes classements, les mots-clés, puis l'IA locale
+du NAS (Ollama) pour ce qu'ils ne reconnaissent pas. Rien ne part sur Internet. Option « ranger tout seul les
+papiers sûrs » : ceux qui sont appris ou reconnus à coup sûr sont rangés sans attendre.
 
 Dossiers parcourus : NAS_DIRS (séparés par « ; »), sinon tout ce qui est monté dans /nas (l'installateur de
 Bêta y monte les volumes du NAS). PAPERASSE_IGNORER : chemins jamais parcourus (séparés par « ; »).
@@ -27,12 +28,11 @@ from flask import Blueprint, g, jsonify, request, send_file
 
 import activity
 import doctype
+import reconnaissance
 import store
 
 bp = Blueprint("explorateur", __name__)
 NAS_ROOT = os.environ.get("NAS_ROOT", "/nas")
-IA_URL = os.environ.get("PAPERASSE_IA_URL", "").rstrip("/")
-IA_MODELE = os.environ.get("PAPERASSE_IA_MODELE", "qwen3.5:9b")
 DOCS = (".pdf",)
 IMAGES = (".jpg", ".jpeg", ".png", ".heic", ".tif", ".tiff", ".webp")
 RELEVES = (".csv", ".ofx", ".qfx", ".qif")
@@ -44,7 +44,7 @@ SKIP = {"@eaDir", "#recycle", "#snapshot", "@Recycle", "@Recently-Snapshot", ".s
         "System Volume Information", "node_modules", "docker", "Docker", "BetaTool", "Sauvegardes", "@docker", "@appstore",
         ".a-valider", ".corbeille", "Plex Media Server", "@tmp", "@sharesnap", ".Trash-1000"}
 MAX_TAILLE = 60 * 1024 * 1024
-DEFAUT = {"settings": {"actif": True, "deplacer": True, "heure": "02:30", "ocr_max": 40, "ia_max": 30},
+DEFAUT = {"settings": {"actif": True, "deplacer": True, "heure": "02:30", "ocr_max": 40, "ia_max": 30, "auto": False},
           "vus": {}, "props": {}, "empreintes": [], "dernier": None}
 _lock = threading.Lock()
 _etat = {"en_cours": False, "fichiers": 0, "dossier": "", "debut": None}
@@ -121,32 +121,6 @@ def empreinte(path):
     return h.hexdigest()
 
 
-def demander_ia(texte, nom):
-    """L'IA locale dit si c'est un papier à garder et dans quelle catégorie (None si elle ne sait pas)."""
-    if not IA_URL or len(texte.strip()) < 80:
-        return None
-    import requests
-    consigne = ("Tu classes des documents pour un particulier français. Réponds en JSON : "
-                '{"papier": true/false (document administratif ou personnel à garder : facture, contrat, banque, santé, impôts, '
-                'travail, logement, assurance, véhicule, identité, scolarité, garantie), "categorie": une valeur parmi '
-                f"{json.dumps(doctype.CATEGORY_NAMES, ensure_ascii=False)}, \"titre\": titre court en français, "
-                '"emetteur": organisme ou entreprise, ou ""}.\n\n'
-                f"Nom du fichier : {nom}\nTexte :\n{texte[:3500]}")
-    try:
-        r = requests.post(f"{IA_URL}/api/generate", timeout=240, json={
-            "model": IA_MODELE, "prompt": consigne, "format": "json", "stream": False, "think": False,
-            "options": {"temperature": 0, "num_ctx": 4096}})
-        r.raise_for_status()
-        rep = json.loads(r.json().get("response") or "{}")
-    except Exception as e:  # noqa: BLE001  (IA arrêtée, modèle absent…)
-        print("explorateur ia", e)
-        return None
-    if not rep.get("papier") or rep.get("categorie") not in doctype.CATEGORY_NAMES or rep["categorie"] == "Autres":
-        return None
-    return {"category": rep["categorie"], "title": str(rep.get("titre") or "")[:80] or None,
-            "issuer": str(rep.get("emetteur") or "")[:60] or None}
-
-
 def analyser(path, genre, budget):
     """Une proposition pour ce fichier, ou None (pas un papier). budget : OCR et IA restants pour cette analyse."""
     nom = os.path.basename(path)
@@ -163,21 +137,18 @@ def analyser(path, genre, budget):
     if len(texte.strip()) < 40 and budget["ocr"] > 0:  # scan : OCR de la première page seulement
         budget["ocr"] -= 1
         texte = doctype.quick_text(path)
-    info = doctype.analyze(texte, nom)
-    source = "mots-clés"
-    if info["category"] == "Autres" or info["confidence"] == "faible":
-        ia = None
-        if budget["ia"] > 0 and IA_URL:
-            budget["ia"] -= 1
-            ia = demander_ia(texte, nom)
-        if not ia:
-            return None
-        info.update({k: v for k, v in ia.items() if v})
-        info["type"] = info.get("title") or info["type"]
-        info["confidence"], source = "moyenne", "IA locale"
+    # L'IA locale (lente) n'est demandée que si ce qui est appris et les mots-clés ne suffisent pas, dans la limite de la nuit
+    sans_ia = reconnaissance.reconnaitre(texte, nom, ia=False)
+    hesite = sans_ia["source"] != "appris" and (sans_ia["confidence"] == "faible" or sans_ia["category"] == "Autres")
+    info = sans_ia
+    if hesite and budget["ia"] > 0 and reconnaissance.IA_URL:
+        budget["ia"] -= 1
+        info = reconnaissance.reconnaitre(texte, nom, ia=True)
+    if not info["papier"] or info["category"] == "Autres":
+        return None
     return {"outil": "paperasse", "titre": info["title"], "categorie": info["category"], "type": info["type"],
             "emetteur": info.get("issuer"), "date": info.get("date"), "montant": info.get("amount"), "echeance": info.get("due"),
-            "nom_propose": info.get("suggested_name"), "confiance": info["confidence"], "reconnu_par": source}
+            "nom_propose": info.get("suggested_name"), "confiance": info["confidence"], "reconnu_par": info["source"]}
 
 
 def analyse(max_fichiers=20000):
@@ -227,6 +198,19 @@ def analyse(max_fichiers=20000):
                 _enregistrer(a_ecrire_vus, a_ecrire_props, a_ecrire_empreintes)
                 a_ecrire_vus, a_ecrire_props, a_ecrire_empreintes = {}, {}, set()
         _enregistrer(a_ecrire_vus, a_ecrire_props, a_ecrire_empreintes, fin=True)
+        ranges = 0
+        if reg.get("auto"):  # « ranger tout seul les papiers sûrs » : appris ou reconnus à coup sûr
+            for pid, p in list(load()["props"].items()):
+                if p["outil"] == "paperasse" and p.get("confiance") == "haute":
+                    try:
+                        accepter(pid, compte_admin(), apprendre=False)
+                        ranges += 1
+                    except Exception as e:  # noqa: BLE001
+                        print("explorateur auto", p["nom"], e)
+            nouvelles -= min(nouvelles, ranges)
+        if ranges:
+            activity.log("*", "paperasse", f"{ranges} papier{'s' if ranges > 1 else ''} du NAS rangé{'s' if ranges > 1 else ''} tout seul{'s' if ranges > 1 else ''}",
+                         "#/paperasse/docs", push=False)
         if nouvelles:
             activity.log("*", "paperasse", f"{nouvelles} papier{'s' if nouvelles > 1 else ''} trouvé{'s' if nouvelles > 1 else ''} "
                          "sur le NAS : à vérifier avant de les ranger", "#/paperasse/nas", title="📄 Paperasse · sur le NAS")
@@ -272,7 +256,14 @@ def start():
 
 # --- Ajouter / ignorer -----------------------------------------------------------------------------
 
-def accepter(pid, user, categorie=None):
+def compte_admin():
+    import auth
+    if auth.mode() != "accounts":
+        return "local" if auth.mode() == "open" else "admin"
+    return next((u["name"] for u in auth.users() if u.get("role") == "admin"), "admin")
+
+
+def accepter(pid, user, categorie=None, apprendre=True):
     d = load()
     p = d["props"].get(pid)
     if not p:
@@ -289,7 +280,7 @@ def accepter(pid, user, categorie=None):
         resultat = {"outil": "Budget", "detail": f"{r.get('added', 0)} opération(s) ajoutée(s) dans {r.get('account')}"}
     else:
         import paperasse
-        preset = {"category": categorie if categorie in doctype.CATEGORY_NAMES else p["categorie"]}
+        preset = {"category": categorie if categorie in doctype.CATEGORY_NAMES else p["categorie"], "apprendre": apprendre}
         paperasse.ingest_file(p["chemin"], user, "nas", move=deplacer, preset=preset)
         resultat = {"outil": "Paperasse", "detail": "rangé dans " + preset["category"]}
 
@@ -313,7 +304,8 @@ def etat(limite=500):
     d = load()
     props = sorted(d["props"].values(), key=lambda p: (p["outil"] != "budget", p.get("categorie") or "", -(p.get("modifie") or 0)))
     return {"propositions": props[:limite], "total": len(d["props"]), "settings": d["settings"], "dernier": d["dernier"],
-            "en_cours": dict(_etat), "racines": [affiche(r) for r in racines()], "ia": bool(IA_URL), "analyses": len(d["vus"]),
+            "en_cours": dict(_etat), "racines": [affiche(r) for r in racines()], "ia": bool(reconnaissance.IA_URL),
+            "analyses": len(d["vus"]),
             "par_categorie": {c: sum(1 for p in d["props"].values() if p.get("categorie") == c) for c in doctype.CATEGORY_NAMES}}
 
 
@@ -400,6 +392,8 @@ def route_reglages():
             s["actif"] = bool(f["actif"])
         if "deplacer" in f:
             s["deplacer"] = bool(f["deplacer"])
+        if "auto" in f:
+            s["auto"] = bool(f["auto"])
         if re.fullmatch(r"\d{2}:\d{2}", str(f.get("heure", ""))):
             s["heure"] = f["heure"]
         for k, maxi in (("ocr_max", 500), ("ia_max", 200)):
