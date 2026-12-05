@@ -43,8 +43,15 @@ def user_dir(user):
 
 # --- Serveur WebDAV (WsgiDAV) ------------------------------------------------------------------------------
 
+def webdav_app_ok():
+    import importlib.util
+    return importlib.util.find_spec("wsgidav") is not None
+
+
 def webdav_app():
-    """Application WSGI montée sur /webdav, ou None si WsgiDAV n'est pas installé."""
+    """Application WSGI montée sur /webdav, ou None si WsgiDAV n'est pas installé.
+    /webdav/<compte>/ : sauvegarde du téléphone ; /webdav/mesfichiers/<compte>/ : « Mes fichiers » (Documents/Personnel) ;
+    /webdav/papiers/<compte>/ : les papiers de Paperasse que ce compte peut voir, rangés par catégorie (lecture seule)."""
     try:
         from wsgidav.dc.base_dc import BaseDomainController
         from wsgidav.fs_dav_provider import FilesystemProvider
@@ -67,18 +74,36 @@ def webdav_app():
             return False
 
         def basic_auth_user(self, realm, user_name, password, environ):
-            if not settings.enabled("sauvegarde-tel") or auth.mode() != "accounts":
+            import roots
+            if auth.mode() != "accounts":
                 return False
             u = auth.find(user_name)
-            if not u or u["role"] == "child" or not auth.check_password(u["name"], password):
+            if not u or not auth.check_password(u["name"], password):
                 time.sleep(.6)
                 return False
-            mine = "/" + safe_name(u["name"])
+            partage = getattr(environ.get("wsgidav.provider"), "share_path", "") or ""
+            partage = "" if partage == "/" else partage
+            if partage in ("/mesfichiers", "/papiers"):  # Mes fichiers et papiers : tous les comptes, enfants compris
+                if partage == "/papiers" and not settings.enabled("paperasse"):
+                    return False
+                mine = "/" + roots.slug(u["name"])
+                if partage == "/mesfichiers":
+                    roots.dossier_perso(u["name"])
+            else:
+                if not settings.enabled("sauvegarde-tel") or u["role"] == "child":
+                    return False
+                mine = "/" + safe_name(u["name"])
+            environ["beta.user"] = {"name": u["name"], "role": u["role"]}
             paths = [environ.get("PATH_INFO", "")]
             dest = environ.get("HTTP_DESTINATION")
             if dest:
                 from urllib.parse import unquote, urlparse
-                paths.append(unquote(urlparse(dest).path).split("/webdav", 1)[-1])
+                chemin = unquote(urlparse(dest).path).split("/webdav", 1)[-1]
+                if partage and chemin.startswith(partage):
+                    chemin = chemin[len(partage):]
+                elif partage:
+                    return False  # pas de déplacement d'un partage à l'autre
+                paths.append(chemin)
             if not all(p == mine or p.startswith(mine + "/") for p in paths):
                 return False
             user_dir(u["name"])
@@ -87,8 +112,16 @@ def webdav_app():
         def digest_auth_user(self, realm, user_name, environ):
             return False
 
+    import roots
+    perso = os.path.join(os.environ.get("DOCS_DIR", "/documents"), "Personnel")
+    mapping = {"/": FilesystemProvider(root(), readonly=False)}
+    if os.path.isdir(os.environ.get("DOCS_DIR", "/documents")):
+        os.makedirs(perso, exist_ok=True)
+        mapping["/mesfichiers"] = FilesystemProvider(perso, readonly=False)
+        mapping["/papiers"] = papiers_provider()
+    del roots
     config = {
-        "provider_mapping": {"/": FilesystemProvider(root(), readonly=False)},
+        "provider_mapping": mapping,
         "http_authenticator": {"domain_controller": DC, "accept_basic": True, "accept_digest": False, "default_to_digest": False, "trusted_auth_header": None},
         "simple_dc": {"user_mapping": {}},
         "verbose": 1,
@@ -99,6 +132,127 @@ def webdav_app():
         "mount_path": "/webdav",
     }
     return WsgiDAVApp(config)
+
+
+def papiers_provider():
+    """Les papiers de Paperasse en lecture seule : /papiers/<compte>/<Catégorie>/<Année>/<fichier>.pdf, seulement ceux que
+    le compte connecté peut voir (mêmes règles que dans Bêta Tool : privés, parents, famille)."""
+    import io
+    from wsgidav.dav_provider import DAVCollection, DAVNonCollection, DAVProvider
+    from wsgidav.dav_error import HTTP_FORBIDDEN, DAVError
+
+    def visibles(environ):
+        import paperasse
+        u = environ.get("beta.user")
+        if not u:
+            return []
+        return [d for d in paperasse.visibles(u) if d.get("status") == "filed" and os.path.exists(paperasse.abs_path(d))]
+
+    def arbre(environ):
+        """{(catégorie, année): {nom: doc}}"""
+        out = {}
+        for d in visibles(environ):
+            cle = (d.get("category") or "Autres", (d.get("date") or "")[:4] or "Sans date")
+            noms = out.setdefault(cle, {})
+            nom = d.get("name") or (d["id"] + ".pdf")
+            if nom in noms:
+                nom = os.path.splitext(nom)[0] + f" ({d['id'][:4]}).pdf"
+            noms[nom] = d
+        return out
+
+    class Dossier(DAVCollection):
+        def __init__(self, path, environ, membres):
+            super().__init__(path, environ)
+            self.membres = membres  # {nom: fabrique(chemin) → ressource}
+
+        def get_member_names(self):
+            return sorted(self.membres)
+
+        def get_member(self, name):
+            f = self.membres.get(name)
+            return f(self.path.rstrip("/") + "/" + name) if f else None
+
+        def get_display_info(self):
+            return {"type": "Dossier"}
+
+        def get_creation_date(self):
+            return None
+
+        def get_last_modified(self):
+            return None
+
+    class Papier(DAVNonCollection):
+        def __init__(self, path, environ, doc):
+            super().__init__(path, environ)
+            import paperasse
+            self.doc, self.fichier = doc, paperasse.abs_path(doc)
+
+        def get_content_length(self):
+            return os.path.getsize(self.fichier)
+
+        def get_content_type(self):
+            return "application/pdf"
+
+        def get_content(self):
+            return open(self.fichier, "rb")
+
+        def get_creation_date(self):
+            return self.doc.get("added")
+
+        def get_last_modified(self):
+            return os.path.getmtime(self.fichier)
+
+        def get_etag(self):
+            return f"{self.doc['id']}-{int(os.path.getmtime(self.fichier))}"
+
+        def support_etag(self):
+            return True
+
+        def support_ranges(self):
+            return True
+
+        def get_display_info(self):
+            return {"type": "PDF"}
+
+        def begin_write(self, content_type=None):
+            raise DAVError(HTTP_FORBIDDEN)
+
+    class Provider(DAVProvider):
+        def __init__(self):
+            super().__init__()
+
+        def is_readonly(self):
+            return True
+
+        def get_resource_inst(self, path, environ):
+            parts = [x for x in path.strip("/").split("/") if x]
+            u = environ.get("beta.user")
+            if not u:
+                return None
+            import roots
+            moi = roots.slug(u["name"])
+            if not parts:
+                return Dossier("/", environ, {moi: lambda p: self.get_resource_inst(p, environ)})
+            if parts[0] != moi:
+                return None
+            a = arbre(environ)
+            if len(parts) == 1:
+                cats = sorted({c for c, _ in a})
+                return Dossier(path, environ, {c: (lambda p: self.get_resource_inst(p, environ)) for c in cats})
+            if len(parts) == 2:
+                ans = sorted({an for c, an in a if c == parts[1]}, reverse=True)
+                return Dossier(path, environ, {an: (lambda p: self.get_resource_inst(p, environ)) for an in ans}) if ans else None
+            noms = a.get((parts[1], parts[2]))
+            if noms is None:
+                return None
+            if len(parts) == 3:
+                return Dossier(path, environ, {n: (lambda p, d=d: Papier(p, environ, d)) for n, d in noms.items()})
+            if len(parts) == 4 and parts[3] in noms:
+                return Papier(path, environ, noms[parts[3]])
+            return None
+
+    del io
+    return Provider()
 
 
 # --- Contenu du dossier ------------------------------------------------------------------------------------

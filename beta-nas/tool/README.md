@@ -287,6 +287,20 @@ Dans l'outil Fichiers, chaque compte a son dossier **Mes fichiers** (`Documents/
 Un accès direct au partage réseau du NAS (SMB, appli du fabricant) montre tous les dossiers ; règle aussi les droits
 des dossiers partagés dans le système du NAS si besoin.
 
+**Lecture.** L'émetteur est cherché dans l'en-tête et le pied de page (libellé « Employeur : », organismes connus,
+« … SARL au capital de », sinon la première ligne qui ressemble à un nom, en sautant le destinataire et son adresse) ; un
+PDF dont le texte est illisible repasse par l'OCR ; l'IA locale vérifie un émetteur seulement deviné. Fiches de paie et
+relevés prennent la date de fin de période et un titre « Fiche de paie mars 2026 ». « Tout retrier » corrige aussi les
+émetteurs mal lus et renomme les anciens papiers (« scan_0001.pdf »), sauf ceux que tu as validés toi-même.
+
+**Doublons.** Une copie identique (même fichier ou même contenu) d'un papier déjà rangé est supprimée du NAS (réglage
+dans « À valider » : ou mise à la corbeille de Documents), qu'elle arrive par l'envoi, le dossier « À classer », un
+dossier d'année ou « Sur le NAS » (mode « Le déplacer »). Le fichier rangé n'est jamais touché. Les doublons « probables »
+(même émetteur, date et montant, fichier différent) restent à vérifier dans « Doublons ».
+
+**Budget.** Les factures de Paperasse (montant connu) comptent dans le camembert du Budget tant que leur prélèvement
+n'est pas sur un relevé importé (même montant, à 20 jours près) ; une fiche de paie compte comme une rentrée.
+
 **Lien de partage.** Bouton « Partager » dans la fiche d'un papier : une copie du PDF est mise dans Bêta Drop avec un
 lien qui expire (1, 7 ou 30 jours) et un mot de passe facultatif.
 
@@ -434,6 +448,23 @@ Le micro en haut de l'écran comprend des phrases en français : « ajoute du la
 Avec un jeton ayant le droit `assistant:use` : `POST /api/v1/command {"text": "…"}` (Siri via Raccourcis, Google
 Assistant via HTTP Shortcuts, Home Assistant) et `GET /api/v1/widget` (résumé du jour ; script Scriptable pour un
 widget iPhone dans Réglages → API).
+
+## Sur mon téléphone (applis de l'iPhone)
+
+L'outil « Sur mon téléphone », ouvert dans Safari sur l'iPhone, installe un **profil de configuration** : ton agenda
+(et l'agenda Famille) arrive dans Calendrier et Rappels, tes contacts dans Contacts (CalDAV et CardDAV de Radicale, avec
+le certificat de la maison si le site est en https local). Le lien du profil sert une seule fois, 10 minutes ; il crée
+un nouveau mot de passe de synchronisation (les appareils déjà reliés sont à relier à nouveau).
+
+Avec des comptes, chaque personne a aussi en WebDAV, pour une appli de fichiers gratuite (FE File Explorer,
+Documents de Readdle, Owlfiles) :
+- `https://<adresse>/webdav/mesfichiers/<compte>/` : « Mes fichiers » (`Documents/Personnel/<compte>`), en lecture et écriture ;
+- `https://<adresse>/webdav/papiers/<compte>/` : les papiers de Paperasse **que ce compte peut voir**, par catégorie et
+  année, en lecture seule.
+
+La page donne aussi les applis et adresses pour Immich (photos), ntfy et Home Assistant (notifications), Raccourcis et
+Scriptable (Siri, widget), Bitwarden (Coffre). L'appli Fichiers d'Apple ne parle pas WebDAV : elle ouvre le partage
+SMB du NAS, mais sans les règles de visibilité de Bêta Tool.
 
 ## Sauvegarde des téléphones
 

@@ -191,3 +191,58 @@ def test_le_budget_compte_les_factures_de_paperasse(famille):
     assert {(x["category"], x["amount"]) for x in pap} == {("Énergie", -84.12), ("Revenus", 1801.22)}
     s = budget.summary(d, "2026-11", pap)
     assert s["by_cat"] == {"Énergie": 84.12, "Internet & téléphone": 29.99} and s["income"] == 1801.22 and len(s["papiers"]) == 2
+
+
+def test_profil_iphone_calendrier_et_contacts():
+    import plistlib
+    import iphone
+    p = plistlib.loads(iphone.profil("maman", "https", "maison.exemple.fr", "abcd-efgh", "maman", avec_ca=False))
+    types = {x["PayloadType"]: x for x in p["PayloadContent"]}
+    cal, card = types["com.apple.caldav.account"], types["com.apple.carddav.account"]
+    assert (cal["CalDAVHostName"], cal["CalDAVPort"], cal["CalDAVUseSSL"], cal["CalDAVPrincipalURL"]) == ("maison.exemple.fr", 443, True, "/dav/maman/")
+    assert card["CardDAVPassword"] == "abcd-efgh" and card["CardDAVUsername"] == "maman"
+    p = plistlib.loads(iphone.profil("maman", "http", "192.168.1.10:8080", "x", "maman"))
+    assert p["PayloadContent"][0]["CalDAVPort"] == 8080 and p["PayloadContent"][0]["CalDAVUseSSL"] is False
+
+
+def test_webdav_mes_fichiers_et_papiers():
+    import base64
+    import hashlib
+    import secrets as sec
+    from werkzeug.middleware.dispatcher import DispatcherMiddleware
+    from werkzeug.test import Client
+    import settings
+    import telephones
+    avant = store.load("users", {"users": []})
+    comptes = []
+    for nom, role in (("papa", "admin"), ("maman", "member"), ("leo", "child")):
+        sel = sec.token_hex(16)
+        comptes.append({"name": nom, "role": role, "salt": sel, "hash": hashlib.pbkdf2_hmac("sha256", b"mdp-" + nom.encode(), bytes.fromhex(sel), 200_000).hex()})
+    store.save("users", {"users": comptes})
+    try:
+        chemin = os.path.join(paperasse.PAPERS_DIR, "Travail", "2026", "paie-maman.pdf")
+        os.makedirs(os.path.dirname(chemin), exist_ok=True)
+        with open(chemin, "wb") as f:
+            f.write(b"%PDF-1.4 paie")
+        papier("Travail", "maman", type="Fiche de paie", date="2026-03-31", name="paie-maman.pdf", path="Travail/2026/paie-maman.pdf")
+        app = telephones.webdav_app()
+        c = Client(DispatcherMiddleware(lambda e, s: s("404 Not Found", []) or [b""], {"/webdav": app}))
+        auth_ = lambda n, **h: {"Authorization": "Basic " + base64.b64encode(f"{n}:mdp-{n}".encode()).decode(), **h}  # noqa: E731
+        r = c.open("/webdav/papiers/maman/", method="PROPFIND", headers=auth_("maman", Depth="1"))
+        assert r.status_code == 207 and "Travail" in r.get_data(as_text=True)
+        r = c.open("/webdav/papiers/maman/Travail/2026/", method="PROPFIND", headers=auth_("maman", Depth="1"))
+        assert r.status_code == 207 and "paie-maman.pdf" in r.get_data(as_text=True)
+        r = c.get("/webdav/papiers/maman/Travail/2026/paie-maman.pdf", headers=auth_("maman"))
+        assert r.status_code == 200, r.get_data(as_text=True)[:800]
+        assert r.data == b"%PDF-1.4 paie"
+        assert c.get("/webdav/papiers/maman/Travail/2026/paie-maman.pdf", headers=auth_("papa")).status_code in (401, 403)
+        r = c.open("/webdav/papiers/papa/", method="PROPFIND", headers=auth_("papa", Depth="1"))
+        assert "Travail" not in r.get_data(as_text=True)  # la fiche de paie de maman reste à elle
+        assert c.put("/webdav/papiers/maman/Travail/x.pdf", data=b"x", headers=auth_("maman")).status_code in (403, 405)
+        # Mes fichiers : écriture dans son dossier, rien chez les autres (enfants compris)
+        assert c.put("/webdav/mesfichiers/leo/devoirs.txt", data=b"maths", headers=auth_("leo")).status_code in (201, 204)
+        assert open(os.path.join(os.environ["DOCS_DIR"], "Personnel", "leo", "devoirs.txt"), "rb").read() == b"maths"
+        assert c.get("/webdav/mesfichiers/leo/devoirs.txt", headers=auth_("maman")).status_code in (401, 403)
+        assert settings.enabled("paperasse")
+    finally:
+        store.save("users", avant)

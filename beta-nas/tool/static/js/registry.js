@@ -17,7 +17,7 @@ export const THEMES = [
   ["medias", "Vidéos, musique et photos", "play", "rose", ["telecharger", "abonnements", "medias", "photos", "immich"]],
   ["creation", "Retouche et transcription", "wand", "violet", ["video", "image", "transcription", "traduction"]],
   ["bureau", "Documents et bureautique", "briefcase", "bleu", ["convertir", "pdf", "work", "notes", "questionnaires"]],
-  ["fichiers", "Fichiers et sauvegardes", "folder", "", ["fichiers", "drop", "decompresser", "stockage", "sauvegardes", "sauvegarde-tel"]],
+  ["fichiers", "Fichiers et sauvegardes", "folder", "", ["fichiers", "drop", "decompresser", "stockage", "sauvegardes", "sauvegarde-tel", "iphone"]],
   ["reseau", "Partage, sécurité et réseau", "shield", "bleu-vert", ["presse-papier", "qr", "liens", "nas", "surveillance", "vpn", "coffre"]],
 ];
 
@@ -77,6 +77,8 @@ export const TOOLS = [
     desc: "Listes de choses à faire, perso ou partagées avec la maison, avec rappels et tâches qui reviennent.", chips: ["Partagées", "Répétées", "Rappels"] },
   { id: "budget", name: "Budget", icon: "chart", tile: "vert", cat: "maison", load: () => import("./tools/budget.js"),
     desc: "Tes relevés bancaires rangés par catégorie, tes charges fixes et des pistes d'économies (assurances, box, abonnements…).", chips: ["Relevés CSV / OFX", "Économies", "Assurances"] },
+  { id: "iphone", name: "Sur mon téléphone", icon: "phone", tile: "bleu", cat: "maison", load: () => import("./tools/iphone.js"),
+    desc: "Bêta Tool dans les applis de l'iPhone : Calendrier, Contacts, fichiers et papiers, photos (Immich), notifications, Siri.", chips: ["iPhone", "Calendrier", "Fichiers"] },
   { id: "sauvegarde-tel", name: "Téléphones", icon: "phone", tile: "bleu-vert", cat: "maison", load: () => import("./tools/telephones.js"),
     desc: "Sauvegarde les photos, documents et SMS de vos téléphones sur le NAS, et relis tes anciens SMS.", chips: ["Photos", "SMS", "WebDAV"] },
   { id: "patrimoine", name: "Patrimoine", icon: "landmark", tile: "violet", cat: "maison", load: () => import("./tools/patrimoine.js"),

@@ -21,6 +21,7 @@ TOOLS = {
     "medias": (["/api/media"], True),
     "photos": (["/api/photos"], True),
     "immich": (["/api/immich"], True),
+    "iphone": (["/api/iphone"], True),
     "video": (["/api/video"], True),
     "image": (["/api/image"], True),
     "transcription": (["/api/transcribe"], True),

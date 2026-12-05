@@ -726,6 +726,18 @@ export const HELP = {
     tips: ["« À consommer avant » sert pour le congélateur ou la pharmacie : tu es prévenu 2 jours avant.", "Tu es prévenu 30 jours avant la fin d'une garantie."],
     faq: [],
   },
+  iphone: {
+    title: "Tuto · Sur mon téléphone", icon: "phone", tile: "bleu",
+    lead: "Bêta Tool dans les applis du téléphone : Calendrier, Contacts, fichiers et papiers, photos, notifications, Siri, sans ouvrir le site.",
+    steps: [
+      ["Ouvre cette page sur l'iPhone", "Dans Safari, connecté avec ton compte."],
+      ["Installe le profil", "« Installer sur cet iPhone » puis Réglages › Profil téléchargé › Installer : ton agenda et tes contacts arrivent dans Calendrier et Contacts."],
+      ["Ajoute les applis", "Chaque carte donne l'appli gratuite à installer (Immich, FE File Explorer, ntfy, Home Assistant…) et l'adresse à copier."],
+    ],
+    tips: ["Mes papiers (lecture seule) ne montrent que ceux que ton compte peut voir.", "Hors de la maison : adresse en https (Tailscale, proxy du NAS) ou VPN."],
+    faq: [["L'appli Fichiers d'Apple ?", "Elle n'ouvre que le SMB du NAS, sans les règles de Bêta Tool (papiers privés). Pour tes papiers et Mes fichiers, une appli WebDAV gratuite fait le lien."],
+          ["Je change de téléphone ?", "Refais « Installer » : un nouveau mot de passe de synchronisation est créé et l'ancien appareil est débranché."]],
+  },
   "sauvegarde-tel": {
     title: "Tuto · Téléphones", icon: "phone", tile: "bleu-vert",
     lead: "Les photos, documents et SMS de vos téléphones sauvegardés sur le NAS, sans cloud.",
