@@ -261,6 +261,106 @@
   .code { font: 600 22px ui-monospace, monospace; letter-spacing: .08em; text-align: center; }
   ol { padding-left: 20px; } ol li { margin: 4px 0; }
 
+
+  /* ---------- raccourcis (caméras, lumières, clim, chauffage) ---------- */
+  .raccourcis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 14px; }
+  .raccourci { --c1: #2f8bff; --c2: #7b5bff; position: relative; display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; align-items: center;
+    text-align: left; padding: 14px 16px; min-height: 92px; border-radius: 20px; border: 1px solid var(--bord); background: var(--verre);
+    backdrop-filter: var(--flou); -webkit-backdrop-filter: var(--flou); overflow: hidden; transition: transform .15s, box-shadow .2s, border-color .2s; }
+  .raccourci::before { content: ""; position: absolute; inset: 0; background: radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--c1) 26%, transparent), transparent 60%); opacity: .55; transition: opacity .2s; pointer-events: none; }
+  .raccourci:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--c1) 60%, transparent); }
+  .raccourci.actif { border-color: var(--c1); box-shadow: 0 0 0 1px var(--c1), 0 10px 34px color-mix(in srgb, var(--c1) 45%, transparent); }
+  .raccourci.actif::before { opacity: 1; }
+  .raccourci .disque { grid-row: span 2; width: 54px; height: 54px; border-radius: 16px; display: grid; place-items: center; color: #fff;
+    background: linear-gradient(135deg, var(--c1), var(--c2)); box-shadow: 0 6px 18px color-mix(in srgb, var(--c1) 50%, transparent); position: relative; }
+  .raccourci .disque svg { width: 26px; height: 26px; }
+  .raccourci.eteint .disque { background: rgba(255, 255, 255, .1); box-shadow: none; color: var(--doux); }
+  .raccourci b { font-size: 22px; font-weight: 700; line-height: 1.1; position: relative; }
+  .raccourci b small { font-size: 13px; font-weight: 400; color: var(--doux); margin-left: 4px; }
+  .raccourci span.sous { font-size: 13px; color: var(--doux); position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .raccourci .rapide { position: absolute; top: 10px; right: 10px; font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--bord);
+    background: rgba(0, 0, 0, .3); color: var(--texte); }
+  .raccourci .rapide:hover { border-color: var(--c1); }
+  .r-cameras { --c1: #b06bff; --c2: #ff5fa2; } .r-lumieres { --c1: #ffc43d; --c2: #ff8a3d; }
+  .r-clim { --c1: #4fd1ff; --c2: #2f8bff; } .r-chauffage { --c1: #ff7a59; --c2: #ff3d6e; }
+  .point-vif { position: absolute; top: -3px; right: -3px; width: 12px; height: 12px; border-radius: 50%; background: var(--rouge); border: 2px solid #0b1236; animation: pulse 1.6s infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(255, 107, 122, 0); } 0% { box-shadow: 0 0 0 0 rgba(255, 107, 122, .6); } }
+
+  /* ---------- coupe de la maison (étages) ---------- */
+  .disposition { display: grid; grid-template-columns: 250px 1fr; gap: 14px; align-items: start; }
+  .disposition.sans-etages { grid-template-columns: 1fr; }
+  .coupe { padding: 14px 12px 12px; display: flex; flex-direction: column; gap: 6px; position: sticky; top: 12px; }
+  .coupe h3 { margin: 0 4px 6px; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--doux); font-weight: 600; }
+  .niveau { position: relative; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: center; text-align: left; padding: 12px;
+    border-radius: 12px; border: 1px solid var(--bord); background: rgba(14, 24, 70, .6); transition: background .2s, border-color .2s, box-shadow .2s; }
+  .niveau .ico-niveau { grid-row: span 2; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: rgba(255, 255, 255, .07); }
+  .niveau b { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .niveau .stats { display: flex; gap: 8px; font-size: 12px; color: var(--doux); flex-wrap: wrap; }
+  .niveau .stats span { display: inline-flex; align-items: center; gap: 3px; } .niveau .stats svg { width: 13px; height: 13px; }
+  .niveau .stats .chaud { color: var(--jaune); } .niveau .stats .alerte { color: #ffb3bc; }
+  .niveau:hover { border-color: rgba(79, 209, 255, .5); }
+  .niveau.actif { background: linear-gradient(135deg, rgba(47, 139, 255, .42), rgba(123, 91, 255, .38)); border-color: var(--cyan); box-shadow: 0 0 18px rgba(79, 209, 255, .35); }
+  .niveau.toit { clip-path: polygon(50% 0, 100% 42%, 100% 100%, 0 100%, 0 42%); padding-top: 38px; border-radius: 0 0 12px 12px; }
+  .niveau.toit .ico-niveau { margin-top: -4px; }
+  .niveau.dehors { background: linear-gradient(180deg, rgba(14, 24, 70, .6) 55%, rgba(46, 140, 90, .45)); border-bottom: 3px solid rgba(66, 226, 160, .55); }
+  .niveau.dehors.actif { background: linear-gradient(180deg, rgba(47, 139, 255, .42) 50%, rgba(46, 160, 100, .55)); }
+  .niveau.tout { grid-template-columns: 1fr; text-align: center; padding: 9px; margin-top: 4px; background: rgba(255, 255, 255, .04); }
+  .niveau.tout b { font-size: 13px; }
+
+  /* ---------- contenu ---------- */
+  .contenu { min-width: 0; }
+  .mosaique { columns: 300px; column-gap: 14px; }
+  .mosaique > * { break-inside: avoid; margin-bottom: 14px; width: 100%; }
+  .mosaique.etroite { columns: 230px; column-gap: 10px; } .mosaique.etroite > * { margin-bottom: 10px; }
+  .tuiles { grid-auto-flow: dense; }
+  .cams { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; }
+  .cams .camera-image { aspect-ratio: 16 / 10; cursor: pointer; }
+  .cams .camera-image .nom-cam { position: absolute; left: 6px; top: 5px; font-size: 11px; padding: 2px 7px; border-radius: 999px; background: rgba(8, 12, 40, .7); }
+  .titre-panneau h2 small { font-size: 14px; font-weight: 400; color: var(--doux); }
+  .puce-filtre { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600;
+    border: 1px solid var(--c1, var(--bleu)); background: color-mix(in srgb, var(--c1, #2f8bff) 22%, transparent); }
+  .puce-filtre button { width: 22px; height: 22px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, .3); line-height: 1; }
+  details.outils { margin-left: auto; position: relative; }
+  details.outils summary { list-style: none; } details.outils summary::-webkit-details-marker { display: none; }
+  .menu-outils { position: absolute; right: 0; top: calc(100% + 6px); z-index: 10; padding: 12px; display: grid; gap: 8px; width: max-content; max-width: 80vw; }
+  .piece { padding: 0; overflow: hidden; gap: 0; }
+  .piece .entete-piece { position: relative; height: 96px; background: #111a44 center / cover; }
+  .piece .entete-piece img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .piece .entete-piece::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(5, 9, 30, .05) 20%, rgba(5, 9, 30, .85)); }
+  .piece .entete-piece .piece-titre { position: absolute; left: 12px; right: 12px; bottom: 8px; z-index: 1; }
+  .piece .entete-piece .badges { position: absolute; top: 8px; left: 8px; right: 8px; z-index: 1; display: flex; gap: 6px; flex-wrap: wrap; }
+  .piece .piece-titre.simple { padding: 12px 12px 0; }
+  .piece .climat b { color: var(--texte); font-weight: 600; }
+  .piece .corps-piece { padding: 10px 12px 12px; display: grid; gap: 8px; }
+  .piece .eclairage { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; color: var(--jaune); }
+  .section-etage { margin-bottom: 18px; }
+  .section-etage > .titre-section { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; }
+  .section-etage > .titre-section h3 { margin: 0; font-size: 14px; letter-spacing: .1em; text-transform: uppercase; color: var(--doux); font-weight: 600; }
+  .section-etage > .titre-section .bouton { padding: 4px 10px; font-size: 12px; }
+  .grille-categorie { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; align-items: start; }
+  .grille-categorie.cameras { grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); }
+  .grille-categorie .tuile { background: var(--verre2); }
+  .tuile .lieu { font-size: 11px; color: var(--doux); margin-top: -6px; text-transform: uppercase; letter-spacing: .06em; }
+  .direct-pastille { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--doux); }
+  .direct-pastille i { width: 8px; height: 8px; border-radius: 50%; background: #6f7fb8; }
+  .direct-pastille.vivant i { background: var(--vert); box-shadow: 0 0 8px var(--vert); }
+  .tuile.attente-action { opacity: .75; }
+
+  @media (max-width: 1000px) {
+    .disposition { grid-template-columns: 1fr; }
+    .coupe { position: static; flex-direction: row; overflow-x: auto; padding: 8px; scrollbar-width: none; }
+    .coupe h3 { display: none; }
+    .niveau { flex: none; min-width: 150px; }
+    .niveau.toit { clip-path: none; padding-top: 12px; border-radius: 12px; }
+    .niveau.tout { margin-top: 0; min-width: 0; padding: 12px 16px; }
+  }
+  @media (max-width: 700px) {
+    .raccourcis { grid-template-columns: 1fr 1fr; gap: 10px; }
+    .raccourci { min-height: 78px; padding: 12px; gap: 2px 10px; }
+    .raccourci .disque { width: 44px; height: 44px; border-radius: 13px; } .raccourci b { font-size: 18px; }
+    .raccourci .rapide { position: static; grid-column: 1 / -1; justify-self: start; margin-top: 4px; }
+  }
+
   @media (max-width: 1100px) {
     header.haut { grid-template-columns: 1fr auto; }
     .bandeau { grid-column: 1 / -1; order: 3; }
@@ -305,19 +405,29 @@
     <a href="#energie" data-vue="energie"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 2v11h3v9l7-12h-4l4-8z"/></svg>Énergie</a>
   </nav>
 
-  <section class="panneau verre" id="vue-maison">
-    <div class="titre-panneau">
-      <h2><span class="pastille"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg></span>Pièces et appareils</h2>
-      <span class="doux" id="info"></span>
-      <label class="case-tout" style="margin-left:auto" title="Montre aussi en tuiles les réglages, le diagnostic et les capteurs sans appareil">
-        <input type="checkbox" id="tout-afficher"> Entités techniques</label>
-      <button class="bouton secondaire" id="ajouter-camera">+ Caméra</button>
-      <button class="bouton secondaire" id="mode-partage">Choisir ce que voient Alexa et HomeKit</button>
+  <section id="vue-maison">
+    <div class="raccourcis" id="raccourcis"></div>
+    <div class="disposition" id="disposition">
+      <aside class="coupe verre" id="etages"></aside>
+      <div class="contenu panneau verre">
+        <div class="titre-panneau">
+          <h2 id="titre-vue">Toute la maison</h2>
+          <span id="filtre-vue"></span>
+          <span class="direct-pastille" id="direct" title="Les changements de Home Assistant arrivent en direct"><i></i><span>Direct</span></span>
+          <details class="outils"><summary class="bouton secondaire" aria-label="Options">⋯ Options</summary>
+            <div class="menu-outils verre">
+              <label class="case-tout" title="Montre aussi en tuiles les réglages, le diagnostic et les capteurs sans appareil">
+                <input type="checkbox" id="tout-afficher"> Entités techniques</label>
+              <button class="bouton secondaire" id="ajouter-camera">+ Caméra</button>
+              <button class="bouton secondaire" id="mode-partage">Choisir ce que voient Alexa et HomeKit</button>
+            </div></details>
+        </div>
+        <p class="doux" id="info" style="margin:-4px 0 12px;font-size:13px"></p>
+        <div class="scenes" id="scenes"></div>
+        <div id="pieces"><div class="vide">Chargement de la maison…</div></div>
+        <div class="extras" id="extras" style="margin-top:14px"><div id="carte-voiture" hidden></div><div id="carte-famille" hidden></div></div>
+      </div>
     </div>
-    <div class="extras" id="extras"><div id="carte-voiture" hidden></div><div id="carte-famille" hidden></div></div>
-    <div class="onglets" id="etages"></div>
-    <div class="scenes" id="scenes"></div>
-    <div class="grille" id="pieces"><div class="vide">Chargement de la maison…</div></div>
   </section>
 
   <section class="panneau verre" id="vue-musique" hidden>
@@ -456,6 +566,8 @@
   let camerasDirectes = [];
   let sansPieceOuvert = false;
   let toutAfficher = memoire.lire("home_tout") === "1";
+  let categorie = memoire.lire("home_categorie") || "";
+  let fluxVivant = false;
 
   async function api(chemin, options = {}) {
     const entetes = { "Content-Type": "application/json", ...(jeton ? { Authorization: `Bearer ${jeton}` } : {}) };
@@ -483,6 +595,10 @@
     etoile: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>', maison: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>',
     soleil: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     nuage: '<path d="M7 18h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 2A3 3 0 0 0 7 18z"/>',
+    arbre: '<path d="M12 22v-6M7 16h10l-3-4h2l-4-6-4 6h2z"/>', lit: '<path d="M3 18v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6M3 15h18M6 10V7h5v3"/>',
+    toit: '<path d="M3 12l9-8 9 8M6 10v10h12V10"/>', porte: '<path d="M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M3 21h18M14 12h.01"/>',
+    thermo: '<path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/>', flamme: '<path d="M12 22a7 7 0 0 0 7-7c0-4-3-6-4-10-2 2-3 4-3 6-1-1-2-2-2-4-3 3-5 6-5 8a7 7 0 0 0 7 7z"/>',
+    alerte: '<path d="M12 3l10 18H2zM12 10v5M12 18h.01"/>',
     pluie: '<path d="M7 15h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 2A3 3 0 0 0 7 15zM8 18l-1 3M12 18l-1 3M16 18l-1 3"/>',
   };
   const ico = (n, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${I[n] || ""}</svg>`;
@@ -1011,70 +1127,259 @@
   }
 
   // ---------------------------------------------------------------- pièces
+  // ---------------------------------------------------------------- raccourcis : caméras, lumières, clim, chauffage
+  const RE_CLIM = /clim|split|air ?co|climatis|daikin|mitsubishi|fujitsu|toshiba|\bgree\b|\bac\b/;
+  const RE_CHAUFF = /radiateur|chauffage|chauffe(?!.?eau)|thermostat|poele|plancher|fil.?pilote|convecteur|seche.?serviette|pompe a chaleur|\bpac\b/;
+  const CATEGORIES = {
+    cameras: { nom: "Caméras", icone: "camera" }, lumieres: { nom: "Lumières", icone: "ampoule" },
+    clim: { nom: "Clim", icone: "flocon" }, chauffage: { nom: "Chauffage", icone: "flamme" },
+  };
+  function categoriesDe(g) {
+    const out = new Set();
+    if (g.type === "camera_directe" || g.type === "camera") { out.add("cameras"); return out; }
+    const p = ent(g.principal);
+    if (!p) return out;
+    const d = dom(p), n = sansAccent(`${g.nom} ${g.modele || ""} ${p.id.split(".")[1]}`).replace(/_/g, " ");
+    if (d === "light" || g.type === "lumiere") out.add("lumieres");
+    if (d === "climate") {
+      const modes = p.attr?.hvac_modes || [];
+      if (RE_CLIM.test(n)) out.add("clim");
+      else if (RE_CHAUFF.test(n)) out.add("chauffage");
+      else {
+        if (modes.includes("cool") || modes.includes("dry")) out.add("clim");
+        if (modes.includes("heat") || modes.includes("heat_cool") || !modes.length) out.add("chauffage");
+      }
+    } else if (["switch", "input_boolean", "select", "number", "water_heater"].includes(d) && d !== "water_heater" && RE_CHAUFF.test(n)) out.add("chauffage");
+    return out;
+  }
+  const allume = (a) => a && !["off", "unavailable", "unknown", "closed", "standby"].includes(a.etat);
+  const moyenne = (l) => l.length ? l.reduce((x, y) => x + y, 0) / l.length : null;
+  const degres = (v) => v == null ? "" : `${v.toFixed(1).replace(".", ",")} °`;
+
+  function afficherRaccourcis(tous) {
+    const de = (c) => tous.filter((g) => categoriesDe(g).has(c));
+    const cams = de("cameras"), lum = de("lumieres").map((g) => ent(g.principal)).filter(Boolean);
+    const clim = de("clim").map((g) => ent(g.principal)).filter(Boolean), chauf = de("chauffage").map((g) => ent(g.principal)).filter(Boolean);
+    const mouvement = cams.some((g) => g.entites?.map(ent).some((x) => x && dom(x) === "binary_sensor" && ["motion", "occupancy", "person"].includes(x.attr?.device_class) && x.etat === "on"));
+    const lumOn = lum.filter((a) => a.etat === "on"), climOn = clim.filter(allume), chaufOn = chauf.filter(allume);
+    const dedans = moyenne([...clim, ...chauf].map((a) => nb(a.attr?.current_temperature)).filter((v) => v != null));
+    const consigne = moyenne(chaufOn.map((a) => nb(a.attr?.temperature)).filter((v) => v != null));
+    const carte = (id, valeur, unite, sous, actif, rapide = "", vif = false) => `
+      <button class="raccourci r-${id} ${categorie === id ? "actif" : ""} ${actif ? "" : "eteint"}" data-categorie="${id}">
+        <span class="disque">${ico(CATEGORIES[id].icone)}${vif ? '<i class="point-vif"></i>' : ""}</span>
+        <b>${valeur}<small>${e(unite)}</small></b><span class="sous">${e(sous)}</span>${rapide}</button>`;
+    $("raccourcis").innerHTML = [
+      carte("cameras", cams.length + camerasDirectes.length, "caméras", mouvement ? "Mouvement détecté" : "Tout est calme", true, "", mouvement),
+      carte("lumieres", lumOn.length, `/ ${lum.length} allumées`, lumOn.length ? lumOn.slice(0, 3).map((a) => a.nom).join(", ") : "Tout est éteint", lumOn.length > 0,
+        lumOn.length ? `<span class="rapide" role="button" data-groupe="eteindre" data-entites="${e(lumOn.map((a) => a.id).join(","))}">Tout éteindre</span>` : ""),
+      carte("clim", climOn.length, `/ ${clim.length} en marche`, dedans != null ? `Il fait ${degres(dedans)} dedans` : clim.length ? "Climatisation" : "Aucune clim", climOn.length > 0,
+        climOn.length ? `<span class="rapide" role="button" data-groupe="eteindre" data-entites="${e(climOn.map((a) => a.id).join(","))}">Couper</span>` : ""),
+      carte("chauffage", chaufOn.length, `/ ${chauf.length} en marche`, consigne != null ? `Consigne ${degres(consigne)}` : chauf.length ? "Radiateurs et thermostats" : "Aucun chauffage", chaufOn.length > 0),
+    ].join("");
+  }
+
+  // ---------------------------------------------------------------- étages : la maison en coupe
+  function rangEtage(nom) {
+    const n = sansAccent(nom);
+    if (/ext|jardin|dehors|terrain|cour\b/.test(n)) return 0;
+    if (/sous.?sol|cave/.test(n)) return 0.5;
+    if (/rdc|rez|ground|bas\b/.test(n)) return 1;
+    if (/toit|comble|grenier|terrasse|2|deux|second/.test(n)) return 3;
+    if (/1|premier|etage/.test(n)) return 2;
+    return 2.5;
+  }
+  const iconeEtage = (rang) => rang === 0 ? "arbre" : rang <= 1 ? "porte" : rang >= 3 ? "toit" : "lit";
+
+  function afficherEtages(tous, etages) {
+    $("disposition").classList.toggle("sans-etages", !etages.length);
+    $("etages").hidden = !etages.length;
+    if (!etages.length) return;
+    const haut = [...etages].sort((a, b) => rangEtage(b) - rangEtage(a));
+    const ligne = (n) => {
+      const gs = tous.filter((g) => g.etage === n), rang = rangEtage(n);
+      const lum = gs.map((g) => ent(g.principal)).filter((a) => a && dom(a) === "light" && a.etat === "on").length;
+      const capteurs = maison.appareils.filter((a) => a.etage === n);
+      const t = moyenne(capteurs.filter((a) => dom(a) === "sensor" && a.attr?.device_class === "temperature").map((a) => nb(a.etat)).filter((v) => v != null));
+      const alerte = capteurs.some((a) => dom(a) === "binary_sensor" && a.etat === "on" && ["motion", "occupancy", "presence", "moisture", "smoke"].includes(a.attr?.device_class));
+      const pieces = new Set(gs.map((g) => g.piece_id).filter(Boolean)).size;
+      const classe = rang >= 3 && n === haut[0] ? "toit" : rang === 0 ? "dehors" : "";
+      return `<button class="niveau ${classe} ${n === etage ? "actif" : ""}" data-etage="${e(n)}">
+        <span class="ico-niveau">${ico(iconeEtage(rang))}</span><b>${e(n)}</b>
+        <span class="stats"><span>${pieces} pièce${pieces > 1 ? "s" : ""}</span>${lum ? `<span class="chaud">${ico("ampoule")}${lum}</span>` : ""}
+          ${t != null ? `<span>${ico("thermo")}${degres(t)}</span>` : ""}${alerte ? `<span class="alerte">${ico("alerte")}</span>` : ""}</span></button>`;
+    };
+    $("etages").innerHTML = `<h3>Ma maison</h3>${haut.map(ligne).join("")}
+      <button class="niveau tout ${etage ? "" : "actif"}" data-etage=""><b>Toute la maison</b></button>`;
+  }
+
+  // Garde les images déjà chargées (caméras, photos) d'un affichage à l'autre : pas de clignotement ni de
+  // nouveau téléchargement à chaque changement d'état.
+  function remplacer(boite, html) {
+    const anciennes = new Map([...boite.querySelectorAll("img")].map((i) => [i.getAttribute("src"), i]));
+    boite.innerHTML = html;
+    if (!anciennes.size) return;
+    boite.querySelectorAll("img").forEach((i) => { const a = anciennes.get(i.getAttribute("src")); if (a) { i.replaceWith(a); anciennes.delete(i.getAttribute("src")); } });
+  }
+  const avecLieu = (html, lieu) => lieu ? html.replace(/(<div class="nom"[^>]*>[^<]*<\/div>)/, `$1<div class="lieu">${e(lieu)}</div>`) : html;
+
+  function vignetteCamera(g) {
+    if (g.type === "camera_directe") {
+      const c = g.camera, t = Math.floor(Date.now() / 5000);
+      return `<div class="camera-image" data-camera="${e(c.id)}"><img src="/v1/cameras/${encodeURIComponent(c.id)}/image?t=${t}" alt="${e(c.nom)}" onerror="this.style.visibility='hidden'"><span class="nom-cam">${e(c.nom)}</span></div>`;
+    }
+    const c = ent(g.principal), t = Math.floor(Date.now() / 10000);
+    const mvt = g.entites.map(ent).some((x) => x && dom(x) === "binary_sensor" && ["motion", "occupancy", "person"].includes(x.attr?.device_class) && x.etat === "on");
+    return `<div class="camera-image" data-fiche="${e(g.id)}"><img src="/v1/maison/camera/${encodeURIComponent(c.id)}?t=${t}" alt="${e(g.nom)}" loading="lazy" onerror="this.style.visibility='hidden'">
+      <span class="nom-cam">${e(g.nom)}</span>${mvt ? `<span class="badge alerte">Mouvement</span>` : ""}</div>`;
+  }
+
   function afficher() {
-    afficherVoiture();
-    afficherFamille();
     const liste = maison.appareils;
+    parId = new Map(liste.map((a) => [a.id, a]));
     const etages = [...new Set(liste.map((a) => a.etage).filter(Boolean))];
     if (etage && !etages.includes(etage)) etage = "";
-    $("etages").innerHTML = (etages.length ? ["", ...etages] : []).map((n) =>
-      `<button class="${n === etage ? "actif" : ""}" data-etage="${e(n)}">${e(n || "Toute la maison")}</button>`).join("");
+    const tous = (maison.groupes || liste.filter((a) => dom(a) !== "scene").map((a) => (
+      { id: a.id, nom: a.nom, type: "autre", principal: a.id, entites: [a.id], piece: a.piece, piece_id: a.piece_id, etage: a.etage })))
+      .concat(camerasDirectes.map((c) => {
+        const pg = (maison.groupes || []).find((g) => g.piece && g.piece.toLowerCase() === (c.piece || "").toLowerCase());
+        return { id: `cam:${c.id}`, nom: c.nom, type: "camera_directe", camera: c, entites: [], piece: pg?.piece || c.piece || "", piece_id: pg?.piece_id || "", etage: pg?.etage || "" };
+      }));
+    afficherRaccourcis(tous);
+    afficherEtages(tous, etages);
+    const visibles = tous.filter((g) => !etage || g.etage === etage);
 
-    parId = new Map(liste.map((a) => [a.id, a]));
-    const groupesListe = maison.groupes || liste.filter((a) => dom(a) !== "scene").map((a) => (
-      { id: a.id, nom: a.nom, type: "autre", principal: a.id, entites: [a.id], piece: a.piece, piece_id: a.piece_id, etage: a.etage }));
+    $("titre-vue").innerHTML = e(etage || "Toute la maison");
+    $("filtre-vue").innerHTML = categorie ? `<span class="puce-filtre r-${categorie}">${ico(CATEGORIES[categorie].icone)}${e(CATEGORIES[categorie].nom)}<button data-categorie="" aria-label="Enlever le filtre">✕</button></span>` : "";
+    $("direct").classList.toggle("vivant", fluxVivant);
+    $("direct").title = fluxVivant ? "Les changements de Home Assistant arrivent en direct" : "Mise à jour toutes les 4 secondes";
     const scenes = liste.filter((a) => dom(a) === "scene");
+    $("scenes").hidden = !!categorie;
     $("scenes").innerHTML = scenes.map((a) => `<span class="scene-partage"><button class="scene" data-act="lancer" data-id="${e(a.id)}">${ico("jouer")}${e(a.nom)}</button>${pastilleAlexa(a)}</span>`).join("");
+    $("extras").hidden = !!(categorie || etage);
 
-    // Par pièce ; si Home Assistant ne donne aucune pièce, par type d'appareil (même design de cartes)
-    const avecPieces = groupesListe.some((g) => g.piece_id);
-    const TYPES = { lumiere: "Lumières", prise: "Prises et interrupteurs", volet: "Volets", clim: "Climatisation",
-      ventilateur: "Ventilation", tele: "Télés", enceinte: "Enceintes", aspirateur: "Aspirateur", camera: "Caméras",
-      lave_linge: "Électroménager", seche_linge: "Électroménager", lave_vaisselle: "Électroménager", serrure: "Serrures", chauffe_eau: "Eau chaude", humidificateur: "Ventilation",
-      tondeuse: "Jardin", alarme: "Sécurité", vanne: "Sécurité", capteur: "Capteurs", telephone: "Téléphones" };
-    const pieces = new Map();
-    const piece = (cle, nom) => { if (!pieces.has(cle)) pieces.set(cle, { nom, groupes: [], appareils: [] }); return pieces.get(cle); };
-    for (const g of groupesListe) {
-      if (etage && g.etage !== etage) continue;
-      const cle = avecPieces ? g.piece_id || "" : `type:${TYPES[g.type] || "Autres"}`;
-      piece(cle, avecPieces ? g.piece || "Sans pièce" : TYPES[g.type] || "Autres").groupes.push(g);
-    }
-    for (const c of camerasDirectes) {  // caméras ONVIF / RTSP : dans la carte de leur pièce, sinon « Caméras »
-      const cle = [...pieces.keys()].find((k) => pieces.get(k).nom.toLowerCase() === (c.piece || "").toLowerCase()) || "cam:";
-      if (etage && cle === "cam:") continue;
-      piece(cle, cle === "cam:" ? "Caméras" : pieces.get(cle).nom).groupes.push({ id: `cam:${c.id}`, type: "camera_directe", camera: c, entites: [] });
-    }
-    for (const a of liste) {  // capteurs de la pièce (température, humidité, détecteurs) pour son en-tête
-      if (avecPieces && a.piece_id && pieces.has(a.piece_id)) pieces.get(a.piece_id).appareils.push(a);
-    }
-    const ordre = [...pieces.entries()].sort(([a, x], [b, y]) => (a === "") - (b === "") || x.nom.localeCompare(y.nom, "fr"));
-    $("pieces").innerHTML = ordre.map(([cle, p], rang) => {
-      const temp = p.appareils.find((a) => a.attr?.device_class === "temperature" && dom(a) === "sensor");
-      const hum = p.appareils.find((a) => a.attr?.device_class === "humidity" && dom(a) === "sensor");
-      const climat = [temp && `${Number(temp.etat).toFixed(1)} °C`, hum && `${Math.round(hum.etat)} %`].filter(Boolean).join(" · ");
-      const badges = p.appareils.filter((a) => dom(a) === "binary_sensor" && a.etat === "on").map((a) => {
-        const c = a.attr?.device_class;
-        const t = ["motion", "occupancy", "presence"].includes(c) ? "Mouvement" : c === "moisture" ? "Fuite d'eau" : c === "smoke" ? "Fumée" : `${a.nom} ouvert`;
-        return `<span class="badge ${["moisture", "smoke"].includes(c) ? "alerte" : ""}">${e(t)}</span>`;
-      }).join("");
-      const allumes = p.groupes.map((g) => ent(g.principal)).filter((a) => a && dom(a) === "light" && a.etat === "on").length;
-      const estPiece = cle && !cle.startsWith("type:") && cle !== "cam:";
-      // « Sans pièce » repliée quand il y a des pièces : elle ne noie pas le reste
-      const replie = cle === "" && ordre.length > 1 && !sansPieceOuvert;
-      const tuiles = replie ? "" : p.groupes.map(tuileGroupe).join("");
-      return `<article class="piece verre">
-        <div class="piece-titre">${ico(estPiece ? "maison" : "prise")}<h3>${e(p.nom)}</h3><span class="climat">${e(climat || (allumes ? `${allumes} allumée${allumes > 1 ? "s" : ""}` : ""))}</span></div>
-        ${estPiece ? `<div class="photo"><img src="/static/home/pieces/${photo(p.nom, rang)}.jpg" alt="" loading="lazy"><div class="badges">${badges}</div></div>` : ""}
-        ${replie ? `<button class="bouton secondaire" data-sans-piece>Voir les ${p.groupes.length} appareils sans pièce</button>`
-          : tuiles ? `<div class="tuiles">${tuiles}</div>` : `<div class="doux" style="font-size:13px">Capteurs seulement</div>`}
-        ${cle === "" && sansPieceOuvert && ordre.length > 1 ? `<button class="bouton secondaire" data-sans-piece>Replier</button>` : ""}
-      </article>`;
-    }).join("") || `<div class="vide">Aucun appareil. Range tes appareils dans des pièces (et les pièces dans des étages) dans Home Assistant.</div>`;
+    if (categorie) remplacer($("pieces"), vueCategorie(visibles, etages));
+    else remplacer($("pieces"), vuePieces(visibles));
     if (ficheOuverte && !["range", "select-one"].includes(document.activeElement?.type)) afficherFiche();
     const nbA = liste.filter((a) => a.alexa).length, nbH = liste.filter((a) => a.homekit).length;
     const c = maison.compte;
     $("info").textContent = modePartage ? `Touche « Alexa » ou « HomeKit » pour montrer ou cacher un appareil. Partagés : Alexa ${nbA}, HomeKit ${nbH}${nbH > 149 ? " (149 au maximum !)" : ""}.`
       : maison.avertissement || (c ? `${c.tuiles} tuiles · ${c.appareils} appareils et ${c.entites} entités lus dans Home Assistant` : "");
+  }
+
+  // Une catégorie (raccourci du haut) : ses appareils, étage par étage, avec « tout éteindre » par étage
+  function vueCategorie(visibles, etages) {
+    const choisis = visibles.filter((g) => categoriesDe(g).has(categorie));
+    if (!choisis.length) return `<div class="vide">Aucun appareil « ${e(CATEGORIES[categorie].nom)} »${etage ? ` à ${e(etage)}` : ""}.</div>`;
+    const ordre = [...new Set(choisis.map((g) => g.etage || ""))].sort((a, b) => (a === "") - (b === "") || rangEtage(b) - rangEtage(a));
+    return ordre.map((n) => {
+      const gs = choisis.filter((g) => (g.etage || "") === n).sort((a, b) => (a.piece || "").localeCompare(b.piece || "", "fr"));
+      const allumes = gs.map((g) => ent(g.principal)).filter((a) => a && allume(a) && ["light", "switch", "input_boolean", "climate", "fan"].includes(dom(a)));
+      const tete = etages.length || ordre.length > 1 ? `<div class="titre-section">${ico(iconeEtage(rangEtage(n)))}<h3>${e(n || "Sans étage")}</h3>
+        ${allumes.length && categorie !== "cameras" ? `<button class="bouton secondaire" data-groupe="eteindre" data-entites="${e(allumes.map((a) => a.id).join(","))}">Tout éteindre (${allumes.length})</button>` : ""}</div>` : "";
+      const corps = categorie === "cameras"
+        ? `<div class="grille-categorie cameras">${gs.map((g) => `<div class="tuile large">${g.type === "camera_directe" ? "" : plus(g)}<div class="nom">${e(g.nom)}</div><div class="lieu">${e(g.piece || "")}</div>${vignetteCamera(g)}</div>`).join("")}</div>`
+        : `<div class="mosaique etroite">${gs.map((g) => avecLieu(tuileGroupe(g), g.piece)).join("")}</div>`;
+      return `<section class="section-etage">${tete}${corps}</section>`;
+    }).join("");
+  }
+
+  // Les pièces : cartes en mosaïque (chaque carte se cale sous la précédente, sans trou), caméras en galerie
+  function vuePieces(visibles) {
+    const avecPieces = visibles.some((g) => g.piece_id);
+    const TYPES = { lumiere: "Lumières", prise: "Prises et interrupteurs", volet: "Volets", clim: "Climatisation",
+      ventilateur: "Ventilation", tele: "Télés", enceinte: "Enceintes", aspirateur: "Aspirateur", camera: "Caméras", camera_directe: "Caméras",
+      lave_linge: "Électroménager", seche_linge: "Électroménager", lave_vaisselle: "Électroménager", serrure: "Serrures", chauffe_eau: "Eau chaude", humidificateur: "Ventilation",
+      tondeuse: "Jardin", alarme: "Sécurité", vanne: "Sécurité", capteur: "Capteurs", telephone: "Téléphones" };
+    const pieces = new Map();
+    for (const g of visibles) {
+      const cle = avecPieces ? g.piece_id || "" : `type:${TYPES[g.type] || "Autres"}`;
+      if (!pieces.has(cle)) pieces.set(cle, { nom: avecPieces ? g.piece || "Sans pièce" : TYPES[g.type] || "Autres", groupes: [], appareils: [] });
+      pieces.get(cle).groupes.push(g);
+    }
+    for (const a of maison.appareils) if (avecPieces && a.piece_id && pieces.has(a.piece_id)) pieces.get(a.piece_id).appareils.push(a);
+    const rangPiece = (p) => { const r = rangEtage(p.groupes[0]?.etage || ""); return r === 0 ? 9 : r; };  // RDC, 1er, 2e… puis dehors
+    const ordre = [...pieces.entries()].sort(([a, x], [b, y]) => (a === "") - (b === "") || rangPiece(x) - rangPiece(y) || x.nom.localeCompare(y.nom, "fr"));
+    if (!ordre.length) return `<div class="vide">Aucun appareil. Range tes appareils dans des pièces (et les pièces dans des étages) dans Home Assistant.</div>`;
+    return `<div class="mosaique">${ordre.map(([cle, p], rang) => {
+      const temp = p.appareils.find((a) => a.attr?.device_class === "temperature" && dom(a) === "sensor");
+      const hum = p.appareils.find((a) => a.attr?.device_class === "humidity" && dom(a) === "sensor");
+      const climat = [temp && `<b>${Number(temp.etat).toFixed(1)} °C</b>`, hum && `${Math.round(hum.etat)} %`].filter(Boolean).join(" · ");
+      const badges = p.appareils.filter((a) => dom(a) === "binary_sensor" && a.etat === "on").map((a) => {
+        const c = a.attr?.device_class;
+        const t = ["motion", "occupancy", "presence"].includes(c) ? "Mouvement" : c === "moisture" ? "Fuite d'eau" : c === "smoke" ? "Fumée" : `${a.nom} ouvert`;
+        return `<span class="badge ${["moisture", "smoke"].includes(c) ? "alerte" : ""}">${e(t)}</span>`;
+      }).join("");
+      const lum = p.groupes.map((g) => ent(g.principal)).filter((a) => a && dom(a) === "light" && a.etat === "on");
+      const estPiece = cle && !cle.startsWith("type:");
+      const replie = cle === "" && ordre.length > 1 && !sansPieceOuvert;
+      const cams = p.groupes.filter((g) => g.type === "camera" || g.type === "camera_directe");
+      const autres = p.groupes.filter((g) => !cams.includes(g));
+      const titre = `<div class="piece-titre ${estPiece ? "" : "simple"}">${ico(estPiece ? "maison" : "prise")}<h3>${e(p.nom)}</h3>
+        ${lum.length ? `<span class="eclairage" title="Lumières allumées">${ico("ampoule")}${lum.length}</span>` : ""}<span class="climat">${climat}</span></div>`;
+      const tuiles = replie ? "" : autres.map(tuileGroupe).join("");
+      return `<article class="piece verre">
+        ${estPiece ? `<div class="entete-piece"><img src="/static/home/pieces/${photo(p.nom, rang)}.jpg" alt="" loading="lazy"><div class="badges">${badges}</div>${titre}</div>` : titre}
+        <div class="corps-piece">
+        ${cams.length && !replie ? `<div class="cams">${cams.map(vignetteCamera).join("")}</div>` : ""}
+        ${replie ? `<button class="bouton secondaire" data-sans-piece>Voir les ${p.groupes.length} appareils sans pièce</button>`
+          : tuiles ? `<div class="tuiles">${tuiles}</div>` : cams.length ? "" : `<div class="doux" style="font-size:13px">Capteurs seulement</div>`}
+        ${cle === "" && sansPieceOuvert && ordre.length > 1 ? `<button class="bouton secondaire" data-sans-piece>Replier</button>` : ""}
+        ${lum.length > 1 ? `<button class="bouton secondaire" data-groupe="eteindre" data-entites="${e(lum.map((a) => a.id).join(","))}">${ico("ampoule")} Éteindre la pièce</button>` : ""}
+        </div></article>`;
+    }).join("")}</div>`;
+  }
+
+  // Rendu regroupé : plusieurs changements rapprochés (flux en direct) = un seul affichage
+  let rendu = null;
+  function planifierRendu() {
+    if (rendu) return;
+    rendu = setTimeout(() => {
+      rendu = null;
+      if (["range", "select-one"].includes(document.activeElement?.type)) return planifierRendu();  // on attend qu'on lâche le curseur
+      enTete(); afficher();
+      if (vue === "musique") afficherMusique();
+    }, 250);
+  }
+
+  // ---------------------------------------------------------------- en direct (changements poussés par Bêta)
+  let rechargement = null;
+  function planifierChargement() { clearTimeout(rechargement); rechargement = setTimeout(charger, 300); }
+  function recevoir(m) {
+    if ("vivant" in m) { fluxVivant = !!m.vivant; planifierRendu(); }
+    if (m.recharger) return planifierChargement();
+    if (m.voiture) planifierChargement();
+    if (m.id) {
+      const a = parId.get(m.id);
+      if (!a) return;
+      a.etat = m.etat; a.attr = m.attr; delete a.enAttente;
+      planifierRendu();
+    }
+    if (m.personne) { const p = maison.personnes.find((x) => x.id === m.personne.id); if (p) Object.assign(p, m.personne); planifierRendu(); }
+    if (m.meteo) { maison.meteo = m.meteo; planifierRendu(); }
+    for (const c of m.changements || []) recevoir(c);
+  }
+  async function suivreFlux() {
+    for (;;) {
+      try {
+        const r = await fetch("/v1/maison/flux", { headers: jeton ? { Authorization: `Bearer ${jeton}` } : {} });
+        if (!r.ok || !r.body) throw new Error(String(r.status));
+        const lecteur = r.body.getReader(), decodeur = new TextDecoder();
+        let tampon = "";
+        for (;;) {
+          const { value, done } = await lecteur.read();
+          if (done) break;
+          tampon += decodeur.decode(value, { stream: true });
+          let i;
+          while ((i = tampon.indexOf("\n\n")) >= 0) {
+            const bloc = tampon.slice(0, i); tampon = tampon.slice(i + 2);
+            const donnees = bloc.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5)).join("\n");
+            if (donnees) { try { recevoir(JSON.parse(donnees)); } catch (_) {} }
+          }
+        }
+      } catch (_) { /* Bêta redémarre, réseau coupé : on réessaie */ }
+      if (fluxVivant) { fluxVivant = false; planifierRendu(); }
+      await new Promise((ok) => setTimeout(ok, 5000));
+    }
   }
 
   async function charger() {
@@ -1083,6 +1388,8 @@
       camerasDirectes = await api("/v1/cameras").catch(() => camerasDirectes);
       $("connexion").hidden = true;
       enTete();
+      parId = new Map(maison.appareils.map((a) => [a.id, a]));
+      afficherVoiture(); afficherFamille();
       if (!document.activeElement || document.activeElement.type !== "range") afficher();
       if (vue === "musique") afficherMusique();
     } catch (err) {
@@ -1095,8 +1402,8 @@
     try {
       const r = await api("/v1/maison/action", { method: "POST", body: JSON.stringify({ entite: id, action, valeur, option }) });
       if (action === "enregistrer_ma_position") parler(`⭐ « Ma position » enregistrée : ${r.position} %.`);
-    } catch (err) { if (err.message !== "401") parler(err.message); }
-    setTimeout(charger, 400); setTimeout(charger, 2000);
+    } catch (err) { if (err.message !== "401") parler(err.message); return charger(); }
+    if (!fluxVivant) { setTimeout(charger, 400); setTimeout(charger, 2000); }
   }
 
   document.addEventListener("click", async (ev) => {
@@ -1105,6 +1412,19 @@
     if (cam) return ouvrirCamera(cam.dataset.camera);
     const fiche = ev.target.closest("[data-fiche]");
     if (fiche) { ficheOuverte = fiche.dataset.fiche; $("fenetre-fiche").hidden = false; return afficherFiche(); }
+    const groupe = ev.target.closest("[data-groupe]");
+    if (groupe) {
+      ev.stopPropagation();
+      const ids = groupe.dataset.entites.split(",").filter(Boolean);
+      ids.forEach((id) => { const a = parId.get(id); if (a) a.etat = "off"; });  // réponse immédiate à l'écran
+      afficher();
+      try { await api("/v1/maison/groupe", { method: "POST", body: JSON.stringify({ entites: ids, action: groupe.dataset.groupe }) }); }
+      catch (err) { if (err.message !== "401") parler(err.message); return charger(); }
+      if (!fluxVivant) setTimeout(charger, 600);
+      return;
+    }
+    const cat = ev.target.closest("[data-categorie]");
+    if (cat) { categorie = categorie === cat.dataset.categorie ? "" : cat.dataset.categorie; memoire.ecrire("home_categorie", categorie); return afficher(); }
     const onglet = ev.target.closest("[data-etage]");
     if (onglet) { etage = onglet.dataset.etage; memoire.ecrire("home_etage", etage); return afficher(); }
     const pont = ev.target.closest("[data-pont]");
@@ -1491,7 +1811,9 @@
 
   horloge(); setInterval(horloge, 10000);
   charger().then(ouvrirVue);
-  setInterval(() => { if (!document.hidden && $("connexion").hidden) charger(); }, 4000);
+  suivreFlux();
+  let tours = 0;  // sans le direct : toutes les 4 s ; avec : une relecture complète par minute suffit
+  setInterval(() => { tours++; if (!document.hidden && $("connexion").hidden && (!fluxVivant || tours % 15 === 0)) charger(); }, 4000);
 </script>
 <script src="/static/nav.js"></script>
 </body>

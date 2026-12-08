@@ -32,7 +32,7 @@ from . import alertes as alertes_, commandes, energie as energie_, maison, nas, 
 from . import resume as resume_
 from . import plex as plex_
 from . import stats as st
-from .homeassistant import HomeAssistant
+from .homeassistant import HomeAssistant, attributs_utiles
 from .llm_local import LLMLocal
 from .localisation import Localisation, prenom_dans
 from .routeur import APRES_CAMERA, IDENTIFICATION_REQUISE, INITIALE, QUI_REQUIS, Resultat, Routeur
@@ -60,6 +60,7 @@ async def lifespan(app: FastAPI):
     prechauffage = asyncio.create_task(llm.prechauffer())
     publication = asyncio.create_task(_publier_en_boucle()) if s.publication_url else None
     surveillance = asyncio.create_task(_surveiller_en_boucle()) if s.alertes else None
+    flux = asyncio.create_task(_flux_en_boucle()) if s.ha_token else None
     for tache, modeles in s.ia.resume().items():
         log.info("IA pour « %s » : %s", tache, " → ".join(modeles) or "aucune")
     yield
@@ -68,6 +69,8 @@ async def lifespan(app: FastAPI):
         publication.cancel()
     if surveillance:
         surveillance.cancel()
+    if flux:
+        flux.cancel()
     await ha.fermer()
     await llm.fermer()
     await localisation.fermer()
@@ -103,7 +106,7 @@ if _reglages_demarrage.cors_origines:
 statistiques = st.Statistiques()
 _PAS_SUIVIS = (
     "/static", "/favicon.ico", "/v1/stats", "/v1/nas", "/v1/appairage", "/v1/tri/etat", "/v1/papiers", "/v1/maison/appareils",
-    "/tableau", "/tri", "/home", "/v1/maison/etat", "/v1/maison/image", "/v1/maison/camera", "/v1/cameras", "/v1/automatisations", "/v1/plex", "/v1/ponts", "/docs", "/openapi.json",
+    "/tableau", "/tri", "/home", "/v1/maison/etat", "/v1/maison/flux", "/v1/maison/image", "/v1/maison/camera", "/v1/cameras", "/v1/automatisations", "/v1/plex", "/v1/ponts", "/docs", "/openapi.json",
 )
 
 
@@ -507,14 +510,22 @@ class CommandePont(BaseModel):
     pour: str = "alexa"
 
 
-_maison_cache: dict = {"instant": 0.0, "valeur": None}
+_maison_cache: dict = {"instant": 0.0, "valeur": None, "index": {}}
+# Temps réel : Bêta suit les changements d'état de Home Assistant (WebSocket) et les relaie aux pages ouvertes.
+# Tant que le flux est vivant, l'état gardé en mémoire est tenu à jour : pas besoin de tout relire.
+_flux: dict = {"vivant": False, "abonnes": set()}
+
+
+def _duree_cache() -> float:
+    return 60.0 if _flux["vivant"] else 1.0
 
 
 async def _maison_brute(fraiche: bool = False) -> dict:
-    """État de la maison, gardé 1 seconde (le pont Alexa et les écrans interrogent souvent)."""
-    if fraiche or _maison_cache["valeur"] is None or time.monotonic() - _maison_cache["instant"] > 1:
+    """État de la maison : tenu à jour en direct par le flux, sinon gardé 1 seconde (le pont Alexa et les
+    écrans interrogent souvent)."""
+    if fraiche or _maison_cache["valeur"] is None or time.monotonic() - _maison_cache["instant"] > _duree_cache():
         try:
-            _maison_cache["valeur"] = await etat["routeur"].ha.maison(etat["settings"].voiture_motif)
+            valeur = await etat["routeur"].ha.maison(etat["settings"].voiture_motif)
         except httpx.HTTPStatusError as e:
             log.warning("Home Assistant refuse la lecture de la maison : %s %s", e.response.status_code, e.response.text[:300])
             detail = ("Home Assistant refuse le jeton de Bêta (HA_TOKEN) : crée un nouveau jeton longue durée"
@@ -523,8 +534,81 @@ async def _maison_brute(fraiche: bool = False) -> dict:
         except httpx.HTTPError as e:
             log.warning("Home Assistant injoignable pour la page Domotique : %s", e)
             raise HTTPException(status_code=503, detail=f"Home Assistant injoignable ({etat['settings'].ha_url})") from e
-        _maison_cache["instant"] = time.monotonic()
+        index = {a["id"]: a for a in valeur.get("appareils", [])}
+        index.update({p["id"]: p for p in valeur.get("personnes", [])})
+        index.update({v["id"]: v for v in valeur.get("voiture", [])})
+        _maison_cache.update(valeur=valeur, index=index, instant=time.monotonic())
     return _maison_cache["valeur"]
+
+
+def _diffuser(message: dict) -> None:
+    for file in list(_flux["abonnes"]):
+        try:
+            file.put_nowait(message)
+        except asyncio.QueueFull:  # page trop lente : elle rechargera tout
+            pass
+
+
+def _changement(nouveau: dict | None) -> None:
+    """Un état a changé dans Home Assistant : mise à jour de la mémoire et des pages ouvertes."""
+    if nouveau is None or nouveau.get("supprime"):  # pièces, appareils ou entités changés
+        _maison_cache["valeur"] = None
+        return _diffuser({"recharger": True})
+    eid = nouveau.get("entity_id") or ""
+    attr = nouveau.get("attributes") or {}
+    domaine = eid.split(".", 1)[0]
+    valeur = _maison_cache["valeur"]
+    if valeur is None:
+        return
+    connu = _maison_cache["index"].get(eid)
+    if domaine == "weather" and valeur.get("meteo") and valeur["meteo"].get("id") == eid:
+        valeur["meteo"].update(etat=nouveau.get("state"), temperature=attr.get("temperature"), humidite=attr.get("humidity"),
+                               vent=attr.get("wind_speed"))
+        return _diffuser({"meteo": valeur["meteo"]})
+    if connu is None:
+        if domaine in maison_ha_domaines() and etat["settings"].voiture_motif.lower() not in eid:
+            _maison_cache["instant"] = 0.0  # nouvelle entité : relue au prochain affichage
+            _diffuser({"recharger": True})
+        return
+    connu["etat"] = nouveau.get("state")
+    if domaine == "person":
+        connu.update(lat=attr.get("latitude"), lon=attr.get("longitude"), precision=attr.get("gps_accuracy"))
+        return _diffuser({"personne": connu})
+    if "attr" in connu:
+        connu["attr"] = attributs_utiles(attr)
+        return _diffuser({"id": eid, "etat": connu["etat"], "attr": connu["attr"]})
+    connu.update(unite=attr.get("unit_of_measurement"), lat=attr.get("latitude"), lon=attr.get("longitude"))
+    _diffuser({"voiture": True})
+
+
+def maison_ha_domaines() -> list[str]:
+    from .homeassistant import DOMAINES_MAISON
+    return DOMAINES_MAISON
+
+
+async def _flux_en_boucle() -> None:
+    """Suit Home Assistant en direct ; se reconnecte tout seul (2 s, puis de plus en plus espacé)."""
+    attente = 2.0
+
+    def pret() -> None:
+        nonlocal attente
+        _flux["vivant"], attente = True, 2.0
+        _maison_cache["instant"] = 0.0  # relire une fois tout, puis suivre les changements
+        _diffuser({"vivant": True, "recharger": True})
+        log.info("Bêta home : changements de Home Assistant suivis en direct")
+
+    while True:
+        try:
+            await etat["routeur"].ha.suivre(_changement, pret)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001 — Home Assistant redémarre, réseau coupé…
+            log.info("Flux de Home Assistant coupé (%s) : nouvel essai dans %.0f s", e, attente)
+        if _flux["vivant"]:
+            _flux["vivant"] = False
+            _diffuser({"vivant": False})
+        await asyncio.sleep(attente)
+        attente = min(60.0, attente * 2)
 
 
 def _partage() -> maison.Partage:
@@ -576,6 +660,33 @@ async def etat_maison(tout: bool = False):
                        "techniques": sum(1 for a in toutes if a.get("technique"))}}
 
 
+@app.get("/v1/maison/flux", dependencies=[Depends(verifier_jeton)], include_in_schema=False)
+async def flux_maison(request: Request):
+    """Changements en direct pour la page (Server-Sent Events) : {"changements": [{id, etat, attr}…]},
+    {"recharger": true} quand il faut tout relire, {"vivant": bool}."""
+    file: asyncio.Queue = asyncio.Queue(maxsize=1000)
+    _flux["abonnes"].add(file)
+
+    async def generer():
+        try:
+            yield f"data: {json.dumps({'vivant': _flux['vivant']})}\n\n"
+            while not await request.is_disconnected():
+                try:
+                    premier = await asyncio.wait_for(file.get(), 20)
+                except asyncio.TimeoutError:
+                    yield ": ping\n\n"
+                    continue
+                lot = [premier]
+                while not file.empty() and len(lot) < 200:  # les changements rapprochés partent ensemble
+                    lot.append(file.get_nowait())
+                yield f"data: {json.dumps({'changements': lot}, ensure_ascii=False)}\n\n"
+        finally:
+            _flux["abonnes"].discard(file)
+
+    return StreamingResponse(generer(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
 class ActionVoiture(BaseModel):
     action: str  # verrouiller, demarrer, actualiser
 
@@ -599,7 +710,9 @@ async def action_voiture(demande: ActionVoiture):
 async def action_maison(demande: ActionMaison):
     ha = etat["routeur"].ha
     try:
-        attributs = await ha.attributs(demande.entite)
+        # attributs déjà en mémoire (tenus à jour en direct) : un aller-retour vers Home Assistant de moins
+        connu = _maison_cache["index"].get(demande.entite) if _maison_cache["valeur"] is not None else None
+        attributs = connu["attr"] if connu and "attr" in connu else await ha.attributs(demande.entite)
         if demande.action in ("ma_position", "enregistrer_ma_position"):
             if not demande.entite.startswith("cover.") or attributs.get("device_class") in maison.INTERDITS:
                 raise maison.ActionRefusee("« Ma position » est pour les volets")
@@ -620,7 +733,28 @@ async def action_maison(demande: ActionMaison):
         raise HTTPException(status_code=400, detail=str(e)) from e
     except httpx.HTTPError as e:
         raise HTTPException(status_code=503, detail="Home Assistant a refusé") from e
-    _maison_cache["valeur"] = None  # le prochain affichage relit l'état
+    if not _flux["vivant"]:
+        _maison_cache["valeur"] = None  # sans le flux, le prochain affichage relit l'état
+    return {"ok": True}
+
+
+class ActionGroupe(BaseModel):
+    entites: list[str]
+    action: str  # eteindre, allumer
+
+
+@app.post("/v1/maison/groupe", dependencies=[Depends(verifier_jeton)])
+async def action_groupe(demande: ActionGroupe):
+    """Tout éteindre (ou allumer) d'un coup : lumières d'un étage, climatisations… Un appel par domaine."""
+    try:
+        appels = maison.commande_groupe(demande.entites[:300], demande.action)
+        await asyncio.gather(*(etat["routeur"].ha.service(d, s, donnees) for d, s, donnees in appels))
+    except maison.ActionRefusee as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=503, detail="Home Assistant a refusé") from e
+    if not _flux["vivant"]:
+        _maison_cache["valeur"] = None
     return {"ok": True}
 
 

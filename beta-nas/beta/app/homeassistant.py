@@ -71,6 +71,11 @@ _DOMAINES_VOITURE = ("sensor", "binary_sensor", "lock", "switch", "button", "dev
 DUREE_REGISTRE = 300  # secondes : la liste des entités techniques change rarement
 
 
+def attributs_utiles(attr: dict) -> dict:
+    """Les attributs dont la page a besoin (petite réponse, même en temps réel)."""
+    return {k: attr[k] for k in _ATTRIBUTS if attr.get(k) is not None}
+
+
 def _template_appareils(ids: list[str]) -> str:
     """De quel appareil vient chaque entité, et le nom, le fabricant et le modèle de chaque appareil."""
     return (
@@ -101,6 +106,8 @@ class HomeAssistant:
         self._token = token
         self._registre: dict | None = None
         self._registre_instant = 0.0
+        self._pieces_cache: tuple[float, list, str] | None = None  # pièces et étages : changent rarement
+        self._appareils_cache: tuple[float, dict, dict] | None = None  # entité → appareil, fiches des appareils
         self.agent_id = agent_id
         self.langue = langue
         self._client = httpx.AsyncClient(
@@ -181,7 +188,7 @@ class HomeAssistant:
                 fiche = registre.get(eid) or {}
                 area_id, piece, etage = piece_de.get(eid, ("", "", ""))
                 appareil = {"id": eid, "nom": nom, "etat": e.get("state"), "piece": piece, "piece_id": area_id,
-                            "etage": etage, "attr": {k: attr[k] for k in _ATTRIBUTS if attr.get(k) is not None}}
+                            "etage": etage, "attr": attributs_utiles(attr)}
                 if "ec" in fiche or fiche.get("hb") or domaine == "update":  # réglage, diagnostic, caché, mise à jour
                     appareil["technique"] = True
                 appareils.append(appareil)
@@ -189,7 +196,7 @@ class HomeAssistant:
                 personnes.append({"id": eid, "nom": nom, "etat": e.get("state"), "lat": attr.get("latitude"),
                                   "lon": attr.get("longitude"), "precision": attr.get("gps_accuracy")})
             elif domaine == "weather" and meteo is None:
-                meteo = {"nom": nom, "etat": e.get("state"), "temperature": attr.get("temperature"),
+                meteo = {"id": eid, "nom": nom, "etat": e.get("state"), "temperature": attr.get("temperature"),
                          "unite": attr.get("temperature_unit"), "humidite": attr.get("humidity"), "vent": attr.get("wind_speed")}
             elif eid == "zone.home":
                 domicile = {"lat": attr.get("latitude"), "lon": attr.get("longitude")}
@@ -199,24 +206,44 @@ class HomeAssistant:
 
     async def _appareils_ha(self, appareils: list[dict]) -> dict[str, dict]:
         """Ajoute « appareil » (identifiant de l'appareil Home Assistant) à chaque entité, et renvoie
-        {identifiant: {nom, fabricant, modele}}. Vide si Home Assistant refuse : chaque entité reste seule."""
+        {identifiant: {nom, fabricant, modele}}. Vide si Home Assistant refuse : chaque entité reste seule.
+        Gardé 5 minutes (relu tout de suite si une nouvelle entité apparaît)."""
         if not appareils:
             return {}
-        try:
-            donnees = await self._rendre(_template_appareils([a["id"] for a in appareils]))
-        except (httpx.HTTPStatusError, ValueError) as e:
-            log.info("Appareils de Home Assistant indisponibles (%s) : une tuile par entité", e)
-            return {}
-        if not isinstance(donnees, dict):
-            return {}
-        appareil_de = dict(donnees.get("entites", []))
+        ids = {a["id"] for a in appareils}
+        c = self._appareils_cache
+        if c and time.monotonic() - c[0] < DUREE_REGISTRE and ids <= c[1].keys():
+            appareil_de, fiches = c[1], c[2]
+        else:
+            try:
+                donnees = await self._rendre(_template_appareils(sorted(ids)))
+            except (httpx.HTTPStatusError, ValueError) as e:
+                log.info("Appareils de Home Assistant indisponibles (%s) : une tuile par entité", e)
+                return {}
+            if not isinstance(donnees, dict):
+                return {}
+            appareil_de = {eid: "" for eid in ids} | dict(donnees.get("entites", []))
+            fiches = {d: {"nom": nom, "fabricant": fab, "modele": modele} for d, nom, fab, modele in donnees.get("appareils", [])}
+            self._appareils_cache = (time.monotonic(), appareil_de, fiches)
         for a in appareils:
             if appareil_de.get(a["id"]):
                 a["appareil"] = appareil_de[a["id"]]
-        return {d: {"nom": nom, "fabricant": fab, "modele": modele} for d, nom, fab, modele in donnees.get("appareils", [])}
+        return fiches
 
     async def _pieces(self) -> tuple[list, str]:
-        """[[area_id, nom, étage, [entités]], …] et un avertissement si Home Assistant refuse."""
+        """[[area_id, nom, étage, [entités]], …] et un avertissement si Home Assistant refuse. Gardé 5 minutes."""
+        c = self._pieces_cache
+        if c and time.monotonic() - c[0] < DUREE_REGISTRE:
+            return c[1], c[2]
+        pieces, avertissement = await self._lire_pieces()
+        self._pieces_cache = (time.monotonic(), pieces, avertissement)
+        return pieces, avertissement
+
+    def oublier_pieces(self) -> None:
+        """Pièces ou appareils changés dans Home Assistant : relire au prochain affichage."""
+        self._pieces_cache = self._appareils_cache = None
+
+    async def _lire_pieces(self) -> tuple[list, str]:
         try:
             return await self._rendre(_TEMPLATE_PIECES), ""
         except httpx.HTTPStatusError as e:
@@ -263,6 +290,34 @@ class HomeAssistant:
         if not message.get("success"):
             raise RuntimeError(message.get("error", {}).get("message", "refus"))
         return message["result"]
+
+    async def suivre(self, rappel, pret=None) -> None:
+        """Changements d'état en temps réel (WebSocket, comme l'interface de Home Assistant) : rappel(événement)
+        pour chaque « state_changed », et rappel(None) quand les pièces ou appareils changent. Rend la main
+        quand la connexion tombe."""
+        from websockets.asyncio.client import connect
+
+        adresse = re.sub(r"^http", "ws", self.url.rstrip("/")) + "/api/websocket"
+        async with connect(adresse, max_size=None, open_timeout=8, ping_interval=30) as ws:
+            await ws.recv()  # auth_required
+            await ws.send(json.dumps({"type": "auth", "access_token": self._token}))
+            if json.loads(await ws.recv()).get("type") != "auth_ok":
+                raise PermissionError("jeton refusé")
+            await ws.send(json.dumps({"id": 1, "type": "subscribe_events", "event_type": "state_changed"}))
+            for i, ev in enumerate(("area_registry_updated", "device_registry_updated", "entity_registry_updated"), 2):
+                await ws.send(json.dumps({"id": i, "type": "subscribe_events", "event_type": ev}))
+            if pret:
+                pret()
+            async for brut in ws:
+                message = json.loads(brut)
+                if message.get("type") != "event":
+                    continue
+                event = message.get("event") or {}
+                if event.get("event_type") == "state_changed":
+                    rappel((event.get("data") or {}).get("new_state") or {"entity_id": (event.get("data") or {}).get("entity_id"), "supprime": True})
+                else:
+                    self.oublier_pieces()
+                    rappel(None)
 
     async def statistiques(self, ids: list[str], debut: str, periode: str = "day") -> dict[str, list[dict]]:
         """Statistiques longues de Home Assistant (celles du tableau Énergie) : {id: [{start, change, mean…}]}."""

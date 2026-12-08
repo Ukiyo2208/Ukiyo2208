@@ -125,6 +125,30 @@ def commande_page(entite: str, action: str, valeur, attributs: dict, option: str
     return d, service, cible | (extra() if callable(extra) else extra)
 
 
+GROUPES = {  # « Tout éteindre » / « Tout allumer » des raccourcis de Bêta home
+    "eteindre": {"light": "turn_off", "switch": "turn_off", "input_boolean": "turn_off", "fan": "turn_off",
+                 "climate": "turn_off", "media_player": "turn_off"},
+    "allumer": {"light": "turn_on", "climate": "turn_on"},
+}
+
+
+def commande_groupe(entites: list[str], action: str) -> list[tuple[str, str, dict]]:
+    """Un appel par domaine pour tout un groupe (« éteins toutes les lumières du 1er »). Jamais de serrure, de
+    portail, d'alarme ni de vanne : seuls les domaines listés dans GROUPES passent."""
+    services = GROUPES.get(action)
+    if not services:
+        raise ActionRefusee(f"Action « {action} » impossible sur un groupe")
+    par_domaine: dict[str, list[str]] = {}
+    for eid in dict.fromkeys(entites):
+        domaine = str(eid).split(".", 1)[0]
+        if domaine not in services:
+            raise ActionRefusee(f"{eid} ne se commande pas en groupe")
+        par_domaine.setdefault(domaine, []).append(eid)
+    if not par_domaine:
+        raise ActionRefusee("Aucun appareil")
+    return [(d, services[d], {"entity_id": ids}) for d, ids in par_domaine.items()]
+
+
 # Radios en direct (celles de Bêta home) : jouées sur une enceinte de Home Assistant ou dans le navigateur
 RADIOS = [
     {"id": "inter", "nom": "France Inter", "url": "https://icecast.radiofrance.fr/franceinter-midfi.mp3", "couleur": "#e2001a"},
