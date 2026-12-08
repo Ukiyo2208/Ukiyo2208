@@ -28,7 +28,7 @@ from pydantic import BaseModel
 
 from . import settings as cfg
 from . import cameras as cameras_
-from . import alertes as alertes_, commandes, energie as energie_, maison, nas, notifications
+from . import alertes as alertes_, android as android_, commandes, energie as energie_, maison, nas, notifications
 from . import resume as resume_
 from . import plex as plex_
 from . import stats as st
@@ -106,7 +106,7 @@ if _reglages_demarrage.cors_origines:
 statistiques = st.Statistiques()
 _PAS_SUIVIS = (
     "/static", "/favicon.ico", "/v1/stats", "/v1/nas", "/v1/appairage", "/v1/tri/etat", "/v1/papiers", "/v1/maison/appareils",
-    "/tableau", "/tri", "/home", "/v1/maison/etat", "/v1/maison/flux", "/v1/maison/image", "/v1/maison/camera", "/v1/cameras", "/v1/automatisations", "/v1/plex", "/v1/ponts", "/docs", "/openapi.json",
+    "/tableau", "/tri", "/home", "/v1/maison/etat", "/v1/maison/flux", "/v1/maison/image", "/v1/maison/camera", "/v1/cameras", "/v1/android", "/v1/automatisations", "/v1/plex", "/v1/ponts", "/docs", "/openapi.json",
 )
 
 
@@ -992,6 +992,142 @@ async def direct_camera(ident: str):
         raise HTTPException(status_code=404, detail=str(e)) from e
     return StreamingResponse(_cameras().direct(camera), media_type="multipart/x-mixed-replace;boundary=ffmpeg",
                              headers={"Cache-Control": "no-store"})
+
+
+# ---------------------------------------------------------------- écran Android (applis sans Home Assistant)
+
+def _android() -> android_.Android:
+    if "android" not in etat:
+        s: cfg.Settings = etat["settings"]
+        etat["android"] = android_.Android(Path(s.donnees) / "android.json", s.android_adb)
+    return etat["android"]
+
+
+def _erreur_android(e: Exception) -> HTTPException:
+    return HTTPException(status_code=400 if isinstance(e, android_.ErreurAndroid) else 503, detail=str(e))
+
+
+class AdresseAndroid(BaseModel):
+    adresse: str
+    code: str = ""  # Android 11+ : code d'association du « Débogage sans fil »
+    associer: str = ""  # adresse d'association (IP:port), différente de celle de connexion
+
+
+class GesteAndroid(BaseModel):
+    type: str  # toucher, glisser, touche, texte
+    x: float = 0
+    y: float = 0
+    x2: float = 0
+    y2: float = 0
+    ms: int = 300
+    touche: str = ""
+    texte: str = ""
+
+
+@app.get("/v1/android", dependencies=[Depends(verifier_jeton)])
+async def android_etat():
+    """Appareil relié (modèle, version, taille d'écran) et boutons enregistrés."""
+    return await _android().etat()
+
+
+@app.get("/v1/android/raccourcis", dependencies=[Depends(verifier_jeton)])
+async def android_raccourcis():
+    """Les boutons seulement (sans interroger l'appareil) : pour la page Maison."""
+    return {"raccourcis": _android().raccourcis, "adresse": _android().adresse}
+
+
+@app.put("/v1/android/adresse", dependencies=[Depends(verifier_jeton)])
+async def android_adresse(demande: AdresseAndroid):
+    a = _android()
+    try:
+        if demande.code:
+            await a.associer(demande.associer or demande.adresse, demande.code)
+        a.changer_adresse(demande.adresse)
+        return await a.etat()
+    except android_.ErreurAndroid as e:
+        raise _erreur_android(e) from e
+
+
+@app.get("/v1/android/image", dependencies=[Depends(verifier_jeton)], include_in_schema=False)
+async def android_image():
+    try:
+        return Response(await _android().image(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    except (android_.ErreurAndroid, asyncio.TimeoutError) as e:
+        raise _erreur_android(e) from e
+
+
+@app.get("/v1/android/direct", dependencies=[Depends(verifier_jeton)], include_in_schema=False)
+async def android_direct():
+    a = _android()
+    try:
+        await a.connecter()
+        await a.taille()
+    except android_.ErreurAndroid as e:
+        raise _erreur_android(e) from e
+    return StreamingResponse(a.direct(), media_type="multipart/x-mixed-replace;boundary=ffmpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/v1/android/geste", dependencies=[Depends(verifier_jeton)])
+async def android_geste(g: GesteAndroid):
+    a = _android()
+    try:
+        if g.type == "toucher":
+            await a.toucher(g.x, g.y)
+        elif g.type == "glisser":
+            await a.glisser(g.x, g.y, g.x2, g.y2, g.ms)
+        elif g.type == "touche":
+            await a.touche(g.touche)
+        elif g.type == "texte":
+            await a.texte(g.texte)
+        else:
+            raise android_.ErreurAndroid("geste inconnu")
+    except android_.ErreurAndroid as e:
+        raise _erreur_android(e) from e
+    return {"ok": True}
+
+
+@app.get("/v1/android/applis", dependencies=[Depends(verifier_jeton)])
+async def android_applis():
+    try:
+        return {"applis": await _android().applis()}
+    except android_.ErreurAndroid as e:
+        raise _erreur_android(e) from e
+
+
+class LancerAppli(BaseModel):
+    paquet: str
+
+
+@app.post("/v1/android/lancer", dependencies=[Depends(verifier_jeton)])
+async def android_lancer(demande: LancerAppli):
+    try:
+        await _android().lancer(demande.paquet)
+    except android_.ErreurAndroid as e:
+        raise _erreur_android(e) from e
+    return {"ok": True}
+
+
+@app.post("/v1/android/raccourcis", dependencies=[Depends(verifier_jeton)])
+async def android_enregistrer(raccourci: dict):
+    try:
+        return _android().enregistrer(raccourci)
+    except android_.ErreurAndroid as e:
+        raise _erreur_android(e) from e
+
+
+@app.delete("/v1/android/raccourcis/{ident}", dependencies=[Depends(verifier_jeton)])
+async def android_supprimer(ident: str):
+    _android().supprimer(ident)
+    return {"ok": True}
+
+
+@app.post("/v1/android/raccourcis/{ident}/lancer", dependencies=[Depends(verifier_jeton)])
+async def android_executer(ident: str):
+    try:
+        r = await _android().executer(ident)
+    except android_.ErreurAndroid as e:
+        raise _erreur_android(e) from e
+    return {"ok": True, "nom": r["nom"]}
 
 
 @app.get("/v1/musique/radios", dependencies=[Depends(verifier_jeton)])

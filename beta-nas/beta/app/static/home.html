@@ -361,6 +361,39 @@
     .raccourci .rapide { position: static; grid-column: 1 / -1; justify-self: start; margin-top: 4px; }
   }
 
+
+  /* ---------- écran Android ---------- */
+  .pastille.android { background: linear-gradient(135deg, #3ddc84, #1fa463); }
+  .android-mise { display: grid; grid-template-columns: minmax(260px, 380px) 1fr; gap: 18px; align-items: start; }
+  .telephone { position: relative; border-radius: 34px; padding: 12px; background: linear-gradient(160deg, #1b2457, #0b1033); border: 1px solid var(--bord);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, .5), inset 0 0 0 2px rgba(255, 255, 255, .05); }
+  .ecran:has(.message-ecran:not([hidden])) { min-height: 300px; }
+  .ecran { position: relative; border-radius: 24px; overflow: hidden; background: #000; touch-action: none; user-select: none; cursor: pointer; }
+  .ecran img { display: block; width: 100%; height: auto; pointer-events: none; -webkit-user-drag: none; }
+  .ecran .message-ecran { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; color: var(--doux); font-size: 14px; }
+  .ecran .onde { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 2px solid var(--cyan); pointer-events: none; animation: onde .45s ease-out forwards; }
+  @keyframes onde { from { transform: scale(.4); opacity: 1; } to { transform: scale(1.4); opacity: 0; } }
+  .ecran.enregistre { box-shadow: 0 0 0 3px var(--rouge); }
+  .barre-android { display: flex; justify-content: space-around; padding: 10px 6px 2px; }
+  .barre-android button { width: 44px; height: 38px; border-radius: 12px; border: 1px solid var(--bord); background: rgba(255, 255, 255, .06); display: grid; place-items: center; }
+  .texte-android { display: flex; gap: 6px; margin-top: 10px; }
+  .texte-android input { flex: 1; min-width: 0; background: rgba(0, 0, 0, .3); border: 1px solid var(--bord); border-radius: 10px; padding: 8px 10px; }
+  .boutons-applis { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+  .bouton-appli { position: relative; display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 14px; border: 1px solid var(--bord);
+    background: var(--verre2); text-align: left; }
+  .bouton-appli .disque { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-size: 20px; flex: none;
+    background: linear-gradient(135deg, #3ddc84, #1fa463); color: #fff; }
+  .bouton-appli b { font-size: 14px; display: block; } .bouton-appli small { color: var(--doux); font-size: 12px; }
+  .bouton-appli:hover { border-color: #3ddc84; }
+  .bouton-appli .suppr { position: absolute; top: 4px; right: 6px; border: 0; background: none; color: var(--doux); font-size: 14px; }
+  .liste-applis { display: flex; gap: 6px; flex-wrap: wrap; max-height: 210px; overflow: auto; }
+  .liste-applis button { border: 1px solid var(--bord); background: rgba(255, 255, 255, .05); border-radius: 999px; padding: 6px 12px; font-size: 13px; }
+  .etapes { display: flex; gap: 6px; flex-wrap: wrap; font-size: 12px; } .etapes span { padding: 3px 8px; border-radius: 999px; background: rgba(255, 255, 255, .08); }
+  .formulaire-android { display: grid; gap: 8px; } .formulaire-android input, .formulaire-android select { background: rgba(0, 0, 0, .3); border: 1px solid var(--bord);
+    border-radius: 10px; padding: 9px 10px; color: var(--texte); font: inherit; width: 100%; }
+  .scene.appli { border-color: rgba(61, 220, 132, .45); }
+  @media (max-width: 800px) { .android-mise { grid-template-columns: 1fr; } .telephone { max-width: 380px; margin: 0 auto; } }
+
   @media (max-width: 1100px) {
     header.haut { grid-template-columns: 1fr auto; }
     .bandeau { grid-column: 1 / -1; order: 3; }
@@ -402,6 +435,7 @@
     <a href="#musique" data-vue="musique"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>Musique</a>
     <a href="#plex" data-vue="plex"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 4l8 8-8 8"/></svg>Plex</a>
     <a href="#automatisations" data-vue="automatisations"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>Automatisations</a>
+    <a href="#android" data-vue="android"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>Android</a>
     <a href="#energie" data-vue="energie"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 2v11h3v9l7-12h-4l4-8z"/></svg>Énergie</a>
   </nav>
 
@@ -438,6 +472,51 @@
     <h3 class="sous-titre">Enceintes</h3>
     <div class="grille-media" id="enceintes"></div>
     <audio id="audio" preload="none"></audio>
+  </section>
+
+  <section class="panneau verre" id="vue-android" hidden>
+    <div class="titre-panneau"><h2><span class="pastille android"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg></span>Écran Android</h2>
+      <span class="doux" id="android-info"></span></div>
+    <div class="android-mise">
+      <div>
+        <div class="telephone">
+          <div class="ecran" id="android-ecran"><img id="android-image" alt="Écran de l'appareil Android"><div class="message-ecran" id="android-message">Connexion à l'appareil…</div></div>
+          <div class="barre-android">
+            <button data-touche="retour" title="Retour" aria-label="Retour"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"/></svg></button>
+            <button data-touche="accueil" title="Accueil" aria-label="Accueil"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7"/></svg></button>
+            <button data-touche="recents" title="Applis récentes" aria-label="Applis récentes"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
+            <button data-touche="volume_moins" title="Volume −" aria-label="Volume moins">−</button>
+            <button data-touche="volume_plus" title="Volume +" aria-label="Volume plus">+</button>
+            <button data-touche="alimentation" title="Allumer / éteindre l'écran" aria-label="Écran"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v8M6.3 7.5a8 8 0 1 0 11.4 0"/></svg></button>
+          </div>
+        </div>
+        <form class="texte-android" id="form-texte-android"><input id="texte-android" placeholder="Écrire sur l'appareil…" autocomplete="off"><button class="bouton">Envoyer</button></form>
+      </div>
+      <div>
+        <h3 class="sous-titre">Mes boutons</h3>
+        <div class="boutons-applis" id="android-boutons"><div class="doux">Aucun bouton pour l'instant.</div></div>
+        <h3 class="sous-titre" style="margin-top:22px">Créer un bouton</h3>
+        <form class="formulaire-android" id="form-bouton-android">
+          <input id="android-nom" placeholder="Nom du bouton : « Lancer le robot », « Clim chambre 22° »…" required>
+          <select id="android-paquet"><option value="">Appli à ouvrir (facultatif)</option></select>
+          <p class="doux" style="margin:0;font-size:13px">Puis <b>Enregistrer mes gestes</b> : touche l'écran comme d'habitude, Bêta retient chaque geste et les pauses. Le bouton les rejouera.</p>
+          <div class="etapes" id="android-etapes"></div>
+          <p style="display:flex;gap:8px;flex-wrap:wrap;margin:0">
+            <button class="bouton secondaire" type="button" id="android-enregistrer">● Enregistrer mes gestes</button>
+            <button class="bouton" id="android-creer">Créer le bouton</button></p>
+          <p class="doux" style="margin:0;font-size:12px">Par sécurité, pas de bouton pour un portail, une porte de garage, une serrure ou une alarme.</p>
+        </form>
+        <h3 class="sous-titre" style="margin-top:22px">Applis de l'appareil</h3>
+        <div class="liste-applis" id="android-applis"><span class="doux">…</span></div>
+        <h3 class="sous-titre" style="margin-top:22px">Appareil</h3>
+        <form class="formulaire-android" id="form-adresse-android">
+          <input id="android-adresse" placeholder="Adresse : 192.168.1.60:5555 (ou android:5555 pour l'Android du NAS)">
+          <details><summary class="doux" style="cursor:pointer;font-size:13px">Android 11 et plus : associer avec un code</summary>
+            <div class="formulaire-android" style="margin-top:8px"><input id="android-associer" placeholder="Adresse d'association (IP:port affiché)"><input id="android-code" placeholder="Code à 6 chiffres" inputmode="numeric"></div></details>
+          <p style="margin:0"><button class="bouton secondaire">Relier l'appareil</button> <span class="doux" id="android-etat-adresse"></span></p>
+        </form>
+      </div>
+    </div>
   </section>
 
   <section class="panneau verre" id="vue-energie" hidden>
@@ -1254,7 +1333,8 @@
     $("direct").title = fluxVivant ? "Les changements de Home Assistant arrivent en direct" : "Mise à jour toutes les 4 secondes";
     const scenes = liste.filter((a) => dom(a) === "scene");
     $("scenes").hidden = !!categorie;
-    $("scenes").innerHTML = scenes.map((a) => `<span class="scene-partage"><button class="scene" data-act="lancer" data-id="${e(a.id)}">${ico("jouer")}${e(a.nom)}</button>${pastilleAlexa(a)}</span>`).join("");
+    $("scenes").innerHTML = scenes.map((a) => `<span class="scene-partage"><button class="scene" data-act="lancer" data-id="${e(a.id)}">${ico("jouer")}${e(a.nom)}</button>${pastilleAlexa(a)}</span>`).join("")
+      + (typeof android !== "undefined" ? android.raccourcis : []).map((r) => `<button class="scene appli" data-raccourci="${e(r.id)}" title="Bouton Android">${e(r.icone || "📱")} ${e(r.nom)}</button>`).join("");
     $("extras").hidden = !!(categorie || etage);
 
     if (categorie) remplacer($("pieces"), vueCategorie(visibles, etages));
@@ -1538,7 +1618,7 @@
   // ---------------------------------------------------------------- vues
   let vue = "maison";
   function ouvrirVue() {
-    const VUES = ["maison", "musique", "plex", "automatisations", "energie"];
+    const VUES = ["maison", "musique", "plex", "automatisations", "android", "energie"];
     vue = VUES.includes(location.hash.slice(1)) ? location.hash.slice(1) : "maison";
     for (const v of VUES) $(`vue-${v}`).hidden = v !== vue;
     document.querySelectorAll("nav.vues a").forEach((a) => a.classList.toggle("actif", a.dataset.vue === vue));
@@ -1546,6 +1626,7 @@
     if (vue === "plex") chargerPlex();
     if (vue === "automatisations") chargerAutos();
     if (vue === "energie") chargerEnergie();
+    if (vue === "android") ouvrirAndroid(); else fermerAndroid();
   }
   window.addEventListener("hashchange", ouvrirVue);
 
@@ -1801,6 +1882,123 @@
   setInterval(() => { if (!document.hidden && vue === "plex") chargerPlex(); }, 30000);
   setInterval(() => { if (!document.hidden && vue === "energie") chargerEnergie(); }, 60000);
 
+
+  // ---------------------------------------------------------------- écran Android (applis sans Home Assistant)
+  let android = { raccourcis: [] }, enregistrement = null, captures = null;
+  const ecran = $("android-ecran"), imageAndroid = $("android-image");
+  async function chargerBoutonsAndroid() {
+    try { android = { ...android, ...(await api("/v1/android/raccourcis")) }; } catch (_) { return; }
+    afficherBoutonsAndroid();
+  }
+  function afficherBoutonsAndroid() {
+    $("android-boutons").innerHTML = android.raccourcis.map((r) => `<button class="bouton-appli" data-raccourci="${e(r.id)}">
+      <span class="disque">${e(r.icone || "▶")}</span><span><b>${e(r.nom)}</b><small>${r.etapes.length} geste${r.etapes.length > 1 ? "s" : ""}</small></span>
+      <span class="suppr" role="button" data-suppr-raccourci="${e(r.id)}" aria-label="Supprimer">✕</span></button>`).join("") || `<div class="doux">Aucun bouton pour l'instant.</div>`;
+    if (vue === "maison") afficher();
+  }
+  function arreterImage() { clearInterval(captures); captures = null; imageAndroid.onerror = null; imageAndroid.removeAttribute("src"); }
+  async function ouvrirAndroid() {
+    $("android-message").hidden = false; $("android-message").textContent = "Connexion à l'appareil…";
+    let etat_;
+    try { etat_ = await api("/v1/android"); } catch (err) { $("android-message").textContent = err.message; return; }
+    android = { ...android, ...etat_ };
+    afficherBoutonsAndroid();
+    $("android-adresse").value = etat_.adresse || "";
+    $("android-info").textContent = etat_.connecte ? `${etat_.modele} · Android ${etat_.android} · ${etat_.adresse}` : "";
+    if (!etat_.connecte) {
+      $("android-message").innerHTML = `${e(etat_.message || "Appareil injoignable")}<br><br>Indique son adresse en bas à droite (Débogage sans fil activé).`;
+      return;
+    }
+    arreterImage();
+    imageAndroid.onload = () => { $("android-message").hidden = true; };
+    imageAndroid.onerror = () => {  // pas de vidéo sur cet appareil : une capture toutes les 0,7 s
+      imageAndroid.onerror = null;
+      const suivante = () => { imageAndroid.src = `/v1/android/image?t=${Date.now()}`; };
+      captures = setInterval(() => { if (!document.hidden && imageAndroid.complete) suivante(); }, 700); suivante();
+    };
+    imageAndroid.src = `/v1/android/direct?t=${Date.now()}`;
+    api("/v1/android/applis").then((r) => {
+      $("android-applis").innerHTML = r.applis.map((a) => `<button data-lancer="${e(a.paquet)}" title="${e(a.paquet)}">${e(a.nom)}</button>`).join("") || `<span class="doux">Aucune appli installée</span>`;
+      $("android-paquet").innerHTML = `<option value="">Appli à ouvrir (facultatif)</option>` + r.applis.map((a) => `<option value="${e(a.paquet)}">${e(a.nom)}</option>`).join("");
+    }).catch(() => {});
+  }
+  function fermerAndroid() { arreterImage(); }  // couper l'image arrête la vidéo sur le NAS
+
+  async function geste(g) {
+    if (enregistrement) {
+      const maintenant = Date.now();
+      if (enregistrement.dernier) enregistrement.etapes.push({ type: "attendre", ms: Math.max(0, Math.min(10000, maintenant - enregistrement.dernier)) });
+      enregistrement.dernier = maintenant;
+      enregistrement.etapes.push(g.type === "glisser" ? { type: "glisser", x1: g.x, y1: g.y, x2: g.x2, y2: g.y2, ms: g.ms } : g);
+      afficherEtapes();
+    }
+    try { await api("/v1/android/geste", { method: "POST", body: JSON.stringify(g) }); } catch (err) { if (err.message !== "401") parler(err.message); }
+  }
+  function afficherEtapes() {
+    const libelle = (x) => ({ toucher: "toucher", glisser: "glisser", touche: x.touche, texte: `« ${x.texte} »`, attendre: `${(x.ms / 1000).toFixed(1)} s` }[x.type]);
+    $("android-etapes").innerHTML = (enregistrement?.etapes || []).map((x) => `<span>${e(libelle(x))}</span>`).join("");
+  }
+  let appui = null;
+  const position = (ev) => { const r = ecran.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height)) }; };
+  ecran.addEventListener("pointerdown", (ev) => { if (!imageAndroid.src) return; ecran.setPointerCapture(ev.pointerId); appui = { ...position(ev), t: Date.now() }; });
+  ecran.addEventListener("pointerup", (ev) => {
+    if (!appui) return;
+    const fin = position(ev), duree = Date.now() - appui.t, r = ecran.getBoundingClientRect();
+    const onde = document.createElement("i"); onde.className = "onde"; onde.style.left = `${fin.x * r.width}px`; onde.style.top = `${fin.y * r.height}px`;
+    ecran.append(onde); setTimeout(() => onde.remove(), 500);
+    if (Math.hypot(fin.x - appui.x, fin.y - appui.y) < 0.02) geste(duree > 600 ? { type: "glisser", x: appui.x, y: appui.y, x2: appui.x, y2: appui.y, ms: duree } : { type: "toucher", x: fin.x, y: fin.y });
+    else geste({ type: "glisser", x: appui.x, y: appui.y, x2: fin.x, y2: fin.y, ms: Math.min(3000, Math.max(80, duree)) });
+    appui = null;
+  });
+  ecran.addEventListener("pointercancel", () => { appui = null; });
+  document.querySelectorAll("[data-touche]").forEach((b) => b.addEventListener("click", () => geste({ type: "touche", touche: b.dataset.touche })));
+  $("form-texte-android").addEventListener("submit", (ev) => { ev.preventDefault(); const t = $("texte-android").value; if (t) { geste({ type: "texte", texte: t }); $("texte-android").value = ""; } });
+  $("android-enregistrer").addEventListener("click", () => {
+    if (enregistrement) { enregistrement = null; ecran.classList.remove("enregistre"); $("android-enregistrer").textContent = "● Enregistrer mes gestes"; return; }
+    enregistrement = { etapes: [], dernier: 0 }; ecran.classList.add("enregistre"); afficherEtapes();
+    $("android-enregistrer").textContent = "■ Arrêter l'enregistrement";
+    const paquet = $("android-paquet").value;
+    if (paquet) api("/v1/android/lancer", { method: "POST", body: JSON.stringify({ paquet }) }).then(() => { if (enregistrement) enregistrement.dernier = Date.now(); }).catch((err) => parler(err.message));
+  });
+  $("form-bouton-android").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const etapes = (enregistrement?.etapes || android.brouillon || []);
+    try {
+      const r = await api("/v1/android/raccourcis", { method: "POST", body: JSON.stringify({ nom: $("android-nom").value, paquet: $("android-paquet").value, etapes }) });
+      android.raccourcis = [...android.raccourcis.filter((x) => x.id !== r.id), r];
+      enregistrement = null; ecran.classList.remove("enregistre"); $("android-enregistrer").textContent = "● Enregistrer mes gestes";
+      $("android-nom").value = ""; afficherEtapes(); afficherBoutonsAndroid(); parler(`Bouton « ${r.nom} » créé : il est aussi sur la page Maison.`);
+    } catch (err) { if (err.message !== "401") parler(err.message); }
+  });
+  $("form-adresse-android").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    $("android-etat-adresse").textContent = "Connexion…";
+    try {
+      const r = await api("/v1/android/adresse", { method: "PUT", body: JSON.stringify({ adresse: $("android-adresse").value, associer: $("android-associer").value, code: $("android-code").value }) });
+      $("android-etat-adresse").textContent = r.connecte ? `Relié : ${r.modele}` : r.message || "Pas de réponse";
+      if (r.connecte) ouvrirAndroid();
+    } catch (err) { $("android-etat-adresse").textContent = err.message; }
+  });
+  async function lancerRaccourci(id) {
+    const r = android.raccourcis.find((x) => x.id === id);
+    parler(`▶ ${r ? r.nom : "Bouton"}…`);
+    try { await api(`/v1/android/raccourcis/${encodeURIComponent(id)}/lancer`, { method: "POST" }); parler(`✓ ${r ? r.nom : "Fait"}`); }
+    catch (err) { if (err.message !== "401") parler(err.message); }
+  }
+  document.addEventListener("click", async (ev) => {
+    const suppr = ev.target.closest("[data-suppr-raccourci]");
+    if (suppr) {
+      ev.stopPropagation();
+      if (!confirm("Supprimer ce bouton ?")) return;
+      await api(`/v1/android/raccourcis/${encodeURIComponent(suppr.dataset.supprRaccourci)}`, { method: "DELETE" }).catch(() => {});
+      android.raccourcis = android.raccourcis.filter((x) => x.id !== suppr.dataset.supprRaccourci); return afficherBoutonsAndroid();
+    }
+    const rac = ev.target.closest("[data-raccourci]");
+    if (rac) return lancerRaccourci(rac.dataset.raccourci);
+    const app_ = ev.target.closest("[data-lancer]");
+    if (app_) api("/v1/android/lancer", { method: "POST", body: JSON.stringify({ paquet: app_.dataset.lancer }) }).catch((err) => parler(err.message));
+  });
+
   // ---------------------------------------------------------------- connexion et démarrage
   $("form-connexion").addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -1812,6 +2010,7 @@
   horloge(); setInterval(horloge, 10000);
   charger().then(ouvrirVue);
   suivreFlux();
+  chargerBoutonsAndroid();
   let tours = 0;  // sans le direct : toutes les 4 s ; avec : une relecture complète par minute suffit
   setInterval(() => { tours++; if (!document.hidden && $("connexion").hidden && (!fluxVivant || tours % 15 === 0)) charger(); }, 4000);
 </script>

@@ -100,6 +100,7 @@ class Settings:
     publication_url: str = ""
     publication_jeton: str = ""
     publication_intervalle: int = 60
+    android_adb: str = ""  # appareil Android piloté par Bêta home (ex. 192.168.1.60:5555), modifiable dans la page
     donnees: str = "/data"  # ce que Bêta enregistre (choix des appareils visibles par Alexa…)
     voiture_motif: str = "fordpass"  # entités de la voiture dans Home Assistant (leur identifiant contient ce mot)
     voiture_nom: str = "Voiture"
@@ -170,6 +171,7 @@ def charger(chemin_config: str | None = None) -> Settings:
         publication_jeton=_env("PUBLICATION_JETON"),
         publication_intervalle=max(15, int(_env("PUBLICATION_INTERVALLE", "60") or 60)),
         donnees=_env("BETA_DONNEES", Settings.donnees),
+        android_adb=_env("ANDROID_ADB"),
         voiture_motif=_env("VOITURE_MOTIF", Settings.voiture_motif),
         voiture_nom=_env("VOITURE_NOM", Settings.voiture_nom),
         plex_url=_env("PLEX_URL").rstrip("/"),

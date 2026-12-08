@@ -95,6 +95,23 @@ services:
       - presence
     restart: unless-stopped
 
+  # Android virtuel (facultatif, profil « android ») : pour les applis sans Home Assistant, pilotées depuis
+  # Bêta home › Android (ANDROID_ADB=android:5555). Demande le module « binder » du noyau du NAS
+  # (grep binder /proc/filesystems) ; sinon, un vieux téléphone en « Débogage sans fil » fait la même chose.
+  android:
+    image: redroid/redroid:13.0.0_64only-latest
+    profiles: ["android"]
+    container_name: beta-android
+    privileged: true
+    command:
+      - androidboot.redroid_width=720
+      - androidboot.redroid_height=1440
+      - androidboot.redroid_dpi=320
+      - androidboot.redroid_gpu_mode=guest
+    volumes:
+      - ./data/android:/data # applis installées et leurs comptes
+    restart: unless-stopped
+
   # Ponts Alexa (Matter, sans skill) et HomeKit (app Maison d'Apple) : les appareils de Home Assistant choisis
   # dans Bêta home › Alexa / HomeKit, chacun sa liste. Réseau « hôte » obligatoire (découverte locale) ;
   # Alexa a aussi besoin de l'IPv6 sur le réseau. Codes et QR d'appairage : dans Bêta home.

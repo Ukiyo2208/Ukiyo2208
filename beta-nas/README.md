@@ -250,6 +250,40 @@ toutes les pages (Bêta IA, Domotique, Tri, tableau de bord et Bêta Tool), pos�
 par section. Elle suit l'heure (jour, coucher de soleil, nuit) et la saison (cerisiers, lucioles, érables, neige).
 `?fond=nuit` garde toujours la nuit sur un appareil, `?fond=auto` revient au fond qui change.
 
+**Design** : en haut, quatre raccourcis **Caméras**, **Lumières** (« Tout éteindre »), **Clim** (« Couper ») et
+**Chauffage**, avec ce qui est allumé ; un toucher filtre la page sur ces appareils, étage par étage. À gauche, la
+maison en coupe (toit, 1er, rez-de-chaussée, extérieur : les étages de Home Assistant, triés tout seuls) avec pour
+chaque niveau les lumières allumées, la température et les alertes. Les pièces sont en mosaïque (pas de trou sous
+une carte plus courte) et les caméras d'une pièce forment une galerie en haut de sa carte.
+
+**Rapidité** : Bêta suit Home Assistant en direct (WebSocket `state_changed`) et pousse les changements à la page
+(`GET /v1/maison/flux`, Server-Sent Events) : un appui part tout de suite (attributs déjà en mémoire), l'écran
+change dès que Home Assistant confirme, sans relire toute la maison. Pièces et appareils sont gardés 5 minutes (relus
+dès qu'ils changent dans Home Assistant). Sans le flux, la page revient à une relecture toutes les 4 secondes.
+`POST /v1/maison/groupe` `{"entites", "action": "eteindre" | "allumer"}` : un appel par domaine (lumières,
+prises, clim… jamais de serrure, portail, alarme ou vanne).
+
+**Écran Android** (onglet Android) : pour les applis qui ne parlent pas à Home Assistant (robot, clim, caméra…),
+Bêta affiche en direct l'écran d'un appareil Android et lui renvoie tes touchers, glissés, touches et texte (ADB,
+comme scrcpy). **Créer un bouton** : choisis l'appli, « Enregistrer mes gestes », touche l'écran comme d'habitude ;
+le bouton rejoue tout (avec les pauses) et apparaît aussi à côté des scènes sur la page Maison. Pas de bouton pour
+un portail, une porte de garage, une serrure ou une alarme.
+- **Un vieux téléphone ou une tablette** (le plus simple) : Options pour les développeurs › Débogage sans fil ;
+  dans Bêta home › Android › Appareil, l'adresse affichée (et, Android 11+, « Associer avec un code »). Accepte
+  « Autoriser le débogage » sur l'appareil la première fois. Laisse-le branché, écran autorisé à s'éteindre.
+- **Android virtuel sur le NAS** : `docker compose --profile android up -d`, puis `ANDROID_ADB=android:5555`.
+  Il faut le module noyau *binder* ; pas de Play Store (installe les APK) et les applis seulement ARM peuvent
+  refuser de tourner sur un NAS Intel.
+
+| API | Rôle |
+|---|---|
+| `GET /v1/android` | appareil (modèle, version, taille d'écran) et boutons |
+| `GET /v1/android/direct`, `GET /v1/android/image` | écran en direct (MJPEG) ; une capture JPEG |
+| `POST /v1/android/geste` | `{"type": "toucher" \| "glisser" \| "touche" \| "texte", "x", "y", "x2", "y2", "ms", "touche", "texte"}` (positions de 0 à 1) |
+| `GET /v1/android/applis`, `POST /v1/android/lancer` | applis installées ; ouvrir `{"paquet"}` |
+| `GET/POST /v1/android/raccourcis`, `DELETE …/{id}`, `POST …/{id}/lancer` | boutons enregistrés ; jouer un bouton |
+| `PUT /v1/android/adresse` | `{"adresse", "associer", "code"}` : relier un appareil |
+
 **Courbes** : dans la fiche d'un appareil (« ⋯ »), chaque capteur chiffré a sa courbe des 24 dernières heures.
 
 **Énergie** (onglet de Bêta home) : aujourd'hui, hier, ce mois-ci en kWh et en euros (`PRIX_KWH`), barres des 30
