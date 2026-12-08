@@ -73,7 +73,13 @@ def test_boutons_enregistres_et_rejoues(tmp_path, monkeypatch):
 
 def test_garde_fous(tmp_path):
     a, _ = _appareil(tmp_path)
-    for mauvais in ({"nom": "Ouvrir le portail", "paquet": "com.exemple.app"}, {"nom": "Robot", "paquet": "com.nuki.app"},
+    # alarme et voiture : un bouton peut ouvrir l'appli à l'écran, jamais rejouer des gestes
+    ouvrir = a.enregistrer({"nom": "Verisure", "paquet": "fr.verisure.mobile"})
+    assert ouvrir["ouvrir"] and ouvrir["etapes"] == []
+    assert a.enregistrer({"nom": "Ma voiture", "paquet": "com.ford.fordpasseu"})["ouvrir"]
+    for mauvais in ({"nom": "Désarmer", "paquet": "fr.verisure.mobile", "etapes": [{"type": "toucher", "x": .5, "y": .5}]},
+                    {"nom": "Voiture", "paquet": "com.ford.fordpasseu", "etapes": [{"type": "toucher", "x": .5, "y": .5}]},
+                    {"nom": "Ouvrir le portail", "paquet": "com.exemple.app", "etapes": [{"type": "touche", "touche": "accueil"}]},
                     {"nom": "Alarme maison", "etapes": [{"type": "touche", "touche": "accueil"}]},
                     {"nom": "Robot", "etapes": [{"type": "shell", "commande": "rm -rf /"}]}, {"nom": "Vide"}, {"nom": "X", "paquet": "pas un paquet; reboot"}):
         with pytest.raises(android.ErreurAndroid):
@@ -84,3 +90,53 @@ def test_garde_fous(tmp_path):
         a.changer_adresse("192.168.1.60:5555; reboot")
     a.changer_adresse("192.168.1.70")
     assert a.adresse == "192.168.1.70:5555"
+
+
+def test_code_de_l_onglet(tmp_path, monkeypatch):
+    a, _ = _appareil(tmp_path)
+    assert a.autorise(None) and a.deverrouiller("") == ""  # sans code : ouvert
+    with pytest.raises(android.ErreurAndroid):
+        a.definir_code("12")
+    a.definir_code("2468")
+    assert a.protege and not a.autorise(None) and not a.autorise("au hasard")
+    jeton = a.deverrouiller("2468")
+    assert a.autorise(jeton)
+    a.verrouiller(jeton)
+    assert not a.autorise(jeton)
+    with pytest.raises(android.ErreurAndroid):
+        a.definir_code("1357", ancien="0000")  # il faut l'ancien code
+    for _ in range(android.ESSAIS_MAX):
+        with pytest.raises(android.ErreurAndroid, match="incorrect"):
+            a.deverrouiller("0000")
+    with pytest.raises(android.ErreurAndroid, match="Trop d'essais"):
+        a.deverrouiller("2468")  # même le bon code attend la fin de la pause
+    # le code survit au redémarrage (gardé haché, jamais en clair)
+    b = android.Android(tmp_path / "android.json", "", adb=a.adb)
+    assert b.protege and "2468" not in (tmp_path / "android.json").read_text() and b.deverrouiller("2468")
+
+
+def test_api_verrouillee(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from app import main
+    from app.routeur import Routeur
+    from app.settings import Settings
+
+    monkeypatch.setenv("BETA_TOKEN", "secret")
+    monkeypatch.setenv("BETA_CONFIG", str(tmp_path / "absent.yaml"))
+    monkeypatch.setenv("OLLAMA_URL", "http://127.0.0.1:9")
+    monkeypatch.setenv("ALERTES", "non")
+    a, journal = _appareil(tmp_path)
+    a.definir_code("2468")
+    with TestClient(main.app, client=("192.168.68.20", 50000)) as c:  # depuis le Wi-Fi de la maison
+        main.etat["routeur"] = Routeur(Settings(), None, None, None)
+        main.etat["android"] = a
+        assert c.get("/v1/android").json()["verrouille"] is True
+        assert c.post("/v1/android/geste", json={"type": "touche", "touche": "accueil"}).status_code == 423
+        assert c.get("/v1/android/image").status_code == 423
+        assert c.post("/v1/android/deverrouiller", json={"code": "1111"}).status_code == 403
+        jeton = c.post("/v1/android/deverrouiller", json={"code": "2468"}).json()["jeton"]
+        assert c.post("/v1/android/geste", json={"type": "touche", "touche": "accueil"}, headers={"X-Android-Jeton": jeton}).json() == {"ok": True}
+        assert "input keyevent 3" in journal.read_text()
+        assert c.get("/v1/android/raccourcis").status_code == 200  # les boutons restent visibles sur la page Maison
+        main.etat.pop("android")

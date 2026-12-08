@@ -1003,6 +1003,46 @@ def _android() -> android_.Android:
     return etat["android"]
 
 
+def android_deverrouille(request: Request) -> None:
+    """L'onglet Android peut ouvrir l'alarme ou la voiture : avec un code, il faut l'avoir saisi (jeton de 15 min,
+    en en-tête X-Android-Jeton, ou ?j= pour les images)."""
+    jeton = request.headers.get("X-Android-Jeton") or request.query_params.get("j")
+    if not _android().autorise(jeton):
+        raise HTTPException(status_code=423, detail="Écran Android verrouillé : saisis le code")
+
+
+_ANDROID = [Depends(verifier_jeton), Depends(android_deverrouille)]
+
+
+class CodeAndroid(BaseModel):
+    code: str = ""
+    ancien: str = ""
+
+
+@app.post("/v1/android/deverrouiller", dependencies=[Depends(verifier_jeton)])
+async def android_deverrouiller(demande: CodeAndroid):
+    try:
+        return {"jeton": _android().deverrouiller(demande.code)}
+    except android_.ErreurAndroid as e:
+        raise HTTPException(status_code=403, detail=str(e)) from e
+
+
+@app.post("/v1/android/verrouiller", dependencies=[Depends(verifier_jeton)])
+async def android_verrouiller(request: Request):
+    _android().verrouiller(request.headers.get("X-Android-Jeton"))
+    return {"ok": True}
+
+
+@app.put("/v1/android/code", dependencies=_ANDROID)
+async def android_code(demande: CodeAndroid):
+    """Mettre, changer ou enlever (code vide) le code de l'onglet Android."""
+    try:
+        _android().definir_code(demande.code, demande.ancien)
+    except android_.ErreurAndroid as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return {"ok": True, "protege": _android().protege}
+
+
 def _erreur_android(e: Exception) -> HTTPException:
     return HTTPException(status_code=400 if isinstance(e, android_.ErreurAndroid) else 503, detail=str(e))
 
@@ -1025,9 +1065,12 @@ class GesteAndroid(BaseModel):
 
 
 @app.get("/v1/android", dependencies=[Depends(verifier_jeton)])
-async def android_etat():
-    """Appareil relié (modèle, version, taille d'écran) et boutons enregistrés."""
-    return await _android().etat()
+async def android_etat(request: Request):
+    """Appareil relié (modèle, version, taille d'écran) et boutons enregistrés ; {"verrouille": true} sans le code."""
+    a = _android()
+    if not a.autorise(request.headers.get("X-Android-Jeton")):
+        return {"verrouille": True, "protege": True, "raccourcis": a.raccourcis}
+    return await a.etat()
 
 
 @app.get("/v1/android/raccourcis", dependencies=[Depends(verifier_jeton)])
@@ -1036,7 +1079,7 @@ async def android_raccourcis():
     return {"raccourcis": _android().raccourcis, "adresse": _android().adresse}
 
 
-@app.put("/v1/android/adresse", dependencies=[Depends(verifier_jeton)])
+@app.put("/v1/android/adresse", dependencies=_ANDROID)
 async def android_adresse(demande: AdresseAndroid):
     a = _android()
     try:
@@ -1048,7 +1091,7 @@ async def android_adresse(demande: AdresseAndroid):
         raise _erreur_android(e) from e
 
 
-@app.get("/v1/android/image", dependencies=[Depends(verifier_jeton)], include_in_schema=False)
+@app.get("/v1/android/image", dependencies=_ANDROID, include_in_schema=False)
 async def android_image():
     try:
         return Response(await _android().image(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
@@ -1056,7 +1099,7 @@ async def android_image():
         raise _erreur_android(e) from e
 
 
-@app.get("/v1/android/direct", dependencies=[Depends(verifier_jeton)], include_in_schema=False)
+@app.get("/v1/android/direct", dependencies=_ANDROID, include_in_schema=False)
 async def android_direct():
     a = _android()
     try:
@@ -1067,7 +1110,7 @@ async def android_direct():
     return StreamingResponse(a.direct(), media_type="multipart/x-mixed-replace;boundary=ffmpeg", headers={"Cache-Control": "no-store"})
 
 
-@app.post("/v1/android/geste", dependencies=[Depends(verifier_jeton)])
+@app.post("/v1/android/geste", dependencies=_ANDROID)
 async def android_geste(g: GesteAndroid):
     a = _android()
     try:
@@ -1086,7 +1129,7 @@ async def android_geste(g: GesteAndroid):
     return {"ok": True}
 
 
-@app.get("/v1/android/applis", dependencies=[Depends(verifier_jeton)])
+@app.get("/v1/android/applis", dependencies=_ANDROID)
 async def android_applis():
     try:
         return {"applis": await _android().applis()}
@@ -1098,7 +1141,7 @@ class LancerAppli(BaseModel):
     paquet: str
 
 
-@app.post("/v1/android/lancer", dependencies=[Depends(verifier_jeton)])
+@app.post("/v1/android/lancer", dependencies=_ANDROID)
 async def android_lancer(demande: LancerAppli):
     try:
         await _android().lancer(demande.paquet)
@@ -1107,7 +1150,7 @@ async def android_lancer(demande: LancerAppli):
     return {"ok": True}
 
 
-@app.post("/v1/android/raccourcis", dependencies=[Depends(verifier_jeton)])
+@app.post("/v1/android/raccourcis", dependencies=_ANDROID)
 async def android_enregistrer(raccourci: dict):
     try:
         return _android().enregistrer(raccourci)
@@ -1115,7 +1158,7 @@ async def android_enregistrer(raccourci: dict):
         raise _erreur_android(e) from e
 
 
-@app.delete("/v1/android/raccourcis/{ident}", dependencies=[Depends(verifier_jeton)])
+@app.delete("/v1/android/raccourcis/{ident}", dependencies=_ANDROID)
 async def android_supprimer(ident: str):
     _android().supprimer(ident)
     return {"ok": True}

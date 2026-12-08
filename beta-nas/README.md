@@ -268,6 +268,14 @@ Bêta affiche en direct l'écran d'un appareil Android et lui renvoie tes touche
 comme scrcpy). **Créer un bouton** : choisis l'appli, « Enregistrer mes gestes », touche l'écran comme d'habitude ;
 le bouton rejoue tout (avec les pauses) et apparaît aussi à côté des scènes sur la page Maison. Pas de bouton pour
 un portail, une porte de garage, une serrure ou une alarme.
+- **Verisure, FordPass…** : connecte-toi une fois dans l'appli sur l'Android (le code SMS se tape avec le champ
+  texte), puis pilote-la en touchant l'écran dans la page. Pour ces applis (alarme, serrures, portails, voiture),
+  un bouton peut seulement *ouvrir* l'appli : les gestes se font toujours à la main, rien n'est rejoué tout seul.
+- **Code de l'onglet** (Android › Code de l'onglet) : protège l'onglet même sur le Wi-Fi de la maison. À régler
+  avant de te connecter à Verisure ou FordPass. Déverrouillé 15 min (prolongé à chaque geste), 5 essais puis
+  5 min de pause ; « 🔒 Verrouiller » le referme tout de suite.
+- Certains écrans (saisie de code PIN) peuvent apparaître noirs : l'appli interdit la capture. FordPass a besoin
+  des services Google : préfère un vrai téléphone à l'Android virtuel. Verisure peut refuser les émulateurs.
 - **Un vieux téléphone ou une tablette** (le plus simple) : Options pour les développeurs › Débogage sans fil ;
   dans Bêta home › Android › Appareil, l'adresse affichée (et, Android 11+, « Associer avec un code »). Accepte
   « Autoriser le débogage » sur l'appareil la première fois. Laisse-le branché, écran autorisé à s'éteindre.
@@ -283,6 +291,7 @@ un portail, une porte de garage, une serrure ou une alarme.
 | `GET /v1/android/applis`, `POST /v1/android/lancer` | applis installées ; ouvrir `{"paquet"}` |
 | `GET/POST /v1/android/raccourcis`, `DELETE …/{id}`, `POST …/{id}/lancer` | boutons enregistrés ; jouer un bouton |
 | `PUT /v1/android/adresse` | `{"adresse", "associer", "code"}` : relier un appareil |
+| `POST /v1/android/deverrouiller`, `POST …/verrouiller`, `PUT …/code` | `{"code"}` → jeton (en-tête `X-Android-Jeton`) ; refermer ; `{"code", "ancien"}` |
 
 **Courbes** : dans la fiche d'un appareil (« ⋯ »), chaque capteur chiffré a sa courbe des 24 dernières heures.
 

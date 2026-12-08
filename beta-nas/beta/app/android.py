@@ -8,13 +8,19 @@ L'écran arrive en direct dans la page (MJPEG : screenrecord → ffmpeg, ou des 
 les touchers, glissés, touches (retour, accueil…) et le texte repartent vers l'appareil. Une suite de gestes
 enregistrée devient un bouton (« Lancer le robot », « Allumer la clim de la chambre »…).
 
-Garde-fou : un bouton ne peut pas viser un portail, une porte de garage, une serrure ou une alarme (nom ou appli),
-comme le reste de Bêta. L'écran en direct, lui, reste celui de l'appareil : ce que tu touches, c'est toi qui le fais."""
+Garde-fous :
+- un bouton qui rejoue des gestes ne peut pas viser un portail, une porte de garage, une serrure, une alarme ou le
+  verrouillage de la voiture (Verisure, FordPass…) : pour ces applis, un bouton ne fait que les ouvrir à l'écran ;
+- l'écran en direct, lui, reste celui de l'appareil : ce que tu touches, c'est toi qui le fais. Comme on peut s'y
+  connecter à l'alarme, un code protège l'onglet (même depuis le Wi-Fi de la maison)."""
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import json
+import secrets
 import logging
 import os
 import re
@@ -27,8 +33,10 @@ log = logging.getLogger("beta.android")
 
 TOUCHES = {"retour": 4, "accueil": 3, "recents": 187, "alimentation": 26, "volume_plus": 24, "volume_moins": 25,
            "entree": 66, "effacer": 67, "reveil": 224}
-INTERDITS = re.compile(r"portail|garage|serrure|verrou|\block\b|alarm|\bgate\b|nuki|verisure|ajax|digicode|somfy.?protect",
-                       re.IGNORECASE)
+INTERDITS = re.compile(r"portail|garage|serrure|verrou|\block\b|unlock|alarm|desarm|désarm|\bgate\b|nuki|verisure|ajax|digicode|"
+                       r"somfy.?protect|fordpass|\bford\b|demarr|démarr", re.IGNORECASE)
+DUREE_DEVERROUILLAGE = 15 * 60  # secondes sans rien faire avant que l'écran se reverrouille
+ESSAIS_MAX, PAUSE_ESSAIS = 5, 300
 ETAPES_MAX, ATTENTE_MAX_MS = 40, 10_000
 LARGEUR_DIRECT = 720
 _ADRESSE = re.compile(r"^[\w.\-]+(:\d{1,5})?$")
@@ -63,8 +71,10 @@ def verifier_raccourci(r: dict) -> dict:
     paquet = str(r.get("paquet") or "").strip()
     if paquet and not _PAQUET.match(paquet):
         raise ErreurAndroid("Appli inconnue")
-    if INTERDITS.search(nom) or INTERDITS.search(paquet):
-        raise ErreurAndroid("Portails, portes de garage, serrures et alarmes ne se commandent pas par un bouton de Bêta")
+    sensible = bool(INTERDITS.search(nom) or INTERDITS.search(paquet))
+    if sensible and r.get("etapes"):
+        raise ErreurAndroid("Alarme, serrures, portails et voiture : le bouton peut ouvrir l'appli, mais les gestes se font "
+                            "toi-même sur l'écran (pas de geste rejoué tout seul)")
     etapes = []
     for e in (r.get("etapes") or [])[:ETAPES_MAX]:
         t = e.get("type")
@@ -85,7 +95,7 @@ def verifier_raccourci(r: dict) -> dict:
     if not paquet and not etapes:
         raise ErreurAndroid("Choisis une appli ou enregistre des gestes")
     return {"id": str(r.get("id") or uuid.uuid4().hex[:8]), "nom": nom, "paquet": paquet, "etapes": etapes,
-            "icone": str(r.get("icone") or "")[:4]}
+            "icone": str(r.get("icone") or "")[:4], "ouvrir": not etapes}
 
 
 def _rel(v) -> float:
@@ -108,6 +118,8 @@ class Android:
         self._taille: tuple[int, int] | None = None
         self._orientation = (0.0, 0)
         self._verrou = asyncio.Lock()
+        self._jetons: dict[str, float] = {}
+        self._essais = (0, 0.0)
         home = fichier.parent / "android-adb"  # clés ADB gardées : l'appareil ne redemande pas d'autoriser Bêta
         home.mkdir(parents=True, exist_ok=True)
         self._env = {**os.environ, "HOME": str(home)}
@@ -149,6 +161,62 @@ class Android:
         self.reglages["adresse"] = adresse
         self._sauver()
 
+    # ------------------------------------------------------------ code de l'onglet
+    @property
+    def protege(self) -> bool:
+        return bool(self.reglages.get("code"))
+
+    @staticmethod
+    def _empreinte(code: str, sel: str) -> str:
+        return hashlib.pbkdf2_hmac("sha256", code.encode(), bytes.fromhex(sel), 200_000).hex()
+
+    def _code_ok(self, code: str) -> bool:
+        c = self.reglages.get("code") or {}
+        return bool(c) and hmac.compare_digest(c["hash"], self._empreinte(code, c["sel"]))
+
+    def definir_code(self, nouveau: str, ancien: str = "") -> None:
+        """Code de 4 à 12 chiffres ; « nouveau » vide l'enlève. Il faut l'ancien pour le changer."""
+        if self.protege and not self._code_ok(ancien):
+            raise ErreurAndroid("Ancien code incorrect")
+        if nouveau and not re.fullmatch(r"\d{4,12}", nouveau):
+            raise ErreurAndroid("Le code fait de 4 à 12 chiffres")
+        if nouveau:
+            sel = secrets.token_hex(16)
+            self.reglages["code"] = {"sel": sel, "hash": self._empreinte(nouveau, sel)}
+        else:
+            self.reglages.pop("code", None)
+        self._jetons.clear()
+        self._sauver()
+
+    def deverrouiller(self, code: str) -> str:
+        """Renvoie un jeton valable DUREE_DEVERROUILLAGE (prolongé à chaque geste). 5 erreurs : 5 minutes de pause."""
+        if not self.protege:
+            return ""
+        maintenant = time.monotonic()
+        if self._essais[0] >= ESSAIS_MAX and maintenant - self._essais[1] < PAUSE_ESSAIS:
+            raise ErreurAndroid("Trop d'essais : réessaie dans quelques minutes")
+        if not self._code_ok(code):
+            self._essais = (self._essais[0] + 1 if maintenant - self._essais[1] < PAUSE_ESSAIS else 1, maintenant)
+            raise ErreurAndroid("Code incorrect")
+        self._essais = (0, 0.0)
+        jeton = secrets.token_urlsafe(24)
+        self._jetons[jeton] = maintenant + DUREE_DEVERROUILLAGE
+        return jeton
+
+    def autorise(self, jeton: str | None) -> bool:
+        if not self.protege:
+            return True
+        maintenant = time.monotonic()
+        for j in [j for j, fin in self._jetons.items() if fin < maintenant]:
+            del self._jetons[j]
+        if not jeton or jeton not in self._jetons:
+            return False
+        self._jetons[jeton] = maintenant + DUREE_DEVERROUILLAGE
+        return True
+
+    def verrouiller(self, jeton: str | None) -> None:
+        self._jetons.pop(jeton or "", None)
+
     # ------------------------------------------------------------ ADB
     async def _executer(self, *args: str, timeout: float = 10, cible: bool = True) -> bytes:
         if cible and not self.adresse:
@@ -189,7 +257,7 @@ class Android:
         return sortie.strip()
 
     async def etat(self) -> dict:
-        base = {"adresse": self.adresse, "raccourcis": self.raccourcis}
+        base = {"adresse": self.adresse, "raccourcis": self.raccourcis, "protege": self.protege}
         if not self.adresse:
             return base | {"connecte": False, "message": "Aucun appareil configuré"}
         try:
