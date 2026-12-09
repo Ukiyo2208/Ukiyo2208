@@ -9,14 +9,18 @@ les touchers, glissés, touches (retour, accueil…) et le texte repartent vers 
 enregistrée devient un bouton (« Lancer le robot », « Allumer la clim de la chambre »…).
 
 Garde-fous :
-- un bouton qui rejoue des gestes ne peut pas viser un portail, une porte de garage, une serrure, une alarme ou le
-  verrouillage de la voiture (Verisure, FordPass…) : pour ces applis, un bouton ne fait que les ouvrir à l'écran ;
+- alarme et voiture (Verisure, FordPass…) : un bouton peut rejouer des gestes seulement pour **activer** (armer
+  l'alarme, verrouiller la voiture), jamais pour désarmer, déverrouiller, ouvrir ou démarrer. Chaque toucher y est
+  vérifié à l'image : Bêta compare l'endroit visé avec l'enregistrement et s'arrête si l'écran ne ressemble pas ;
+  pas de texte tapé (pas de code), et il faut un code sur l'onglet pour créer un tel bouton ;
+- portails, portes de garage, serrures : un bouton ne fait qu'ouvrir l'appli à l'écran ;
 - l'écran en direct, lui, reste celui de l'appareil : ce que tu touches, c'est toi qui le fais. Comme on peut s'y
   connecter à l'alarme, un code protège l'onglet (même depuis le Wi-Fi de la maison)."""
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import hmac
 import json
@@ -35,6 +39,12 @@ TOUCHES = {"retour": 4, "accueil": 3, "recents": 187, "alimentation": 26, "volum
            "entree": 66, "effacer": 67, "reveil": 224}
 INTERDITS = re.compile(r"portail|garage|serrure|verrou|\block\b|unlock|alarm|desarm|désarm|\bgate\b|nuki|verisure|ajax|digicode|"
                        r"somfy.?protect|fordpass|\bford\b|demarr|démarr", re.IGNORECASE)
+# l'action d'un bouton d'alarme ou de voiture : activer, oui ; désactiver, ouvrir, démarrer, non
+DANGER = re.compile(r"d[ée]s|d[ée]v|unlock|disarm|\boff\b|ouvr|open|d[ée]marr|start|arr[eê]t|coup|stop|eteind|éteind", re.IGNORECASE)
+ACTIVER = re.compile(r"activ|\barm|verrouill|\block|ferm|prot[eé]g|total|partiel|nuit|absent", re.IGNORECASE)
+APPLIS_ACTIVABLES = re.compile(r"alarm|verisure|ajax|somfy.?protect|fordpass|\bford\b|voiture|\bcar\b", re.IGNORECASE)
+CATEGORIES = ("alarme", "voiture", "energie", "clim", "chauffage", "lumieres", "cameras", "robot", "autre")
+COTE_REPERE, SEUIL_REPERE, ATTENTE_REPERE = 32, 22.0, 8.0  # vignette 32×32 en gris ; écart moyen toléré ; secondes
 DUREE_DEVERROUILLAGE = 15 * 60  # secondes sans rien faire avant que l'écran se reverrouille
 ESSAIS_MAX, PAUSE_ESSAIS = 5, 300
 ETAPES_MAX, ATTENTE_MAX_MS = 40, 10_000
@@ -63,6 +73,36 @@ def nom_appli(paquet: str) -> str:
     return (morceaux[-1] if morceaux else paquet).replace("_", " ").title()
 
 
+def deviner_categorie(nom: str, paquet: str) -> str:
+    t = f"{nom} {paquet}".lower()
+    for cat, motif in (("alarme", r"alarm|verisure|ajax|somfy|s[ée]curit"), ("voiture", r"ford|voiture|\bcar\b|tesla|renault|peugeot|kia|hyundai"),
+                       ("energie", r"[ée]nergi|linky|edf|enphase|solaire|watt|charge"), ("clim", r"clim|daikin|midea|split"),
+                       ("chauffage", r"chauff|radiat|thermo|netatmo.?energy|tado"), ("lumieres", r"hue|lumi|lamp|ampoule"),
+                       ("cameras", r"cam[ée]ra|reolink|ezviz|tapo|netatmo.?security"), ("robot", r"robo|aspi|roborock|ecovacs|dreame|tondeuse")):
+        if re.search(motif, t):
+            return cat
+    return "autre"
+
+
+def _repere(v) -> str:
+    """Vignette de l'écran autour d'un toucher (base64 de 32×32 octets gris), prise à l'enregistrement."""
+    try:
+        brut = base64.b64decode(str(v), validate=True)
+    except (ValueError, TypeError) as e:
+        raise ErreurAndroid("repère d'écran illisible") from e
+    if len(brut) != COTE_REPERE * COTE_REPERE:
+        raise ErreurAndroid("repère d'écran illisible")
+    return str(v)
+
+
+def ecart(a: bytes, b: bytes) -> float:
+    """Écart moyen entre deux vignettes (0 = identiques, 255 = opposées), luminosité moyenne compensée."""
+    if len(a) != len(b) or not a:
+        return 255.0
+    ma, mb = sum(a) / len(a), sum(b) / len(b)
+    return sum(abs((x - ma) - (y - mb)) for x, y in zip(a, b)) / len(a)
+
+
 def verifier_raccourci(r: dict) -> dict:
     """Un bouton propre : nom, appli à ouvrir (facultative) et étapes bornées. ErreurAndroid sinon."""
     nom = str(r.get("nom") or "").strip()[:60]
@@ -71,17 +111,31 @@ def verifier_raccourci(r: dict) -> dict:
     paquet = str(r.get("paquet") or "").strip()
     if paquet and not _PAQUET.match(paquet):
         raise ErreurAndroid("Appli inconnue")
+    categorie = r.get("categorie") if r.get("categorie") in CATEGORIES else deviner_categorie(nom, paquet)
     sensible = bool(INTERDITS.search(nom) or INTERDITS.search(paquet))
+    activation = False
     if sensible and r.get("etapes"):
-        raise ErreurAndroid("Alarme, serrures, portails et voiture : le bouton peut ouvrir l'appli, mais les gestes se font "
-                            "toi-même sur l'écran (pas de geste rejoué tout seul)")
+        portes = re.search(r"portail|garage|serrure|nuki|digicode|\bgate\b", f"{nom} {paquet}", re.IGNORECASE)
+        activable = not portes and bool(APPLIS_ACTIVABLES.search(nom) or APPLIS_ACTIVABLES.search(paquet) or categorie in ("alarme", "voiture"))
+        if not activable or DANGER.search(nom) or not ACTIVER.search(nom):
+            raise ErreurAndroid("Alarme et voiture : un bouton appris sert seulement à activer (« Activer l'alarme », « Verrouiller "
+                                "la voiture »). Désarmer, déverrouiller, ouvrir ou démarrer : le bouton ouvre l'appli, le geste "
+                                "c'est toi qui le fais. Portails, garages, serrures : ouverture de l'appli seulement.")
+        if not r.get("_protege", True):
+            raise ErreurAndroid("Mets d'abord un code à l'onglet Android pour créer un bouton d'alarme ou de voiture")
+        activation = True
     etapes = []
     for e in (r.get("etapes") or [])[:ETAPES_MAX]:
         t = e.get("type")
+        if activation and (t in ("texte", "lancer") or (t == "touche" and e.get("touche") not in ("retour", "accueil"))):
+            raise ErreurAndroid("Bouton d'alarme ou de voiture : seulement des touchers, des glissés et des pauses (pas de texte ni de code)")
+        if activation and t in ("toucher", "glisser") and not e.get("repere"):
+            raise ErreurAndroid("Bouton d'alarme ou de voiture : réenregistre les gestes (Bêta doit voir l'écran à chaque toucher)")
+        repere = {"repere": _repere(e["repere"])} if t in ("toucher", "glisser") and e.get("repere") else {}
         if t == "toucher":
-            etapes.append({"type": t, "x": _rel(e.get("x")), "y": _rel(e.get("y"))})
+            etapes.append({"type": t, "x": _rel(e.get("x")), "y": _rel(e.get("y")), **repere})
         elif t == "glisser":
-            etapes.append({"type": t, **{k: _rel(e.get(k)) for k in ("x1", "y1", "x2", "y2")}, "ms": int(min(3000, max(50, e.get("ms") or 300)))})
+            etapes.append({"type": t, **{k: _rel(e.get(k)) for k in ("x1", "y1", "x2", "y2")}, "ms": int(min(3000, max(50, e.get("ms") or 300))), **repere})
         elif t == "touche" and e.get("touche") in TOUCHES:
             etapes.append({"type": t, "touche": e["touche"]})
         elif t == "texte":
@@ -95,7 +149,7 @@ def verifier_raccourci(r: dict) -> dict:
     if not paquet and not etapes:
         raise ErreurAndroid("Choisis une appli ou enregistre des gestes")
     return {"id": str(r.get("id") or uuid.uuid4().hex[:8]), "nom": nom, "paquet": paquet, "etapes": etapes,
-            "icone": str(r.get("icone") or "")[:4], "ouvrir": not etapes}
+            "icone": str(r.get("icone") or "")[:4], "ouvrir": not etapes, "categorie": categorie, "activation": activation}
 
 
 def _rel(v) -> float:
@@ -142,7 +196,7 @@ class Android:
         return self.reglages.setdefault("raccourcis", [])
 
     def enregistrer(self, r: dict) -> dict:
-        propre = verifier_raccourci(r)
+        propre = verifier_raccourci({**r, "_protege": self.protege})
         self.reglages["raccourcis"] = [x for x in self.raccourcis if x["id"] != propre["id"]] + [propre]
         self._sauver()
         return propre
@@ -323,20 +377,70 @@ class Android:
         paquets = sorted({l.split(":", 1)[1].strip() for l in sortie.splitlines() if l.startswith("package:")})
         return sorted(({"paquet": p, "nom": nom_appli(p)} for p in paquets), key=lambda a: a["nom"].lower())
 
+    async def repere(self, x: float, y: float) -> bytes:
+        """Vignette 32×32 en gris de l'écran autour de (x, y) : un carré de 12 % de la largeur."""
+        png = await self._executer("exec-out", "screencap -p", timeout=12)
+        if not png.startswith(b"\x89PNG"):
+            raise ErreurAndroid("capture d'écran illisible")
+        c = "min(iw\\,ih)*0.12"
+        filtre = (f"crop={c}:{c}:max(0\\,min(iw-{c}\\,iw*{_rel(x)}-{c}/2)):max(0\\,min(ih-{c}\\,ih*{_rel(y)}-{c}/2)),"
+                  f"scale={COTE_REPERE}:{COTE_REPERE},format=gray")
+        proc = await asyncio.create_subprocess_exec(
+            self.ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "png_pipe", "-i", "pipe:0", "-vf", filtre,
+            "-f", "rawvideo", "pipe:1", stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        brut, _ = await asyncio.wait_for(proc.communicate(png), 10)
+        if len(brut) != COTE_REPERE * COTE_REPERE:
+            raise ErreurAndroid("repère d'écran impossible")
+        return brut
+
+    async def _attendre_repere(self, numero: int, x: float, y: float, attendu: str) -> None:
+        """Attend (jusqu'à ATTENTE_REPERE s) que l'écran ressemble à l'enregistrement autour du point visé."""
+        cible, fin = base64.b64decode(attendu), time.monotonic() + ATTENTE_REPERE
+        while True:
+            if ecart(await self.repere(x, y), cible) <= SEUIL_REPERE:
+                return
+            if time.monotonic() > fin:
+                raise ErreurAndroid(f"Geste {numero} : l'écran ne ressemble pas à l'enregistrement, je m'arrête "
+                                    "(rien n'a été touché à cette étape). Regarde l'onglet Android.")
+            await asyncio.sleep(0.6)
+
+    def _noter(self, r: dict, ok: bool, message: str = "") -> None:
+        journal = self.reglages.setdefault("journal", [])
+        journal.append({"nom": r["nom"], "quand": time.strftime("%Y-%m-%dT%H:%M:%S"), "ok": ok, "message": message[:200]})
+        del journal[:-30]
+        self._sauver()
+
+    @property
+    def journal(self) -> list[dict]:
+        return self.reglages.get("journal", [])
+
     async def executer(self, ident: str) -> dict:
-        """Joue un bouton : ouvre l'appli, puis rejoue les gestes enregistrés."""
+        """Joue un bouton : ouvre l'appli, puis rejoue les gestes enregistrés (vérifiés à l'image s'il y a un repère)."""
         r = next((x for x in self.raccourcis if x["id"] == ident), None)
         if not r:
             raise ErreurAndroid("Bouton introuvable")
-        r = verifier_raccourci(r)  # même si le fichier a été modifié à la main
+        r = verifier_raccourci({**r, "_protege": self.protege})  # même si le fichier a été modifié à la main
+        if not r["activation"]:
+            return await self._jouer(r)
+        try:
+            await self._jouer(r)
+        except ErreurAndroid as e:
+            self._noter(r, False, str(e))
+            raise
+        self._noter(r, True)
+        return r
+
+    async def _jouer(self, r: dict) -> dict:
         await self.connecter()
         await self.shell("input keyevent 224")  # réveille l'écran
         if r["paquet"]:
             await self.lancer(r["paquet"])
             # le temps que l'appli s'ouvre (déjà compté si l'enregistrement commence par une pause)
             await asyncio.sleep(2.5 if r["etapes"] and r["etapes"][0]["type"] != "attendre" else 0)
-        for e in r["etapes"]:
+        for numero, e in enumerate(r["etapes"], 1):
             t = e["type"]
+            if e.get("repere"):
+                await self._attendre_repere(numero, e.get("x", e.get("x1")), e.get("y", e.get("y1")), e["repere"])
             if t == "toucher":
                 await self.toucher(e["x"], e["y"])
             elif t == "glisser":

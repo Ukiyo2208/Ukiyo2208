@@ -1069,14 +1069,29 @@ async def android_etat(request: Request):
     """Appareil relié (modèle, version, taille d'écran) et boutons enregistrés ; {"verrouille": true} sans le code."""
     a = _android()
     if not a.autorise(request.headers.get("X-Android-Jeton")):
-        return {"verrouille": True, "protege": True, "raccourcis": a.raccourcis}
-    return await a.etat()
+        return {"verrouille": True, "protege": True, "raccourcis": _boutons_publics(a)}
+    return await a.etat() | {"raccourcis": _boutons_publics(a), "journal": a.journal}
+
+
+def _boutons_publics(a: android_.Android) -> list[dict]:
+    """Les boutons sans les vignettes d'écran (inutiles à la page, et plus légers)."""
+    return [r | {"etapes": [{k: v for k, v in e.items() if k != "repere"} | ({"verifie": True} if e.get("repere") else {}) for e in r["etapes"]]}
+            for r in a.raccourcis]
+
+
+@app.get("/v1/android/repere", dependencies=_ANDROID, include_in_schema=False)
+async def android_repere(x: float, y: float):
+    """Vignette de l'écran autour d'un toucher, gardée avec le geste enregistré pour vérifier l'écran au moment de le rejouer."""
+    try:
+        return {"repere": base64.b64encode(await _android().repere(x, y)).decode()}
+    except (android_.ErreurAndroid, asyncio.TimeoutError) as e:
+        raise _erreur_android(e) from e
 
 
 @app.get("/v1/android/raccourcis", dependencies=[Depends(verifier_jeton)])
 async def android_raccourcis():
     """Les boutons seulement (sans interroger l'appareil) : pour la page Maison."""
-    return {"raccourcis": _android().raccourcis, "adresse": _android().adresse}
+    return {"raccourcis": _boutons_publics(_android()), "adresse": _android().adresse, "journal": _android().journal}
 
 
 @app.put("/v1/android/adresse", dependencies=_ANDROID)
@@ -1153,7 +1168,8 @@ async def android_lancer(demande: LancerAppli):
 @app.post("/v1/android/raccourcis", dependencies=_ANDROID)
 async def android_enregistrer(raccourci: dict):
     try:
-        return _android().enregistrer(raccourci)
+        r = _android().enregistrer(raccourci)
+        return next(x for x in _boutons_publics(_android()) if x["id"] == r["id"])
     except android_.ErreurAndroid as e:
         raise _erreur_android(e) from e
 

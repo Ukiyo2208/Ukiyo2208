@@ -140,3 +140,53 @@ def test_api_verrouillee(monkeypatch, tmp_path):
         assert "input keyevent 3" in journal.read_text()
         assert c.get("/v1/android/raccourcis").status_code == 200  # les boutons restent visibles sur la page Maison
         main.etat.pop("android")
+
+
+def test_activer_l_alarme_verifie_l_ecran(tmp_path, monkeypatch):
+    import base64
+    a, journal = _appareil(tmp_path)
+    vrai_sleep = asyncio.sleep
+    monkeypatch.setattr(android.asyncio, "sleep", lambda s: vrai_sleep(0))
+    monkeypatch.setattr(android, "ATTENTE_REPERE", 0)
+    bouton_activer = bytes(range(256)) * 4
+    repere = base64.b64encode(bouton_activer).decode()
+    activer = {"nom": "Activer l'alarme", "paquet": "fr.verisure.mobile",
+               "etapes": [{"type": "toucher", "x": .5, "y": .8, "repere": repere}, {"type": "attendre", "ms": 500}]}
+    with pytest.raises(android.ErreurAndroid, match="code"):
+        a.enregistrer(activer)  # il faut un code sur l'onglet
+    a.definir_code("2468")
+    for mauvais in ({**activer, "nom": "Désactiver l'alarme"}, {**activer, "nom": "Désarmer"}, {**activer, "nom": "Ouvrir la voiture"},
+                    {**activer, "nom": "Démarrer la voiture", "paquet": "com.ford.fordpasseu"},
+                    {**activer, "etapes": [{"type": "toucher", "x": .5, "y": .8}]},  # sans photo de l'écran
+                    {**activer, "etapes": [{"type": "texte", "texte": "1234"}]},  # pas de code tapé
+                    {**activer, "nom": "Activer le portail", "paquet": "com.exemple.portail"},
+                    {**activer, "nom": "Fermer le garage", "paquet": "com.exemple.app", "categorie": "alarme"}):
+        with pytest.raises(android.ErreurAndroid):
+            a.enregistrer(mauvais)
+    r = a.enregistrer(activer)
+    assert r["activation"] and r["categorie"] == "alarme" and not r["ouvrir"]
+    assert a.enregistrer({**activer, "nom": "Verrouiller la voiture", "paquet": "com.ford.fordpasseu"})["categorie"] == "voiture"
+
+    async def ecran_identique(x, y):
+        return bouton_activer
+    monkeypatch.setattr(a, "repere", ecran_identique)
+    asyncio.run(a.executer(r["id"]))
+    assert "input tap 540 1871" in journal.read_text()
+    assert a.journal[-1]["ok"]
+
+    journal.write_text("")
+
+    async def autre_ecran(x, y):
+        return bytes(reversed(bouton_activer))
+    monkeypatch.setattr(a, "repere", autre_ecran)
+    with pytest.raises(android.ErreurAndroid, match="ne ressemble pas"):
+        asyncio.run(a.executer(r["id"]))
+    assert "input tap" not in journal.read_text()  # rien touché
+    assert not a.journal[-1]["ok"]
+
+
+def test_categories_devinees(tmp_path):
+    a, _ = _appareil(tmp_path)
+    assert a.enregistrer({"nom": "Robot", "paquet": "com.roborock.smart"})["categorie"] == "robot"
+    assert a.enregistrer({"nom": "Panneaux", "paquet": "com.enphase.envoy"})["categorie"] == "energie"
+    assert a.enregistrer({"nom": "X", "paquet": "com.exemple.app", "categorie": "clim"})["categorie"] == "clim"

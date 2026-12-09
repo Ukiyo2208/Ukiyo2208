@@ -263,7 +263,9 @@
 
 
   /* ---------- raccourcis (caméras, lumières, clim, chauffage) ---------- */
-  .raccourcis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 14px; }
+  .raccourcis { display: grid; grid-template-columns: repeat(12, 1fr); gap: 14px; margin-bottom: 14px; }
+  .raccourcis > .raccourci { grid-column: span 3; } .raccourcis > .r-alarme, .raccourcis > .r-voiture, .raccourcis > .r-energie { grid-column: span 4; }
+  .raccourci b.mot { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .raccourci { --c1: #2f8bff; --c2: #7b5bff; position: relative; display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; align-items: center;
     text-align: left; padding: 14px 16px; min-height: 92px; border-radius: 20px; border: 1px solid var(--bord); background: var(--verre);
     backdrop-filter: var(--flou); -webkit-backdrop-filter: var(--flou); overflow: hidden; transition: transform .15s, box-shadow .2s, border-color .2s; }
@@ -283,6 +285,11 @@
   .raccourci .rapide:hover { border-color: var(--c1); }
   .r-cameras { --c1: #b06bff; --c2: #ff5fa2; } .r-lumieres { --c1: #ffc43d; --c2: #ff8a3d; }
   .r-clim { --c1: #4fd1ff; --c2: #2f8bff; } .r-chauffage { --c1: #ff7a59; --c2: #ff3d6e; }
+  .r-alarme { --c1: #3ddc84; --c2: #1f9d6b; } .r-alarme.alerte-on { --c1: #ff5f6d; --c2: #ff2e63; }
+  .r-voiture { --c1: #22c1c3; --c2: #2f8bff; } .r-energie { --c1: #ffd23d; --c2: #ff9a3d; }
+  .groupe-boutons { grid-column: 1 / -1; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--doux); margin: 6px 0 -2px; }
+  .boutons-categorie { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .journal-android { font-size: 12px; margin-top: 10px; display: grid; gap: 3px; } .journal-android .ko { color: #ff8a8a; }
   .point-vif { position: absolute; top: -3px; right: -3px; width: 12px; height: 12px; border-radius: 50%; background: var(--rouge); border: 2px solid #0b1236; animation: pulse 1.6s infinite; }
   @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(255, 107, 122, 0); } 0% { box-shadow: 0 0 0 0 rgba(255, 107, 122, .6); } }
 
@@ -356,6 +363,7 @@
   }
   @media (max-width: 700px) {
     .raccourcis { grid-template-columns: 1fr 1fr; gap: 10px; }
+    .raccourcis > .raccourci, .raccourcis > .r-alarme, .raccourcis > .r-voiture { grid-column: span 1; } .raccourcis > .r-energie { grid-column: 1 / -1; }
     .raccourci { min-height: 78px; padding: 12px; gap: 2px 10px; }
     .raccourci .disque { width: 44px; height: 44px; border-radius: 13px; } .raccourci b { font-size: 18px; }
     .raccourci .rapide { position: static; grid-column: 1 / -1; justify-self: start; margin-top: 4px; }
@@ -499,17 +507,23 @@
       <div>
         <h3 class="sous-titre">Mes boutons</h3>
         <div class="boutons-applis" id="android-boutons"><div class="doux">Aucun bouton pour l'instant.</div></div>
+        <div class="journal-android doux" id="android-journal"></div>
         <div id="android-reglages">
         <h3 class="sous-titre" style="margin-top:22px">Créer un bouton</h3>
         <form class="formulaire-android" id="form-bouton-android">
           <input id="android-nom" placeholder="Nom du bouton : « Lancer le robot », « Clim chambre 22° »…" required>
           <select id="android-paquet"><option value="">Appli à ouvrir (facultatif)</option></select>
+          <select id="android-categorie"><option value="">Catégorie : automatique</option><option value="alarme">Alarme</option><option value="voiture">Voiture</option>
+            <option value="energie">Énergie</option><option value="clim">Clim</option><option value="chauffage">Chauffage</option><option value="lumieres">Lumières</option>
+            <option value="cameras">Caméras</option><option value="robot">Robot / aspirateur</option><option value="autre">Autre</option></select>
           <p class="doux" style="margin:0;font-size:13px">Puis <b>Enregistrer mes gestes</b> : touche l'écran comme d'habitude, Bêta retient chaque geste et les pauses. Le bouton les rejouera.</p>
           <div class="etapes" id="android-etapes"></div>
           <p style="display:flex;gap:8px;flex-wrap:wrap;margin:0">
             <button class="bouton secondaire" type="button" id="android-enregistrer">● Enregistrer mes gestes</button>
             <button class="bouton" id="android-creer">Créer le bouton</button></p>
-          <p class="doux" style="margin:0;font-size:12px">Alarme (Verisure), voiture (FordPass), serrures et portails : le bouton ouvre seulement l'appli ici ; les gestes, c'est toi qui les fais sur l'écran.</p>
+          <p class="doux" style="margin:0;font-size:12px">Alarme (Verisure) et voiture (FordPass) : un bouton appris sert seulement à <b>activer</b>
+            (« Activer l'alarme », « Verrouiller la voiture »). Bêta photographie l'écran à chaque toucher et, en rejouant, vérifie qu'il ressemble ;
+            sinon il s'arrête. Désarmer, déverrouiller, démarrer : le bouton ouvre l'appli, le geste c'est toi. Serrures et portails : ouverture de l'appli seulement.</p>
         </form>
         <h3 class="sous-titre" style="margin-top:22px">Applis de l'appareil</h3>
         <div class="liste-applis" id="android-applis"><span class="doux">…</span></div>
@@ -526,7 +540,7 @@
           <input id="android-nouveau-code" type="password" inputmode="numeric" placeholder="Nouveau code (4 à 12 chiffres, vide pour l'enlever)" autocomplete="new-password">
           <p style="margin:0"><button class="bouton secondaire">Enregistrer le code</button> <span class="doux" id="android-etat-code"></span></p>
           <p class="doux" style="margin:0;font-size:12px">Demandé pour voir et toucher l'écran, même depuis le Wi-Fi de la maison ; il se reverrouille après 15 minutes sans rien faire.
-            Les boutons de la page Maison restent utilisables (ceux de l'alarme et de la voiture ne font qu'ouvrir l'appli).</p>
+            Les boutons de la page Maison restent utilisables. Il faut un code pour créer un bouton d'alarme ou de voiture.</p>
         </form>
         </div>
       </div>
@@ -695,6 +709,8 @@
     toit: '<path d="M3 12l9-8 9 8M6 10v10h12V10"/>', porte: '<path d="M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M3 21h18M14 12h.01"/>',
     thermo: '<path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/>', flamme: '<path d="M12 22a7 7 0 0 0 7-7c0-4-3-6-4-10-2 2-3 4-3 6-1-1-2-2-2-4-3 3-5 6-5 8a7 7 0 0 0 7 7z"/>',
     alerte: '<path d="M12 3l10 18H2zM12 10v5M12 18h.01"/>',
+    bouclier: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+    voiture: '<path d="M5 17h14M6 17l1.5-6h9L18 17M7 17v2M17 17v2M8 13h.01M16 13h.01"/>', eclair: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
     pluie: '<path d="M7 15h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 2A3 3 0 0 0 7 15zM8 18l-1 3M12 18l-1 3M16 18l-1 3"/>',
   };
   const ico = (n, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${I[n] || ""}</svg>`;
@@ -1229,7 +1245,9 @@
   const CATEGORIES = {
     cameras: { nom: "Caméras", icone: "camera" }, lumieres: { nom: "Lumières", icone: "ampoule" },
     clim: { nom: "Clim", icone: "flocon" }, chauffage: { nom: "Chauffage", icone: "flamme" },
+    alarme: { nom: "Alarme", icone: "bouclier" }, voiture: { nom: "Voiture", icone: "voiture" }, energie: { nom: "Énergie", icone: "eclair" },
   };
+  const RE_VOITURE = /fordpass|\bford\b|voiture|\bcar\b|vehicule|tesla|renault|peugeot|kia|hyundai/;
   function categoriesDe(g) {
     const out = new Set();
     if (g.type === "camera_directe" || g.type === "camera") { out.add("cameras"); return out; }
@@ -1237,6 +1255,9 @@
     if (!p) return out;
     const d = dom(p), n = sansAccent(`${g.nom} ${g.modele || ""} ${p.id.split(".")[1]}`).replace(/_/g, " ");
     if (d === "light" || g.type === "lumiere") out.add("lumieres");
+    if (d === "alarm_control_panel" || g.type === "alarme") out.add("alarme");
+    if (RE_VOITURE.test(n)) out.add("voiture");
+    if (g.puissance || (g.entites || []).map(ent).some((x) => x && ["energy", "power"].includes(x.attr?.device_class))) out.add("energie");
     if (d === "climate") {
       const modes = p.attr?.hvac_modes || [];
       if (RE_CLIM.test(n)) out.add("clim");
@@ -1252,7 +1273,9 @@
   const moyenne = (l) => l.length ? l.reduce((x, y) => x + y, 0) / l.length : null;
   const degres = (v) => v == null ? "" : `${v.toFixed(1).replace(".", ",")} °`;
 
+  let dernierTous = [];
   function afficherRaccourcis(tous) {
+    dernierTous = tous;
     const de = (c) => tous.filter((g) => categoriesDe(g).has(c));
     const cams = de("cameras"), lum = de("lumieres").map((g) => ent(g.principal)).filter(Boolean);
     const clim = de("clim").map((g) => ent(g.principal)).filter(Boolean), chauf = de("chauffage").map((g) => ent(g.principal)).filter(Boolean);
@@ -1271,7 +1294,43 @@
       carte("clim", climOn.length, `/ ${clim.length} en marche`, dedans != null ? `Il fait ${degres(dedans)} dedans` : clim.length ? "Climatisation" : "Aucune clim", climOn.length > 0,
         climOn.length ? `<span class="rapide" role="button" data-groupe="eteindre" data-entites="${e(climOn.map((a) => a.id).join(","))}">Couper</span>` : ""),
       carte("chauffage", chaufOn.length, `/ ${chauf.length} en marche`, consigne != null ? `Consigne ${degres(consigne)}` : chauf.length ? "Radiateurs et thermostats" : "Aucun chauffage", chaufOn.length > 0),
+      carteAlarme(carte, tous), carteVoiture(carte), carteEnergie(carte),
     ].join("");
+  }
+
+  const boutonsDe = (cat) => (typeof android !== "undefined" ? android.raccourcis : []).filter((r) => r.categorie === cat);
+  const ETATS_ALARME = { armed_away: "Armée (totale)", armed_home: "Armée (partielle)", armed_night: "Armée (nuit)", armed_vacation: "Armée (vacances)",
+    armed_custom_bypass: "Armée", disarmed: "Désarmée", triggered: "Déclenchée !", arming: "Activation…", pending: "En attente…", disarming: "Désactivation…" };
+  function carteAlarme(carte, tous) {
+    const centrales = tous.filter((g) => categoriesDe(g).has("alarme")).map((g) => ent(g.principal)).filter(Boolean)
+      .concat(maison.appareils.filter((a) => dom(a) === "alarm_control_panel" && !tous.some((g) => g.principal === a.id)));
+    const a = centrales[0], armee = a && /^armed/.test(a.etat), alerte = a && a.etat === "triggered";
+    const activer = boutonsDe("alarme").find((r) => r.activation);
+    const rapide = activer && !armee ? `<span class="rapide" role="button" data-raccourci="${e(activer.id)}">${e(activer.nom)}</span>` : "";
+    const html = carte("alarme", a ? e(ETATS_ALARME[a.etat] || a.etat) : boutonsDe("alarme").length ? "Appli" : "—", "",
+      a ? a.nom : boutonsDe("alarme").length ? boutonsDe("alarme").map((r) => r.nom).join(", ") : "Aucune alarme", armee || alerte || (!a && boutonsDe("alarme").length > 0), rapide, alerte);
+    return (alerte ? html.replace("r-alarme", "r-alarme alerte-on") : html).replace("<b>", '<b class="mot">');
+  }
+  function carteVoiture(carte) {
+    const v = maison.voiture, c = v?.champs || {};
+    const verrou = c.verrou ? /^lock|verrouill/i.test(String(c.verrou.etat)) : null;
+    const niveau = c.batterie || c.carburant, pct = niveau ? nombre(niveau.etat) : null;
+    const rapide = verrou === false && c.verrou.id.startsWith("lock.") ? `<span class="rapide" role="button" data-voiture="verrouiller">Verrouiller</span>`
+      : !v && boutonsDe("voiture").find((r) => r.activation) ? `<span class="rapide" role="button" data-raccourci="${e(boutonsDe("voiture").find((r) => r.activation).id)}">Verrouiller</span>` : "";
+    if (!v && boutonsDe("voiture").length) return carte("voiture", "Appli", "", boutonsDe("voiture").map((r) => r.nom).join(", "), true, rapide).replace("<b>", '<b class="mot">');
+    return carte("voiture", pct != null ? Math.round(pct) : v ? "✓" : "—", pct != null ? "%" : "",
+      v ? [verrou === false ? "Non verrouillée" : verrou ? "Verrouillée" : "", c.position ? (c.position.etat === "home" ? "à la maison" : "partie") : ""].filter(Boolean).join(", ") || v.nom
+        : boutonsDe("voiture").length ? `${boutonsDe("voiture").length} bouton(s) Android` : "Aucune voiture", verrou !== false && !!v, rapide, verrou === false);
+  }
+  let energieCourte = null, energieInstant = 0;
+  function carteEnergie(carte) {
+    if (Date.now() - energieInstant > 300000) {
+      energieInstant = Date.now();
+      api("/v1/energie").then((d) => { energieCourte = d; afficherRaccourcis(dernierTous); }).catch(() => {});
+    }
+    const d = energieCourte, w = d?.puissance?.maintenant;
+    return carte("energie", w != null ? w.toLocaleString("fr-FR") : "—", w != null ? "W" : "",
+      d ? `Aujourd'hui ${euros(d.resume.aujourdhui.euros)} · ${kwh(d.resume.aujourdhui.kwh)}` : "Consommation", w > 0);
   }
 
   // ---------------------------------------------------------------- étages : la maison en coupe
@@ -1352,7 +1411,8 @@
     $("scenes").hidden = !!categorie;
     $("scenes").innerHTML = scenes.map((a) => `<span class="scene-partage"><button class="scene" data-act="lancer" data-id="${e(a.id)}">${ico("jouer")}${e(a.nom)}</button>${pastilleAlexa(a)}</span>`).join("")
       + (typeof android !== "undefined" ? android.raccourcis : []).map((r) => `<button class="scene appli" data-raccourci="${e(r.id)}" title="Bouton Android">${e(r.icone || "📱")} ${e(r.nom)}</button>`).join("");
-    $("extras").hidden = !!(categorie || etage);
+    $("extras").hidden = !!((categorie && categorie !== "voiture") || etage);
+    $("carte-famille").style.display = categorie === "voiture" ? "none" : "";
 
     if (categorie) remplacer($("pieces"), vueCategorie(visibles, etages));
     else remplacer($("pieces"), vuePieces(visibles));
@@ -1366,7 +1426,13 @@
   // Une catégorie (raccourci du haut) : ses appareils, étage par étage, avec « tout éteindre » par étage
   function vueCategorie(visibles, etages) {
     const choisis = visibles.filter((g) => categoriesDe(g).has(categorie));
-    if (!choisis.length) return `<div class="vide">Aucun appareil « ${e(CATEGORIES[categorie].nom)} »${etage ? ` à ${e(etage)}` : ""}.</div>`;
+    const btns = boutonsDe(categorie);
+    const tete = (btns.length ? `<div class="boutons-categorie">${btns.map((r) => `<button class="scene appli" data-raccourci="${e(r.id)}" title="${e(detailBouton(r))}">${e(r.icone || EMOJI_CAT[categorie] || "📱")} ${e(r.nom)}</button>`).join("")}</div>` : "")
+      + (categorie === "energie" ? `<p style="margin:0 0 14px"><a class="bouton secondaire" href="#energie">Voir la consommation détaillée</a></p>` : "");
+    if (!choisis.length) return tete + (categorie === "voiture" && maison.voiture ? "" : `<div class="vide">Aucun appareil « ${e(CATEGORIES[categorie].nom)} »${etage ? ` à ${e(etage)}` : ""}.</div>`);
+    return tete + vueCategorieEtages(choisis, etages);
+  }
+  function vueCategorieEtages(choisis, etages) {
     const ordre = [...new Set(choisis.map((g) => g.etage || ""))].sort((a, b) => (a === "") - (b === "") || rangEtage(b) - rangEtage(a));
     return ordre.map((n) => {
       const gs = choisis.filter((g) => (g.etage || "") === n).sort((a, b) => (a.piece || "").localeCompare(b.piece || "", "fr"));
@@ -1520,6 +1586,7 @@
       if (!fluxVivant) setTimeout(charger, 600);
       return;
     }
+    if (ev.target.closest(".rapide[data-raccourci], .rapide[data-voiture]")) return;  // action rapide d'un raccourci : pas de filtre
     const cat = ev.target.closest("[data-categorie]");
     if (cat) { categorie = categorie === cat.dataset.categorie ? "" : cat.dataset.categorie; memoire.ecrire("home_categorie", categorie); return afficher(); }
     const onglet = ev.target.closest("[data-etage]");
@@ -1907,10 +1974,19 @@
     try { android = { ...android, ...(await api("/v1/android/raccourcis")) }; } catch (_) { return; }
     afficherBoutonsAndroid();
   }
+  const NOMS_CAT = { alarme: "Alarme", voiture: "Voiture", energie: "Énergie", clim: "Clim", chauffage: "Chauffage", lumieres: "Lumières",
+    cameras: "Caméras", robot: "Robot / aspirateur", autre: "Autres" };
+  const EMOJI_CAT = { alarme: "🛡", voiture: "🚗", energie: "⚡", clim: "❄", chauffage: "🔥", lumieres: "💡", cameras: "📷", robot: "🤖", autre: "▶" };
+  const detailBouton = (r) => r.ouvrir ? "ouvre l'appli" : `${r.etapes.length} geste${r.etapes.length > 1 ? "s" : ""}${r.activation ? " · vérifiés à l'image" : ""}`;
   function afficherBoutonsAndroid() {
-    $("android-boutons").innerHTML = android.raccourcis.map((r) => `<button class="bouton-appli" data-raccourci="${e(r.id)}">
-      <span class="disque">${e(r.icone || "▶")}</span><span><b>${e(r.nom)}</b><small>${r.etapes.length} geste${r.etapes.length > 1 ? "s" : ""}</small></span>
-      <span class="suppr" role="button" data-suppr-raccourci="${e(r.id)}" aria-label="Supprimer">✕</span></button>`).join("") || `<div class="doux">Aucun bouton pour l'instant.</div>`;
+    const cats = Object.keys(NOMS_CAT).filter((c) => android.raccourcis.some((r) => (r.categorie || "autre") === c));
+    $("android-boutons").innerHTML = cats.map((c) => `<div class="groupe-boutons">${e(EMOJI_CAT[c])} ${e(NOMS_CAT[c])}</div>` + android.raccourcis.filter((r) => (r.categorie || "autre") === c)
+      .map((r) => `<button class="bouton-appli" data-raccourci="${e(r.id)}">
+      <span class="disque">${e(r.icone || EMOJI_CAT[c])}</span><span><b>${e(r.nom)}</b><small>${e(detailBouton(r))}</small></span>
+      <span class="suppr" role="button" data-suppr-raccourci="${e(r.id)}" aria-label="Supprimer">✕</span></button>`).join("")).join("") || `<div class="doux">Aucun bouton pour l'instant.</div>`;
+    const j = (android.journal || []).slice(-5).reverse();
+    $("android-journal").innerHTML = j.length ? `<b>Derniers boutons d'alarme et de voiture</b>` + j.map((x) => `<span class="${x.ok ? "" : "ko"}">${x.ok ? "✓" : "✕"}
+      ${e(new Date(x.quand).toLocaleString("fr-FR", { weekday: "short", hour: "2-digit", minute: "2-digit" }))} · ${e(x.nom)}${x.message ? ` — ${e(x.message)}` : ""}</span>`).join("") : "";
     if (vue === "maison") afficher();
   }
   function arreterImage() { clearInterval(captures); captures = null; imageAndroid.onerror = null; imageAndroid.removeAttribute("src"); }
@@ -1986,13 +2062,19 @@
       const maintenant = Date.now();
       if (enregistrement.dernier) enregistrement.etapes.push({ type: "attendre", ms: Math.max(0, Math.min(10000, maintenant - enregistrement.dernier)) });
       enregistrement.dernier = maintenant;
-      enregistrement.etapes.push(g.type === "glisser" ? { type: "glisser", x1: g.x, y1: g.y, x2: g.x2, y2: g.y2, ms: g.ms } : g);
+      const etape = g.type === "glisser" ? { type: "glisser", x1: g.x, y1: g.y, x2: g.x2, y2: g.y2, ms: g.ms } : { ...g };
+      enregistrement.etapes.push(etape);
       afficherEtapes();
+      if (["toucher", "glisser"].includes(g.type)) {  // photo de l'endroit visé AVANT le geste : Bêta vérifiera l'écran en rejouant
+        try { etape.repere = (await api(`/v1/android/repere?x=${g.x}&y=${g.y}`)).repere; } catch (_) {}
+        afficherEtapes();
+        if (enregistrement) enregistrement.dernier = Date.now();
+      }
     }
     try { await api("/v1/android/geste", { method: "POST", body: JSON.stringify(g) }); } catch (err) { if (!["401", "423"].includes(err.message)) parler(err.message); }
   }
   function afficherEtapes() {
-    const libelle = (x) => ({ toucher: "toucher", glisser: "glisser", touche: x.touche, texte: `« ${x.texte} »`, attendre: `${(x.ms / 1000).toFixed(1)} s` }[x.type]);
+    const libelle = (x) => ({ toucher: x.repere ? "toucher 👁" : "toucher", glisser: x.repere ? "glisser 👁" : "glisser", touche: x.touche, texte: `« ${x.texte} »`, attendre: `${(x.ms / 1000).toFixed(1)} s` }[x.type]);
     $("android-etapes").innerHTML = (enregistrement?.etapes || []).map((x) => `<span>${e(libelle(x))}</span>`).join("");
   }
   let appui = null;
@@ -2021,7 +2103,7 @@
     ev.preventDefault();
     const etapes = (enregistrement?.etapes || android.brouillon || []);
     try {
-      const r = await api("/v1/android/raccourcis", { method: "POST", body: JSON.stringify({ nom: $("android-nom").value, paquet: $("android-paquet").value, etapes }) });
+      const r = await api("/v1/android/raccourcis", { method: "POST", body: JSON.stringify({ nom: $("android-nom").value, paquet: $("android-paquet").value, categorie: $("android-categorie").value, etapes }) });
       android.raccourcis = [...android.raccourcis.filter((x) => x.id !== r.id), r];
       enregistrement = null; ecran.classList.remove("enregistre"); $("android-enregistrer").textContent = "● Enregistrer mes gestes";
       $("android-nom").value = ""; afficherEtapes(); afficherBoutonsAndroid(); parler(`Bouton « ${r.nom} » créé : il est aussi sur la page Maison.`);
@@ -2042,8 +2124,9 @@
     try {
       await api(`/v1/android/raccourcis/${encodeURIComponent(id)}/lancer`, { method: "POST" });
       if (r && r.ouvrir) { $("bulle").hidden = true; if (location.hash !== "#android") location.hash = "#android"; }
-      else parler(`✓ ${r ? r.nom : "Fait"}`);
+      else parler(`✓ ${r ? r.nom : "Fait"}${r && r.activation ? " (écran vérifié à chaque geste)" : ""}`);
     } catch (err) { if (!["401", "423"].includes(err.message)) parler(err.message); }
+    if (r && r.activation) chargerBoutonsAndroid();
   }
   document.addEventListener("click", async (ev) => {
     const suppr = ev.target.closest("[data-suppr-raccourci]");

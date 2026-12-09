@@ -269,8 +269,17 @@ comme scrcpy). **Créer un bouton** : choisis l'appli, « Enregistrer mes gestes
 le bouton rejoue tout (avec les pauses) et apparaît aussi à côté des scènes sur la page Maison. Pas de bouton pour
 un portail, une porte de garage, une serrure ou une alarme.
 - **Verisure, FordPass…** : connecte-toi une fois dans l'appli sur l'Android (le code SMS se tape avec le champ
-  texte), puis pilote-la en touchant l'écran dans la page. Pour ces applis (alarme, serrures, portails, voiture),
-  un bouton peut seulement *ouvrir* l'appli : les gestes se font toujours à la main, rien n'est rejoué tout seul.
+  texte), puis pilote-la en touchant l'écran dans la page. Un bouton peut **apprendre l'activation** : « Activer
+  l'alarme », « Verrouiller la voiture ». À l'enregistrement, Bêta photographie l'endroit de chaque toucher ; en
+  rejouant, il attend (8 s au plus) que l'écran ressemble à la photo avant de toucher, sinon il s'arrête sans rien
+  toucher. Pas de texte ni de code dans ces boutons, et il faut un code sur l'onglet pour les créer. Désarmer,
+  déverrouiller, ouvrir, démarrer : le bouton ouvre seulement l'appli, le geste c'est toi. Portails, garages,
+  serrures : ouverture de l'appli seulement. Les 30 derniers lancements sont notés (onglet Android).
+- **Catégories** : chaque bouton a une catégorie (alarme, voiture, énergie, clim, chauffage, lumières, caméras,
+  robot…), devinée d'après l'appli ou choisie. En haut de la page Maison, les raccourcis **Alarme** (état de la
+  centrale Home Assistant, « Activer l'alarme » en un geste), **Voiture** (FordPass dans Home Assistant ou l'appli)
+  et **Énergie** (puissance du moment et coût du jour) rejoignent caméras, lumières, clim et chauffage ; un clic
+  filtre la page et montre aussi les boutons Android de la catégorie.
 - **Code de l'onglet** (Android › Code de l'onglet) : protège l'onglet même sur le Wi-Fi de la maison. À régler
   avant de te connecter à Verisure ou FordPass. Déverrouillé 15 min (prolongé à chaque geste), 5 essais puis
   5 min de pause ; « 🔒 Verrouiller » le referme tout de suite.
@@ -290,6 +299,7 @@ un portail, une porte de garage, une serrure ou une alarme.
 | `POST /v1/android/geste` | `{"type": "toucher" \| "glisser" \| "touche" \| "texte", "x", "y", "x2", "y2", "ms", "touche", "texte"}` (positions de 0 à 1) |
 | `GET /v1/android/applis`, `POST /v1/android/lancer` | applis installées ; ouvrir `{"paquet"}` |
 | `GET/POST /v1/android/raccourcis`, `DELETE …/{id}`, `POST …/{id}/lancer` | boutons enregistrés ; jouer un bouton |
+| `GET /v1/android/repere?x=&y=` | vignette de l'écran autour d'un toucher (gardée avec le geste enregistré) |
 | `PUT /v1/android/adresse` | `{"adresse", "associer", "code"}` : relier un appareil |
 | `POST /v1/android/deverrouiller`, `POST …/verrouiller`, `PUT …/code` | `{"code"}` → jeton (en-tête `X-Android-Jeton`) ; refermer ; `{"code", "ancien"}` |
 
