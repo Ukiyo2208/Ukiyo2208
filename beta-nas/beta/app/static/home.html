@@ -293,6 +293,8 @@
   .vacances-bouton { border: 1px solid var(--bord); background: rgba(10, 18, 56, .5); border-radius: 999px; padding: 6px 14px; color: var(--doux); font-size: 13px; }
   .vacances-bouton.actif { background: linear-gradient(135deg, #22c1c3, #3ddc84); color: #fff; border-color: transparent; }
   .modes .regle { color: var(--doux); }
+  .mode-charge { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 10px; font-size: 13px; }
+  .mode-charge .segment button.actif { --c1: #3ddc84; --c2: #22c1c3; }
   /* ---------- tarif de l'électricité ---------- */
   .tarif-energie { margin: 14px 0 0; border: 1px solid var(--bord); border-radius: 14px; padding: 10px 14px; }
   .tarif-energie summary { cursor: pointer; font-weight: 600; }
@@ -1423,7 +1425,12 @@
       <div class="actions">${b.en_charge || /^suspended/i.test(b.statut) ? `<button class="bouton secondaire" data-borne="arreter">Arrêter la charge</button>`
         : b.branchee && !attente ? `<button class="bouton secondaire" data-borne="demarrer">Lancer la charge</button>` : ""}</div>
       ${attente ? `<div class="demande">🔌 <b>${b.demande.raison === "branchee" ? "Voiture branchée" : "Charge démarrée sans accord"}</b> ${depuis ? `(il y a ${depuis} min)` : ""} : accepter la charge ?
-        <span style="display:inline-flex;gap:8px;margin-left:8px"><button class="bouton" data-borne="accepter">✅ Accepter</button><button class="bouton secondaire" data-borne="refuser">❌ Refuser</button></span></div>` : ""}</div>`;
+        <span style="display:inline-flex;gap:8px;margin-left:8px"><button class="bouton" data-borne="accepter">✅ Accepter</button><button class="bouton secondaire" data-borne="refuser">❌ Refuser</button></span></div>` : ""}
+      <div class="mode-charge"><span class="doux">Quand charger :</span><span class="segment" role="group" aria-label="Mode de charge">${
+        [["normal", "🔌 Tout de suite"], ["malin", "🧠 Malin"], ["solaire", "☀️ Soleil"], ["creuses", "🌙 Heures creuses"]]
+          .map(([v, n]) => `<button data-charge="${v}" class="${(maison.modes?.charge || "normal") === v ? "actif" : ""}">${n}</button>`).join("")}</span>
+        <span class="doux aide-charge">${e({ normal: "dès que tu acceptes", malin: "au soleil s'il y en a (week-end), sinon en heures creuses",
+          solaire: "seulement avec le surplus des panneaux", creuses: "seulement en heures creuses" }[maison.modes?.charge || "normal"])}</span></div></div>`;
   }
   document.addEventListener("click", async (ev) => {
     const b = ev.target.closest("[data-borne]");
@@ -1442,7 +1449,14 @@
       <button class="vacances-bouton ${m.vacances ? "actif" : ""}" data-vacances="${m.vacances ? "non" : "oui"}">🏖 ${m.vacances ? "En vacances : on est rentrés" : "Mode vacances"}</button>`;
   }
   document.addEventListener("click", async (ev) => {
-    const s = ev.target.closest("[data-saison]"), v = ev.target.closest("[data-vacances]");
+    const s = ev.target.closest("[data-saison]"), v = ev.target.closest("[data-vacances]"), ch = ev.target.closest("[data-charge]");
+    if (ch) {
+      try {
+        const r = await api("/v1/modes", { method: "PUT", body: JSON.stringify({ charge: ch.dataset.charge }) });
+        maison.modes = r; afficherVoiture(); afficher(); if (r.texte) parler(r.texte);
+      } catch (err) { if (err.message !== "401") parler(err.message); }
+      return;
+    }
     if (!s && !v) return;
     if (v && v.dataset.vacances === "oui" && !confirm("Partir en vacances ? Chauffage en hors-gel (hiver) ou coupé (été), lumières éteintes, présence simulée le soir.")) return;
     try {

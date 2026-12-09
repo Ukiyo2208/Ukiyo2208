@@ -69,6 +69,16 @@ def maison_vide(personnes: list[dict]) -> bool:
     return bool(personnes) and all(p.get("etat") != "home" for p in personnes)
 
 
+def puissance_reseau(appareils: list[dict], general: str = "") -> float | None:
+    """Comme puissance_generale, mais négative quand la maison rend au réseau (surplus solaire)."""
+    from .energie import capteurs
+    _, puissances = capteurs(appareils, general=general)
+    for p in puissances:
+        if p["general"] and _nombre(p["etat"]) is not None:
+            return _nombre(p["etat"]) * p["facteur"]
+    return None
+
+
 def puissance_generale(appareils: list[dict], general: str = "") -> float | None:
     """Puissance tirée du réseau par toute la maison (compteur général, pince derrière le disjoncteur, Linky…) en W,
     ou None sans compteur général. Négative quand les panneaux solaires rendent au réseau : comptée 0."""
@@ -118,6 +128,7 @@ class Veille:
         self.fichier_charges = fichier_charges
         self.abonnement_w = abonnement_kva * 1000
         self.courant_max, self.prix_kwh, self.mode_cameras = courant_max, prix_kwh, mode_cameras
+        self.fin_au_debranchement = False  # charge pilotée (soleil, heures creuses) : les pauses ne coupent pas le rapport
         self.tarif = None  # tarifs.Tarif : chaque kWh de la charge compté au prix de son heure (heures creuses)
         self.heure_rappel, self.heure_coucher = heure_rappel, heure_coucher
         self.seuil_batterie, self.trajet_min = seuil_batterie, trajet_min
@@ -207,7 +218,8 @@ class Veille:
             if statut == "charging":
                 s["fin_charge"] = maintenant
             return None
-        if self._session is None or statut not in ("finishing", "available", "preparing", "unavailable", "faulted"):
+        fins = ("available", "unavailable", "faulted") if self.fin_au_debranchement else ("finishing", "available", "preparing", "unavailable", "faulted")
+        if self._session is None or statut not in fins:
             return None
         s, self._session = self._session, None
         self._compter(s, borne.get("session_kwh") or 0.0, s.get("fin_charge", maintenant))

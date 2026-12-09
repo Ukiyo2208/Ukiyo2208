@@ -412,6 +412,23 @@ voix, les notifications et le téléphone n'y ont pas accès, même avec le jeto
   ou « Avant de dormir » ouvre directement le raccourci ou l'appli. Sur Discord, le message le rappelle en texte
   (Discord n'accepte que des liens web).
 
+### Quand charger la voiture (soleil, heures creuses)
+
+Dans la vue Voiture de Bêta home (« Quand charger »), avec `/charge` sur Discord, ou à la voix (« charge solaire »,
+« charge en heures creuses », « charge maligne », « charge normale ») :
+
+- **Tout de suite** : comme avant, la borne charge dès que tu acceptes.
+- **Malin** : avec le surplus des panneaux quand la voiture est là en journée (le week-end…), sinon en heures
+  creuses (onglet Énergie › Tarif), jusqu'à `CHARGE_CIBLE` % (80). Conseillé.
+- **Soleil seulement** / **Heures creuses seulement**.
+
+Au soleil, le courant suit le surplus mesuré par le compteur général (`COMPTEUR_GENERAL`, la pince derrière le
+disjoncteur), de 6 à `BORNE_COURANT_MAX` A ; `SOLAIRE_TOLERANCE` watts (300) peuvent venir du réseau pour ne pas
+couper à chaque nuage — avec une batterie virtuelle, ils en sortent. Démarrage après 2 minutes de surplus, pause
+après 5 minutes sans ; un message à chaque changement (☀️, 🌙, ⛅, 🔋). Accepter la charge ne la lance plus tout de
+suite : c'est le mode qui choisit le moment ; « Lancer la charge » (page, voix) repasse en « Tout de suite ». Le
+rapport de fin de charge part quand la voiture est débranchée (les pauses ne le coupent pas).
+
 ### Saisons et vacances
 
 Barre sous les onglets de Bêta home (et `/saison`, `/vacances`, ou à la voix « mode été », « mode vacances », « on

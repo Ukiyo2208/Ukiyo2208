@@ -380,6 +380,13 @@ async def c_saison(inter: discord.Interaction, saison: app_commands.Choice[str] 
     await repondre(inter, lambda: actions.modes(saison=saison.value if saison else None))
 
 
+@bot.tree.command(name="charge", description="Quand charger la voiture : tout de suite, malin, au soleil, en heures creuses")
+@app_commands.choices(mode=[app_commands.Choice(name=n, value=v) for n, v in (
+    ("Tout de suite", "normal"), ("Malin : soleil, sinon heures creuses", "malin"), ("Soleil seulement", "solaire"), ("Heures creuses", "creuses"))])
+async def c_charge(inter: discord.Interaction, mode: app_commands.Choice[str] | None = None):
+    await repondre(inter, lambda: actions.modes(charge=mode.value if mode else None))
+
+
 @bot.tree.command(name="coucher", description="Le tour de la maison avant de dormir (portes, alarme, voiture, lumières)")
 async def c_coucher(inter: discord.Interaction):
     await repondre(inter, actions.coucher)

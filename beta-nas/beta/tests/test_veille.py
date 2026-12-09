@@ -342,3 +342,43 @@ def test_pince_derriere_le_disjoncteur():
     assert veille.puissance_generale(app, "sensor.shelly_pro_em_channel_1_power") == 0
     b = energie.bilan(app, {}, 0.25, "2026-12-09", general="sensor.shelly_pro_em_channel_1_power")
     assert b["puissance"]["source"] == "compteur général"
+
+
+def test_charge_maligne_soleil_et_heures_creuses():
+    from app import pilotage
+    p = pilotage.Pilote(courant_max=16, cible=80, tolerance_w=300)
+
+    def borne_(statut="Preparing", kw=0.0, courant=16):
+        return _borne(statut, kw=kw, courant=courant)
+    # normal : rien ne change
+    assert p.decider("normal", borne_(), -3000, False) == ([], None)
+    # charge refusée ou en attente : jamais lancée
+    assert p.decider("malin", borne_(), -5000, True, demande={"etat": "refusee"}) == ([], None)
+    # heures creuses : pleine puissance
+    a, avis = p.decider("malin", borne_(), 800, True, batterie=40, maintenant=0)
+    assert ("charge", True) in a and avis.titre.startswith("🌙")
+    # 80 % atteints : arrêt
+    a, avis = p.decider("malin", borne_("Charging", kw=3.7), 800, True, batterie=80, maintenant=30)
+    assert a == [("charge", False)] and avis.titre.startswith("🔋")
+    # le week-end au soleil : 2,3 kW rendus au réseau → démarrage après 2 minutes, à 11 A
+    p2 = pilotage.Pilote(16, 80, 300)
+    assert p2.decider("solaire", borne_(), -2300, False, maintenant=1000)[0] == []
+    a, avis = p2.decider("solaire", borne_(), -2300, False, maintenant=1121)
+    assert ("charge", True) in a and ("courant", 11) in a and avis.titre.startswith("☀️")
+    # nuage : la maison tire 1 kW avec la voiture à 2,5 kW → surplus 1,8 kW = 7 A, on suit
+    a, _ = p2.decider("solaire", borne_("Charging", kw=2.5, courant=11), 1000, False, maintenant=1200)
+    assert a == [("courant", 7)]
+    # plus de soleil pendant 5 minutes : pause
+    assert ("charge", False) not in p2.decider("solaire", borne_("Charging", kw=1.4, courant=6), 2500, False, maintenant=1300)[0]  # pas encore
+    a, avis = p2.decider("solaire", borne_("Charging", kw=1.4, courant=6), 2500, False, maintenant=1700)
+    assert ("charge", False) in a and avis.titre.startswith("⛅")
+    # solaire sans compteur général
+    p3 = pilotage.Pilote()
+    a, avis = p3.decider("solaire", borne_(), None, False)
+    assert a == [] and "COMPTEUR_GENERAL" in avis.message
+    # heures creuses seulement : rien en journée
+    p4 = pilotage.Pilote()
+    assert p4.decider("creuses", borne_(), -3000, False)[0] == []
+    # voix
+    assert commandes.reconnaitre("charge la voiture au soleil").action == "charge:solaire"
+    assert commandes.reconnaitre("lance la charge").type == "borne"

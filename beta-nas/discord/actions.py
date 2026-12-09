@@ -304,12 +304,14 @@ async def alarme() -> Reponse:
     return Reponse(f"{texte}\n\n{TABLETTE}", titre="🛡 Alarme", couleur=0x3DDC84)
 
 
-async def modes(saison: str | None = None, vacances: bool | None = None) -> Reponse:
-    corps = {k: v for k, v in (("saison", saison), ("vacances", vacances)) if v is not None}
+async def modes(saison: str | None = None, vacances: bool | None = None, charge: str | None = None) -> Reponse:
+    corps = {k: v for k, v in (("saison", saison), ("vacances", vacances), ("charge", charge)) if v is not None}
     r = (await _beta("PUT", "/v1/modes", json=corps)).json() if corps else (await _beta("GET", "/v1/modes")).json()
     noms = {"ete": "☀️ été (chauffage interdit)", "hiver": "❄️ hiver (clim interdite)", "libre": "libre (tout permis)"}
     champs = [("Saison", noms.get(r["saison"], r["saison"]) + (" · automatique" if r["saison_choix"] == "auto" else "")),
-              ("Vacances", "🏖 oui" if r["vacances"] else "non")]
+              ("Vacances", "🏖 oui" if r["vacances"] else "non"),
+              ("Charge de la voiture", {"normal": "🔌 tout de suite", "malin": "🧠 malin (soleil, sinon heures creuses)", "solaire": "☀️ soleil seulement",
+                                        "creuses": "🌙 heures creuses"}.get(r.get("charge", "normal"), r.get("charge", "")))]
     return Reponse(r.get("texte") or "", titre="🏠 Modes de la maison", champs=champs, couleur=0x4FD1FF)
 
 

@@ -60,6 +60,12 @@ def _reconnaitre(texte: str) -> Intention | None:
         return Intention("resume", LIBRE)
     if re.search(r"\b(derniere|dernieres|mes|des)\s+(re)?charges?\b", t) and re.search(r"\b(cout\w*|combien|prix|bilan|kwh)\b", t):
         return Intention("charges", LIBRE)
+    m = re.search(r"\b(?:mode de charge|charge|recharge|charger)\s+(?:en mode\s+|la voiture\s+)?(normale?|malin|maligne|intelligente?|solaire|au soleil|"
+                  r"(?:en |aux )?heures? creuses?)\b", t)
+    if m:
+        mot = m.group(1)
+        return Intention("modes", DOMOTIQUE, action="charge:" + ("normal" if mot.startswith("normal") else "solaire" if "sol" in mot
+                                                               else "creuses" if "creuse" in mot else "malin"))
     if re.search(r"\b(la|une)\s+(re)?charge\b|\bcharger la voiture\b|\bcharge la voiture\b|\bborne\b", t):
         if re.search(r"\b(arrete|arreter|stoppe|stop|coupe|couper|refuse|refuser|suspend)\w*", t):
             return Intention("borne", DOMOTIQUE, action="arreter")

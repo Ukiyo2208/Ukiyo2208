@@ -71,8 +71,11 @@ def refus_saison(saison: str, appareil: dict, service: str, donnees: dict) -> st
     return None
 
 
+CHARGES = ("normal", "malin", "solaire", "creuses")
+
+
 class Modes:
-    def __init__(self, fichier: Path, saison_defaut: str = "auto"):
+    def __init__(self, fichier: Path, saison_defaut: str = "auto", charge_defaut: str = "normal"):
         self.fichier = fichier
         try:
             self.donnees = json.loads(fichier.read_text(encoding="utf-8"))
@@ -80,6 +83,7 @@ class Modes:
             self.donnees = {}
         self.donnees.setdefault("saison", saison_defaut if saison_defaut in SAISONS else "auto")
         self.donnees.setdefault("vacances", {"actif": False})
+        self.donnees.setdefault("charge", charge_defaut if charge_defaut in CHARGES else "normal")
         self._simulees: dict[str, float] = {}  # lumière allumée par la simulation -> heure d'extinction
 
     def _sauver(self) -> None:
@@ -102,9 +106,21 @@ class Modes:
         self.donnees["saison"] = saison
         self._sauver()
 
+    # ------------------------------------------------------------ mode de charge de la voiture (pilotage.py)
+    @property
+    def charge(self) -> str:
+        return self.donnees["charge"]
+
+    def choisir_charge(self, mode: str) -> None:
+        if mode not in CHARGES:
+            raise ValueError("Mode de charge inconnu (normal, malin, solaire, creuses)")
+        self.donnees["charge"] = mode
+        self._sauver()
+
     def etat(self) -> dict:
         v = self.donnees["vacances"]
-        return {"saison_choix": self.choix, "saison": self.saison(), "vacances": bool(v.get("actif")), "vacances_depuis": v.get("depuis")}
+        return {"saison_choix": self.choix, "saison": self.saison(), "vacances": bool(v.get("actif")), "vacances_depuis": v.get("depuis"),
+                "charge": self.charge}
 
     # ------------------------------------------------------------ vacances
     @property

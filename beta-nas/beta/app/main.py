@@ -31,6 +31,7 @@ from . import cameras as cameras_
 from . import alertes as alertes_, android as android_, borne as borne_, commandes, confiance as confiance_, modes as modes_, veille as veille_, energie as energie_, maison, nas, notifications
 from . import resume as resume_
 from . import tarifs as tarifs_
+from . import pilotage as pilotage_
 from . import plex as plex_
 from . import stats as st
 from .homeassistant import HomeAssistant, attributs_utiles
@@ -554,8 +555,31 @@ async def _maison_brute(fraiche: bool = False) -> dict:
 def _modes() -> modes_.Modes:
     if "modes" not in etat:
         s: cfg.Settings = etat["settings"]
-        etat["modes"] = modes_.Modes(Path(s.donnees) / "modes.json", s.saison)
+        etat["modes"] = modes_.Modes(Path(s.donnees) / "modes.json", s.saison, s.charge_mode)
     return etat["modes"]
+
+
+def _pilote() -> pilotage_.Pilote:
+    if "pilote" not in etat:
+        s: cfg.Settings = etat["settings"]
+        etat["pilote"] = pilotage_.Pilote(s.borne_courant_max, s.charge_cible, s.solaire_tolerance)
+    return etat["pilote"]
+
+
+async def _piloter_charge(appareils: list[dict], b: dict | None, batterie: float | None, mode: str) -> None:
+    """Mode de charge (malin, soleil, heures creuses) : lancer, arrêter, régler le courant de la borne."""
+    _veille().fin_au_debranchement = mode != "normal"
+    actions, avis = _pilote().decider(mode, b, veille_.puissance_reseau(appareils, etat["settings"].compteur_general),
+                                      _tarif().creuse(datetime.now()), batterie, (b or {}).get("demande"))
+    appels = []
+    for quoi, valeur in actions:
+        if quoi == "courant":
+            appels.append(("number", "set_value", {"entity_id": b["entites"]["courant"], "value": valeur}))
+        else:
+            appels.append(("switch", "turn_on" if valeur else "turn_off", {"entity_id": b["entites"]["controle"]}))
+    await _services_ha(appels)
+    if avis:
+        _envoyer(veille_.Message("pilotage", avis.titre, avis.message))
 
 
 def _veille() -> veille_.Veille:
@@ -654,7 +678,10 @@ async def _veiller(maintenant: datetime | None = None) -> None:
     v = maison.voiture(donnees.get("voiture", []), etat["settings"].voiture_nom)
     b, w, modes = _borne(), _veille(), _modes()
     batterie = veille_._nombre(((v or {}).get("champs", {}).get("batterie") or {}).get("etat"))
-    courant, message = w.delestage(veille_.puissance_generale(appareils, etat["settings"].compteur_general), b)
+    await _piloter_charge(appareils, b, batterie, modes.charge)
+    # au soleil, le courant suit déjà le surplus : le délestage le remonterait à contretemps
+    courant, message = (None, None) if _pilote().phase == "soleil" else w.delestage(
+        veille_.puissance_generale(appareils, etat["settings"].compteur_general), b)
     if courant is not None and b:
         await _services_ha([("number", "set_value", {"entity_id": b["entites"]["courant"], "value": courant})])
     _envoyer(message)
@@ -737,8 +764,13 @@ async def action_bouton(ident: str, par: str = "") -> str:
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     notifications.effacer(ETIQUETTE_BORNE)
+    mode = _modes().charge
     try:
-        texte = await _commander_borne(accepter)
+        if accepter and mode != "normal":  # c'est le mode de charge qui choisit le moment
+            texte = {"malin": "elle démarrera au soleil ou en heures creuses", "solaire": "elle démarrera au prochain surplus des panneaux",
+                     "creuses": "elle démarrera en heures creuses"}[mode]
+        else:
+            texte = await _commander_borne(accepter)
     finally:
         _diffuser({"borne": _borne()})
     log.info("Borne : charge %s par %s", "acceptée" if accepter else "refusée", par or "?")
@@ -946,6 +978,7 @@ async def bouton_notification(b: Bouton):
 class ChoixModes(BaseModel):
     saison: str | None = None  # auto, ete, hiver, libre
     vacances: bool | None = None
+    charge: str | None = None  # normal, malin, solaire, creuses
 
 
 @app.get("/v1/modes", dependencies=[Depends(verifier_jeton)])
@@ -956,12 +989,24 @@ async def modes_maison():
 
 @app.put("/v1/modes", dependencies=[Depends(verifier_jeton)])
 async def changer_modes(c: ChoixModes):
-    return await _changer_modes(c.saison, c.vacances)
+    return await _changer_modes(c.saison, c.vacances, c.charge)
 
 
-async def _changer_modes(saison: str | None = None, vacances: bool | None = None) -> dict:
+async def _changer_modes(saison: str | None = None, vacances: bool | None = None, charge: str | None = None) -> dict:
     m = _modes()
     texte = []
+    if charge is not None:
+        try:
+            m.choisir_charge(charge)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        cible = f"{etat['settings'].charge_cible:.0f} %"
+        texte.append({"normal": "🔌 Charge normale : la voiture charge dès que tu acceptes.",
+                      "malin": f"🧠 Charge maligne : au soleil quand il y en a, sinon en heures creuses, jusqu'à {cible}.",
+                      "solaire": "☀️ Charge au soleil seulement (surplus des panneaux).",
+                      "creuses": f"🌙 Charge en heures creuses seulement, jusqu'à {cible}."}[charge])
+        if charge == "normal":
+            _pilote().phase = ""
     if saison is not None:
         try:
             m.choisir(saison)
@@ -1016,6 +1061,8 @@ async def action_borne(a: ActionBorne):
         return {"ok": True, "texte": await action_bouton(f"charge:{'oui' if a.action == 'accepter' else 'non'}:{d['id']}", "la page")}
     if a.action not in ("demarrer", "arreter"):
         raise HTTPException(status_code=400, detail="Action inconnue")
+    if a.action == "demarrer" and _modes().charge != "normal":
+        await _changer_modes(charge="normal")  # « Lancer la charge » : tout de suite, quel que soit le mode
     _charges.manuelle(a.action == "demarrer", "la page")
     notifications.effacer(ETIQUETTE_BORNE)
     texte = await _commander_borne(a.action == "demarrer")
@@ -1896,6 +1943,8 @@ async def _commande_nouvelle(intention: commandes.Intention) -> Resultat:
             d = _charges.actuelle()
             if d and d["etat"] == "attente":
                 return Resultat(await action_bouton(f"charge:{'oui' if intention.action == 'demarrer' else 'non'}:{d['id']}", "la voix"), "borne")
+            if intention.action == "demarrer" and _modes().charge != "normal":
+                await _changer_modes(charge="normal")  # « lance la charge » : tout de suite, quel que soit le mode
             _charges.manuelle(intention.action == "demarrer", "la voix")
             return Resultat(await _commander_borne(intention.action == "demarrer") + ".", "borne")
         if t == "alarme":
@@ -1903,7 +1952,9 @@ async def _commande_nouvelle(intention: commandes.Intention) -> Resultat:
                 return Resultat("Je ne désactive jamais l'alarme : fais-le dans l'appli Verisure (onglet Android de Bêta home).", "refus")
             return Resultat(_refus_tablette("alarme"), "refus")
         if t == "modes":
-            if intention.action in ("partir", "rentrer"):
+            if intention.action.startswith("charge:"):
+                r = await _changer_modes(charge=intention.action.split(":", 1)[1])
+            elif intention.action in ("partir", "rentrer"):
                 r = await _changer_modes(vacances=intention.action == "partir")
             else:
                 r = await _changer_modes(saison=intention.action)

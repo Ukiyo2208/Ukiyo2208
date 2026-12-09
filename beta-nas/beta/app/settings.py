@@ -116,6 +116,9 @@ class Settings:
     # Alarme et voiture hors de la tablette de la maison : ouvrir l'appli sur le téléphone. Nom du raccourci de l'app
     # Raccourcis (iPhone) et paquet de l'appli Android (vide : celui du bouton Android appris, s'il y en a un)
     # Heures pleines / heures creuses (les deux prix remplis : tarif HP/HC ; réglable aussi dans Bêta home)
+    charge_mode: str = "normal"  # normal, malin, solaire, creuses (réglable dans Bêta home)
+    charge_cible: float = 80  # % de batterie visé en mode malin / heures creuses
+    solaire_tolerance: float = 300  # W tirés du réseau permis pendant une charge solaire
     compteur_general: str = ""  # capteur de puissance (W) de toute la maison, ex. sensor.shelly_pro_em_power (vide : deviné)
     prix_kwh_hp: float = 0.0
     prix_kwh_hc: float = 0.0
@@ -206,6 +209,9 @@ def charger(chemin_config: str | None = None) -> Settings:
         voiture_trajet=int(_env("VOITURE_TRAJET", "20") or 20),
         saison=_env("SAISON", "auto").lower() or "auto",
         compteur_general=_env("COMPTEUR_GENERAL").lower(),
+        charge_mode=_env("CHARGE_MODE", "normal").lower() or "normal",
+        charge_cible=float(_env("CHARGE_CIBLE", "80") or 80),
+        solaire_tolerance=float(_env("SOLAIRE_TOLERANCE", "300") or 300),
         prix_kwh_hp=float(_env("PRIX_KWH_HP", "0").replace(",", ".") or 0),
         prix_kwh_hc=float(_env("PRIX_KWH_HC", "0").replace(",", ".") or 0),
         heures_creuses=_env("HEURES_CREUSES", "22:00-06:00"),
