@@ -1788,7 +1788,7 @@ async def _energie(fraiche: bool = False) -> dict:
     if not fraiche and _energie_cache["valeur"] and time.monotonic() - _energie_cache["instant"] < 300:
         return _energie_cache["valeur"]
     appareils = (await _maison_brute()).get("appareils", [])
-    capteurs, _ = energie_.capteurs(appareils)
+    capteurs, _ = energie_.capteurs(appareils, tous=True)  # avec la production solaire et la réinjection
     debut = (datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=31)).isoformat()
     avertissement = ""
     try:

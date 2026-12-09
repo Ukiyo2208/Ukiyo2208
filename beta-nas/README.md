@@ -333,6 +333,12 @@ derniers jours, consommation par appareil et puissance du moment. Les chiffres v
 Assistant (capteurs `energy` en kWh, `power` en W) ; un compteur général (Linky, « compteur », « total »…) est
 compté à part pour ne pas compter deux fois la maison et ses prises.
 
+**Solaire** (MyLight Systems, onduleur…) : la production et l'énergie rendue au réseau sont reconnues par leur nom
+(« solar », « production », « returned », « injection »…) et montrées à part (carte ☀️), jamais comptées comme
+consommation ; la batterie virtuelle et les taux d'autonomie sont ignorés. Avec MyLight, la consommation retenue
+est `total_grid_with_battery_consumption` (celle qui ressemble à ta facture). Ses totaux arrivent toutes les
+15 minutes : ils ne servent pas au délestage de la borne, qui a besoin d'une puissance en direct.
+
 **Tarif** (Énergie › ⚙ Tarif de l'électricité, ou `PRIX_KWH`, `PRIX_KWH_HP`, `PRIX_KWH_HC`, `HEURES_CREUSES`) :
 tarif unique ou heures pleines / heures creuses, avec une ou plusieurs plages (« 22:00-06:00 » ou « 01:30-07:30,
 12:30-14:30 »). En heures creuses, Bêta lit les statistiques heure par heure et compte chaque kWh au prix de son

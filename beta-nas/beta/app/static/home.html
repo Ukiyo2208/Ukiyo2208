@@ -1971,7 +1971,10 @@
     const carte = (titre, x) => `<div class="chiffre-energie"><span>${titre}</span><b>${euros(x.euros)}</b><small>${kwh(x.kwh)}${x.kwh_hc != null && x.kwh
       ? ` · ${Math.round(x.kwh_hc / x.kwh * 100)} % en HC` : ""}</small></div>`;
     $("chiffres-energie").innerHTML = carte("Aujourd'hui", r.aujourdhui) + carte("Hier", r.hier) + carte("Ce mois-ci", r.mois)
-      + `<div class="chiffre-energie"><span>En ce moment</span><b>${d.puissance.maintenant.toLocaleString("fr-FR")} W</b><small>${e(d.puissance.source)}</small></div>`;
+      + `<div class="chiffre-energie"><span>En ce moment</span><b>${d.puissance.maintenant.toLocaleString("fr-FR")} W</b><small>${e(d.puissance.source)}</small></div>`
+      + (d.solaire ? `<div class="chiffre-energie solaire"><span>☀️ Solaire aujourd'hui</span><b>${kwh(r.aujourdhui.production_kwh || 0)}</b>
+        <small>${d.solaire.watts ? `${d.solaire.watts.toLocaleString("fr-FR")} W en ce moment · ` : ""}${kwh(r.aujourdhui.injection_kwh || 0)} rendus au réseau
+        · ce mois-ci ${kwh(r.mois.production_kwh || 0)}</small></div>` : "");
     const max = Math.max(0.1, ...d.jours.map((j) => j.kwh));
     $("barres-energie").innerHTML = d.jours.map((j, i) => `<div class="${i === d.jours.length - 1 ? "aujourdhui" : ""}" style="height:${Math.max(1, j.kwh / max * 100)}%"
       title="${e(new Date(j.jour).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }))} : ${e(kwh(j.kwh))} · ${e(euros(j.euros))}"></div>`).join("");

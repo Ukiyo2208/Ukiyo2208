@@ -13,7 +13,12 @@ from datetime import datetime, timedelta
 
 _GENERAL = re.compile(r"linky|compteur|general|général|total|maison|grid|reseau|réseau|edf|enedis|teleinfo|téléinfo|"
                       r"house|home_energy|consommation_totale", re.I)
-_FACTEURS = {"wh": 0.001, "kwh": 1.0, "mwh": 1000.0}
+# Ce qui n'est pas de la consommation : production solaire, réinjection, batterie (virtuelle ou non)… MyLight Systems
+# nomme ses totaux « total_solar_production », « grid_returned_energy », « total_grid_with/without_battery… ».
+_PRODUCTION = re.compile(r"solar|solaire|production|photovolt|\bpv\b|_pv_|panneau", re.I)
+_INJECTION = re.compile(r"returned|injection|inject|export|surplus|revente|rendu|feed_?in", re.I)
+_A_PART = re.compile(r"without[_ ]battery|sans[_ ]batterie|msb|(?<!with[_ ])battery|(?<!avec[_ ])batterie|autonom|self_?conso|autoconso|green", re.I)
+_FACTEURS = {"wh": 0.001, "w/h": 0.001, "kwh": 1.0, "kw/h": 1.0, "mwh": 1000.0}  # « W/h » : écrit ainsi par certaines intégrations
 _FACTEURS_W = {"w": 1.0, "kw": 1000.0}
 
 
@@ -25,18 +30,37 @@ def _nombre(valeur):
         return None
 
 
-def capteurs(appareils: list[dict]) -> tuple[list[dict], list[dict]]:
-    """(capteurs d'énergie en kWh, capteurs de puissance en W) utilisables."""
+def role(a: dict) -> str:
+    """conso, production (solaire), injection (rendu au réseau) ou a_part (batterie, taux d'autonomie…)."""
+    texte = f"{a['id']} {a.get('nom', '')}"
+    if _INJECTION.search(texte):
+        return "injection"
+    if _PRODUCTION.search(texte):
+        return "production"
+    if _A_PART.search(texte):
+        return "a_part"
+    return "conso"
+
+
+def capteurs(appareils: list[dict], tous: bool = False) -> tuple[list[dict], list[dict]]:
+    """(capteurs d'énergie en kWh, capteurs de puissance en W) de consommation ; `tous` : aussi la production,
+    la réinjection et le reste (champ « role »)."""
     energie, puissance = [], []
     for a in appareils:
         if not a["id"].startswith("sensor.") or a.get("etat") in ("unavailable", "unknown"):
             continue
         at = a.get("attr") or {}
         unite = str(at.get("unit_of_measurement") or "").lower()
-        if at.get("device_class") == "energy" and unite in _FACTEURS:
-            energie.append({**a, "facteur": _FACTEURS[unite], "general": bool(_GENERAL.search(f"{a['id']} {a['nom']}"))})
-        elif at.get("device_class") == "power" and unite in _FACTEURS_W:
-            puissance.append({**a, "facteur": _FACTEURS_W[unite], "general": bool(_GENERAL.search(f"{a['id']} {a['nom']}"))})
+        classe = at.get("device_class")
+        if classe not in ("energy", "power") and not (classe is None and unite in ("w/h", "kw/h")):
+            continue
+        rl = role(a)
+        if rl != "conso" and not tous:
+            continue
+        if classe != "power" and unite in _FACTEURS:
+            energie.append({**a, "facteur": _FACTEURS[unite], "role": rl, "general": rl == "conso" and bool(_GENERAL.search(f"{a['id']} {a['nom']}"))})
+        elif classe == "power" and unite in _FACTEURS_W:
+            puissance.append({**a, "facteur": _FACTEURS_W[unite], "role": rl, "general": rl == "conso" and bool(_GENERAL.search(f"{a['id']} {a['nom']}"))})
     return energie, puissance
 
 
@@ -62,7 +86,18 @@ def bilan(appareils: list[dict], stats: dict[str, list[dict]], tarif, aujourdhui
     aujourdhui = aujourdhui or datetime.now().astimezone().date().isoformat()
     hier = (datetime.fromisoformat(aujourdhui) - timedelta(days=1)).date().isoformat()
     mois = aujourdhui[:7]
-    energie, puissance = capteurs(appareils)
+    energie, puissance = capteurs(appareils, tous=True)
+    autres = {"production": {}, "injection": {}}
+    for c in [c for c in energie if c["role"] in autres]:
+        for point in stats.get(c["id"], []):
+            change = _nombre(point.get("change"))
+            if change is not None and change >= 0:
+                j = _jour(point.get("start"))
+                autres[c["role"]][j] = autres[c["role"]].get(j, 0) + change * c["facteur"]
+    solaire = sum(_nombre(p["etat"]) * p["facteur"] for p in puissance if p["role"] == "production" and _nombre(p["etat"]) is not None)
+    a_solaire = any(c["role"] == "production" for c in energie + puissance)
+    energie = [c for c in energie if c["role"] == "conso"]
+    puissance = [p for p in puissance if p["role"] == "conso"]
 
     lignes, jours_total, jours_general = [], {}, {}
     eur_total, eur_general, hc_total, hc_general = {}, {}, {}, {}
@@ -111,11 +146,15 @@ def bilan(appareils: list[dict], stats: dict[str, list[dict]], tarif, aujourdhui
         return sum(v for j, v in carte.items() if (j.startswith(mois) if cle == "mois" else j == {"aujourdhui": aujourdhui, "hier": hier}[cle]))
 
     resume = {cle: {"kwh": round(periode(jours, cle), 2), "euros": round(periode(eur, cle), 2),
-                    **({"kwh_hc": round(periode(hc, cle), 2)} if hphc else {})} for cle in ("aujourdhui", "hier", "mois")}
+                    **({"kwh_hc": round(periode(hc, cle), 2)} if hphc else {}),
+                    **({"production_kwh": round(periode(autres["production"], cle), 2),
+                        "injection_kwh": round(periode(autres["injection"], cle), 2)} if a_solaire else {})}
+              for cle in ("aujourdhui", "hier", "mois")}
     return {"prix_kwh": tarif.moyen(), "tarif": tarif.etat(), "resume": resume, "jours": serie, "appareils": lignes,
             "puissance": {"maintenant": generale if generale is not None else sum(p["watts"] for p in puissances if not p["general"]),
                           "source": "compteur général" if generale is not None else "somme des appareils", "detail": puissances[:30]},
-            "compteur_general": bool(jours_general) or generale is not None}
+            "compteur_general": bool(jours_general) or generale is not None,
+            "solaire": {"watts": round(solaire)} if a_solaire else None}
 
 
 def points_historique(historique: list[dict], maximum: int = 240) -> list[list]:

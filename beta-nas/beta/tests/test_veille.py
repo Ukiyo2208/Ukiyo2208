@@ -309,3 +309,24 @@ def test_heures_pleines_et_creuses(tmp_path):
     m = v.suivre_charge(_borne("Finishing", session=17), 80, debut + 3 * 3600 + 60)
     assert v.charges[-1]["euros"] == round(7 * 0.27 + 10 * 0.20, 2) and v.charges[-1]["kwh_hc"] == 10
     assert "59 % en heures creuses" in m.message
+
+
+def test_mylight_solaire_et_reinjection():
+    from app import energie
+
+    def capteur(ident, unite="kWh", classe="energy", etat="100"):
+        return {"id": ident, "nom": ident.split(".")[1].replace("_", " "), "etat": etat,
+                "attr": {"device_class": classe, "unit_of_measurement": unite}}
+    app = [capteur("sensor.total_solar_production", "W/h"), capteur("sensor.grid_returned_energy", "W/h"),
+           capteur("sensor.total_grid_with_battery_consumption", "W/h"), capteur("sensor.total_grid_without_battery_consumption", "W/h"),
+           capteur("sensor.total_green_energy", "W/h"), capteur("sensor.battery_state", "kW", "power", "1.2"),
+           capteur("sensor.solar_power", "W", "power", "2300"), capteur("sensor.prise_four")]
+    assert [energie.role(a) for a in app] == ["production", "injection", "conso", "a_part", "a_part", "a_part", "production", "conso"]
+    jour = datetime(2026, 12, 9, 12).timestamp() * 1000
+    stats = {"sensor.total_solar_production": [{"start": jour, "change": 9000}], "sensor.grid_returned_energy": [{"start": jour, "change": 3000}],
+             "sensor.total_grid_with_battery_consumption": [{"start": jour, "change": 6000}],
+             "sensor.total_grid_without_battery_consumption": [{"start": jour, "change": 8000}], "sensor.prise_four": [{"start": jour, "change": 1.5}]}
+    b = energie.bilan(app, stats, 0.25, "2026-12-09")
+    r = b["resume"]["aujourdhui"]
+    assert r["kwh"] == 6 and r["production_kwh"] == 9 and r["injection_kwh"] == 3  # le solaire n'est pas de la consommation
+    assert b["solaire"] == {"watts": 2300} and b["compteur_general"]
