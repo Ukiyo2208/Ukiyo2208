@@ -189,4 +189,5 @@ def test_categories_devinees(tmp_path):
     a, _ = _appareil(tmp_path)
     assert a.enregistrer({"nom": "Robot", "paquet": "com.roborock.smart"})["categorie"] == "robot"
     assert a.enregistrer({"nom": "Panneaux", "paquet": "com.enphase.envoy"})["categorie"] == "energie"
-    assert a.enregistrer({"nom": "X", "paquet": "com.exemple.app", "categorie": "clim"})["categorie"] == "clim"
+    assert a.enregistrer({"nom": "X", "paquet": "com.exemple.app", "categorie": "clim"})["categorie"] == "climat"
+    assert a.enregistrer({"nom": "Clim", "paquet": "com.daikin.onecta"})["categorie"] == "climat"

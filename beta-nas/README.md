@@ -276,7 +276,7 @@ un portail, une porte de garage, une serrure ou une alarme.
   déverrouiller, ouvrir, démarrer : le bouton ouvre seulement l'appli, le geste c'est toi. Portails, garages,
   serrures : ouverture de l'appli seulement. Les 30 derniers lancements sont notés (onglet Android).
 - **Catégories** : chaque bouton a une catégorie (alarme, voiture, énergie, clim, chauffage, lumières, caméras,
-  robot…), devinée d'après l'appli ou choisie. En haut de la page Maison, les raccourcis **Alarme** (état de la
+  robot…), devinée d'après l'appli ou choisie (clim et chauffage forment une seule catégorie). En haut de la page Maison, les raccourcis **Alarme** (état de la
   centrale Home Assistant, « Activer l'alarme » en un geste), **Voiture** (FordPass dans Home Assistant ou l'appli)
   et **Énergie** (puissance du moment et coût du jour) rejoignent caméras, lumières, clim et chauffage ; un clic
   filtre la page et montre aussi les boutons Android de la catégorie.
@@ -302,6 +302,28 @@ un portail, une porte de garage, une serrure ou une alarme.
 | `GET /v1/android/repere?x=&y=` | vignette de l'écran autour d'un toucher (gardée avec le geste enregistré) |
 | `PUT /v1/android/adresse` | `{"adresse", "associer", "code"}` : relier un appareil |
 | `POST /v1/android/deverrouiller`, `POST …/verrouiller`, `PUT …/code` | `{"code"}` → jeton (en-tête `X-Android-Jeton`) ; refermer ; `{"code", "ancien"}` |
+
+**Borne de recharge (OCPP)** : avec l'intégration OCPP de Home Assistant (github.com/lbbrhzn/ocpp), la borne
+apparaît dans le raccourci **Voiture** (statut, puissance, kWh de la charge) et dans sa vue (Lancer / Arrêter la
+charge). **Accord avant chaque charge** : quand la voiture est branchée (statut « Preparing »), Bêta envoie
+« 🔌 Voiture branchée — Accepter la charge ? » avec les boutons **Accepter** et **Refuser** :
+- sur l'appli Home Assistant du téléphone (destination `ha:mobile_app_…` dans `NOTIFICATIONS`) : touche le
+  bouton dans la notification ;
+- sur Discord (`discord-bot` dans `NOTIFICATIONS`) : boutons sous le message, réservés à `DISCORD_UTILISATEURS` ;
+- sur la page (raccourci Voiture).
+La première réponse compte (les autres disent « déjà acceptée par… ») ; sans réponse en 30 minutes, rien ne se
+lance. Accepter allume l'interrupteur « Charge control » de la borne (démarrage à distance OCPP). Pour que la borne
+attende l'accord, désactive la charge libre (« free vend », « plug & charge », badge non obligatoire) dans ses
+réglages : sinon elle démarre seule, Bêta demande quand même, et « Refuser » arrête la charge. Il faut le flux en
+direct de Home Assistant (`HA_TOKEN` d'un compte administrateur). `BORNE_DEMANDER=non` pour ne plus demander.
+
+| API | Rôle |
+|---|---|
+| `POST /v1/borne` | `{"action": "accepter" \| "refuser" \| "demarrer" \| "arreter"}` |
+| `POST /v1/bouton` | `{"id": "charge:oui:<demande>", "par"}` : réponse à un bouton de notification (bot Discord) |
+
+**Raccourcis du haut** : caméras, lumières, **clim et chauffage** (réunis : en marche, température dedans, « Tout
+couper »), alarme, voiture et borne, énergie.
 
 **Courbes** : dans la fiche d'un appareil (« ⋯ »), chaque capteur chiffré a sa courbe des 24 dernières heures.
 

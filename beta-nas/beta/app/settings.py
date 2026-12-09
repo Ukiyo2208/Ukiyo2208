@@ -104,6 +104,8 @@ class Settings:
     donnees: str = "/data"  # ce que Bêta enregistre (choix des appareils visibles par Alexa…)
     voiture_motif: str = "fordpass"  # entités de la voiture dans Home Assistant (leur identifiant contient ce mot)
     voiture_nom: str = "Voiture"
+    borne_motif: str = "charger|borne|wallbox|ocpp|evse"  # borne de recharge OCPP (mots dans les identifiants)
+    borne_demander: bool = True  # demander l'accord (notification Accepter / Refuser) quand la voiture est branchée
     plex_url: str = ""  # ex : http://192.168.68.91:32400
     plex_token: str = ""
     # À la maison (adresse du réseau local), la page et l'API ne demandent pas de jeton
@@ -174,6 +176,8 @@ def charger(chemin_config: str | None = None) -> Settings:
         android_adb=_env("ANDROID_ADB"),
         voiture_motif=_env("VOITURE_MOTIF", Settings.voiture_motif),
         voiture_nom=_env("VOITURE_NOM", Settings.voiture_nom),
+        borne_motif=_env("BORNE_MOTIF", Settings.borne_motif),
+        borne_demander=_env("BORNE_DEMANDER", "oui").strip().lower() not in ("non", "0", "false", "no"),
         plex_url=_env("PLEX_URL").rstrip("/"),
         plex_token=_env("PLEX_TOKEN"),
         acces_local_libre=_env("BETA_LOCAL_LIBRE", "oui").lower() not in ("non", "false", "0", "no"),

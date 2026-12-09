@@ -291,10 +291,10 @@ class HomeAssistant:
             raise RuntimeError(message.get("error", {}).get("message", "refus"))
         return message["result"]
 
-    async def suivre(self, rappel, pret=None) -> None:
+    async def suivre(self, rappel, pret=None, action=None) -> None:
         """Changements d'état en temps réel (WebSocket, comme l'interface de Home Assistant) : rappel(événement)
-        pour chaque « state_changed », et rappel(None) quand les pièces ou appareils changent. Rend la main
-        quand la connexion tombe."""
+        pour chaque « state_changed », et rappel(None) quand les pièces ou appareils changent ; action(identifiant)
+        quand on touche un bouton d'une notification de l'appli Home Assistant. Rend la main quand la connexion tombe."""
         from websockets.asyncio.client import connect
 
         adresse = re.sub(r"^http", "ws", self.url.rstrip("/")) + "/api/websocket"
@@ -306,6 +306,8 @@ class HomeAssistant:
             await ws.send(json.dumps({"id": 1, "type": "subscribe_events", "event_type": "state_changed"}))
             for i, ev in enumerate(("area_registry_updated", "device_registry_updated", "entity_registry_updated"), 2):
                 await ws.send(json.dumps({"id": i, "type": "subscribe_events", "event_type": ev}))
+            if action:
+                await ws.send(json.dumps({"id": 5, "type": "subscribe_events", "event_type": "mobile_app_notification_action"}))
             if pret:
                 pret()
             async for brut in ws:
@@ -313,7 +315,10 @@ class HomeAssistant:
                 if message.get("type") != "event":
                     continue
                 event = message.get("event") or {}
-                if event.get("event_type") == "state_changed":
+                if event.get("event_type") == "mobile_app_notification_action":
+                    if action:
+                        action(str((event.get("data") or {}).get("action") or ""))
+                elif event.get("event_type") == "state_changed":
                     rappel((event.get("data") or {}).get("new_state") or {"entity_id": (event.get("data") or {}).get("entity_id"), "supprime": True})
                 else:
                     self.oublier_pieces()

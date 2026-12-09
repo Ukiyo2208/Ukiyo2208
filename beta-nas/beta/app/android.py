@@ -43,7 +43,7 @@ INTERDITS = re.compile(r"portail|garage|serrure|verrou|\block\b|unlock|alarm|des
 DANGER = re.compile(r"d[ée]s|d[ée]v|unlock|disarm|\boff\b|ouvr|open|d[ée]marr|start|arr[eê]t|coup|stop|eteind|éteind", re.IGNORECASE)
 ACTIVER = re.compile(r"activ|\barm|verrouill|\block|ferm|prot[eé]g|total|partiel|nuit|absent", re.IGNORECASE)
 APPLIS_ACTIVABLES = re.compile(r"alarm|verisure|ajax|somfy.?protect|fordpass|\bford\b|voiture|\bcar\b", re.IGNORECASE)
-CATEGORIES = ("alarme", "voiture", "energie", "clim", "chauffage", "lumieres", "cameras", "robot", "autre")
+CATEGORIES = ("alarme", "voiture", "energie", "climat", "lumieres", "cameras", "robot", "autre")
 COTE_REPERE, SEUIL_REPERE, ATTENTE_REPERE = 32, 22.0, 8.0  # vignette 32×32 en gris ; écart moyen toléré ; secondes
 DUREE_DEVERROUILLAGE = 15 * 60  # secondes sans rien faire avant que l'écran se reverrouille
 ESSAIS_MAX, PAUSE_ESSAIS = 5, 300
@@ -76,8 +76,8 @@ def nom_appli(paquet: str) -> str:
 def deviner_categorie(nom: str, paquet: str) -> str:
     t = f"{nom} {paquet}".lower()
     for cat, motif in (("alarme", r"alarm|verisure|ajax|somfy|s[ée]curit"), ("voiture", r"ford|voiture|\bcar\b|tesla|renault|peugeot|kia|hyundai"),
-                       ("energie", r"[ée]nergi|linky|edf|enphase|solaire|watt|charge"), ("clim", r"clim|daikin|midea|split"),
-                       ("chauffage", r"chauff|radiat|thermo|netatmo.?energy|tado"), ("lumieres", r"hue|lumi|lamp|ampoule"),
+                       ("energie", r"[ée]nergi|linky|edf|enphase|solaire|watt|charge"),
+                       ("climat", r"clim|daikin|midea|split|chauff|radiat|thermo|netatmo.?energy|tado"), ("lumieres", r"hue|lumi|lamp|ampoule"),
                        ("cameras", r"cam[ée]ra|reolink|ezviz|tapo|netatmo.?security"), ("robot", r"robo|aspi|roborock|ecovacs|dreame|tondeuse")):
         if re.search(motif, t):
             return cat
@@ -111,7 +111,8 @@ def verifier_raccourci(r: dict) -> dict:
     paquet = str(r.get("paquet") or "").strip()
     if paquet and not _PAQUET.match(paquet):
         raise ErreurAndroid("Appli inconnue")
-    categorie = r.get("categorie") if r.get("categorie") in CATEGORIES else deviner_categorie(nom, paquet)
+    categorie = {"clim": "climat", "chauffage": "climat"}.get(r.get("categorie"), r.get("categorie"))  # anciens boutons
+    categorie = categorie if categorie in CATEGORIES else deviner_categorie(nom, paquet)
     sensible = bool(INTERDITS.search(nom) or INTERDITS.search(paquet))
     activation = False
     if sensible and r.get("etapes"):

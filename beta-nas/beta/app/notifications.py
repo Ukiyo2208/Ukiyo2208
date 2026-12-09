@@ -62,8 +62,11 @@ def type_de(destination: str) -> str:
     return "webhook"
 
 
-def requete(destination: str, titre: str, message: str, lien: str = "") -> urllib.request.Request:
-    """La requête HTTP à envoyer pour une destination (séparée de l'envoi pour être testée)."""
+def requete(destination: str, titre: str, message: str, lien: str = "", boutons: list[dict] | None = None,
+            etiquette: str = "") -> urllib.request.Request:
+    """La requête HTTP à envoyer pour une destination (séparée de l'envoi pour être testée).
+    boutons : [{"id", "titre"}] : boutons d'action dans l'appli Home Assistant et sur le bot Discord ; la réponse
+    revient à Bêta (événement mobile_app_notification_action, ou POST /v1/bouton par le bot)."""
     destination = _filtre(destination)[0]
     genre = type_de(destination)
     if genre == "home_assistant":
@@ -72,13 +75,17 @@ def requete(destination: str, titre: str, message: str, lien: str = "") -> urlli
         corps = {"title": titre, "message": message}
         if lien:
             corps["data"] = {"url": lien, "clickAction": lien}  # iPhone et Android : ouvre la page
+        if boutons:
+            corps.setdefault("data", {})["actions"] = [{"action": b["id"], "title": b["titre"]} for b in boutons]
+        if etiquette:
+            corps.setdefault("data", {})["tag"] = etiquette  # une nouvelle notification remplace l'ancienne
         return _json(url, corps, {"Authorization": f"Bearer {os.environ.get('HA_TOKEN', '')}"})
     if genre == "discord":
         texte = f"**{titre}**\n{message}" + (f"\n{lien}" if lien else "")
         return _json(destination, {"content": texte[:1900], "username": "Bêta"})
     if genre == "discord_bot":
         url = os.environ.get("DISCORD_BOT_URL", "http://discord:8803").rstrip("/") + "/notifier"
-        return _json(url, {"titre": titre, "message": message, "lien": lien},
+        return _json(url, {"titre": titre, "message": message, "lien": lien, **({"boutons": boutons} if boutons else {})},
                      {"Authorization": f"Bearer {os.environ.get('BETA_TOKEN', '')}"})
     if genre == "ntfy":
         # Publication en JSON (accents compris) : https://ntfy.sh/sujet -> POST https://ntfy.sh {"topic": "sujet"}
@@ -127,12 +134,12 @@ def pour_niveau(liste: list[str], niveau: str) -> list[str]:
 
 
 def envoyer_maintenant(titre: str, message: str, lien: str = "", liste: list[str] | None = None,
-                       niveau: str = "info") -> dict[str, str]:
+                       niveau: str = "info", boutons: list[dict] | None = None, etiquette: str = "") -> dict[str, str]:
     """Envoie à chaque destination concernée ; renvoie {destination: "ok" ou l'erreur}."""
     resultats = {}
     for d in pour_niveau(destinations() if liste is None else liste, niveau):
         try:
-            with urllib.request.urlopen(requete(d, titre, message, lien), timeout=15):
+            with urllib.request.urlopen(requete(d, titre, message, lien, boutons, etiquette), timeout=15):
                 pass
             resultats[d] = "ok"
         except Exception as e:  # une destination en panne ne doit rien casser
@@ -141,11 +148,31 @@ def envoyer_maintenant(titre: str, message: str, lien: str = "", liste: list[str
     return resultats
 
 
-def envoyer(titre: str, message: str, niveau: str = "info", lien: str | None = None) -> None:
+def envoyer(titre: str, message: str, niveau: str = "info", lien: str | None = None, boutons: list[dict] | None = None,
+            etiquette: str = "") -> None:
     if not destinations():
         return
     lien = os.environ.get("BETA_LIEN", "") if lien is None else lien  # page ouverte en touchant l'alerte
-    threading.Thread(target=envoyer_maintenant, args=(titre, message, lien, None, niveau), daemon=True).start()
+    threading.Thread(target=envoyer_maintenant, args=(titre, message, lien, None, niveau, boutons, etiquette), daemon=True).start()
+
+
+def effacer(etiquette: str) -> None:
+    """Retire de l'appli Home Assistant une notification déjà traitée (même étiquette)."""
+    liste = [d for d in destinations() if type_de(d) == "home_assistant"]
+    if not liste:
+        return
+
+    def travail():
+        for d in liste:
+            service = _filtre(d)[0].removeprefix("ha:").removeprefix("notify.")
+            url = f"{os.environ.get('HA_URL', 'http://host.docker.internal:8123').rstrip('/')}/api/services/notify/{service}"
+            try:
+                with urllib.request.urlopen(_json(url, {"message": "clear_notification", "data": {"tag": etiquette}},
+                                                  {"Authorization": f"Bearer {os.environ.get('HA_TOKEN', '')}"}), timeout=15):
+                    pass
+            except Exception as e:  # noqa: BLE001
+                log.info("Notification non retirée : %s", e)
+    threading.Thread(target=travail, daemon=True).start()
 
 
 def resume() -> list[str]:

@@ -58,6 +58,9 @@ def reseau(monkeypatch):
             return httpx.Response(200, json={"label": "Paperasse", "detail": "Lecture en cours", "link": "#/paperasse"})
         if chemin == "/api/v1/ext/video":
             return httpx.Response(200, json={"ids": ["x"]})
+        if chemin == "/v1/bouton":
+            corps = json.loads(req.content)
+            return httpx.Response(200, json={"ok": True, "texte": f"✅ Charge acceptée par {corps['par']} ({corps['id']})"})
         return httpx.Response(404, json={"detail": "inconnu"})
 
     vrai = httpx.AsyncClient
@@ -119,3 +122,14 @@ def test_notifications_dans_le_salon(monkeypatch):
             await c.post("/notifier", json={"titre": "📦 Colis livré", "message": "Casque"}, headers={"Authorization": "Bearer secret"})
     asyncio.run(scenario())
     assert envoyes == [("@here", "💧 Fuite d'eau", "Cuisine"), (None, "📦 Colis livré", "Casque")]
+
+
+def test_boutons_de_notification(reseau):
+    async def scenario():
+        vue = bot.boutons([{"id": "charge:oui:0a1b2c3d", "titre": "✅ Accepter"}, {"id": "charge:non:0a1b2c3d", "titre": "❌ Refuser"}])
+        return [(b.custom_id, b.style, b.label) for b in vue.children], bot.boutons([])
+    liste, rien = asyncio.run(scenario())
+    assert rien is None
+    assert liste[0][0] == "beta:charge:oui:0a1b2c3d" and liste[0][1] == bot.discord.ButtonStyle.success
+    assert liste[1][1] == bot.discord.ButtonStyle.danger and all(len(c) <= 100 for c, _, _ in liste)
+    assert asyncio.run(actions.bouton("charge:oui:0a1b2c3d", "bastien")) == "✅ Charge acceptée par bastien (charge:oui:0a1b2c3d)"

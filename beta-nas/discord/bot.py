@@ -104,9 +104,45 @@ class Bot(discord.Client):
                     cibles.append(await self.fetch_user(ident))
                 except discord.HTTPException:
                     pass
+        vue = boutons(d.get("boutons") or [])
         for c in cibles:
-            await c.send(content="@here" if urgent and SALON else None, embed=e)
+            await c.send(content="@here" if urgent and SALON else None, embed=e, **({"view": vue} if vue else {}))
         return web.json_response({"ok": True, "envoyes": len(cibles)})
+
+    async def on_interaction(self, inter: discord.Interaction):
+        """Bouton d'une notification (« Accepter la charge »…) : la réponse part à Bêta, le message est mis à jour.
+        Marche aussi après un redémarrage du bot (rien n'est gardé en mémoire)."""
+        if inter.type != discord.InteractionType.component:
+            return
+        ident = str((inter.data or {}).get("custom_id") or "")
+        if not ident.startswith(PREFIXE_BOUTON):
+            return
+        if not autorise(inter):
+            await inter.response.send_message("Tu n'as pas accès à Bêta.", ephemeral=True)
+            return
+        await inter.response.defer()
+        try:
+            texte = await actions.bouton(ident.removeprefix(PREFIXE_BOUTON), prenom(inter) or inter.user.display_name)
+        except Exception as e:  # noqa: BLE001  (déjà décidée, Bêta arrêté…)
+            texte = f"⚠️ {e}"
+        e = inter.message.embeds[0] if inter.message and inter.message.embeds else discord.Embed(title="Bêta")
+        e.add_field(name="Réponse", value=texte[:1024], inline=False)
+        await inter.edit_original_response(embed=e, view=None)
+
+
+PREFIXE_BOUTON = "beta:"
+
+
+def boutons(liste: list[dict]) -> discord.ui.View | None:
+    """[{"id", "titre"}] → boutons Discord (vert pour « oui », rouge pour « non »)."""
+    if not liste:
+        return None
+    vue = discord.ui.View(timeout=None)
+    for b in liste[:5]:
+        ident = str(b.get("id") or "")[:90]
+        style = discord.ButtonStyle.success if ":oui:" in ident else discord.ButtonStyle.danger if ":non:" in ident else discord.ButtonStyle.secondary
+        vue.add_item(discord.ui.Button(label=str(b.get("titre") or "OK")[:80], style=style, custom_id=PREFIXE_BOUTON + ident))
+    return vue
 
 
 bot = Bot()

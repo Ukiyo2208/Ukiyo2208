@@ -28,7 +28,7 @@ from pydantic import BaseModel
 
 from . import settings as cfg
 from . import cameras as cameras_
-from . import alertes as alertes_, android as android_, commandes, energie as energie_, maison, nas, notifications
+from . import alertes as alertes_, android as android_, borne as borne_, commandes, energie as energie_, maison, nas, notifications
 from . import resume as resume_
 from . import plex as plex_
 from . import stats as st
@@ -538,7 +538,74 @@ async def _maison_brute(fraiche: bool = False) -> dict:
         index.update({p["id"]: p for p in valeur.get("personnes", [])})
         index.update({v["id"]: v for v in valeur.get("voiture", [])})
         _maison_cache.update(valeur=valeur, index=index, instant=time.monotonic())
+        _verifier_borne()
     return _maison_cache["valeur"]
+
+
+# ---------------------------------------------------------------- borne de recharge (OCPP) : accord avant la charge
+_charges = borne_.Demandes()
+ETIQUETTE_BORNE = "beta-borne"
+
+
+def _borne() -> dict | None:
+    valeur = _maison_cache["valeur"]
+    if not valeur:
+        return None
+    b = borne_.borne(valeur.get("appareils", []), etat["settings"].borne_motif)
+    return b and b | {"demande": _charges.actuelle()}
+
+
+def _verifier_borne() -> None:
+    """Statut de la borne relu : voiture branchée (ou charge démarrée sans accord) → demande Accepter / Refuser."""
+    b = _borne()
+    if not b:
+        return
+    d = _charges.observer(b["statut"])
+    if d and etat["settings"].borne_demander:
+        titre = "🔌 Voiture branchée" if d["raison"] == "branchee" else "🔌 Charge démarrée"
+        message = ("Accepter la charge sur la borne ?" if d["raison"] == "branchee"
+                   else "La borne a démarré une charge sans accord. Laisser charger ? « Refuser » l'arrête.")
+        notifications.envoyer(titre, message, boutons=[{"id": f"charge:oui:{d['id']}", "titre": "✅ Accepter"},
+                                                       {"id": f"charge:non:{d['id']}", "titre": "❌ Refuser"}],
+                              etiquette=ETIQUETTE_BORNE)
+        log.info("Borne : demande d'accord envoyée (%s)", d["raison"])
+    _diffuser({"borne": _borne()})
+
+
+async def _commander_borne(accepter: bool) -> str:
+    b = _borne()
+    try:
+        cmd = borne_.commande(b, accepter)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    if cmd:
+        await etat["routeur"].ha.service(*cmd)
+    return ("Charge lancée" if cmd else "La voiture charge déjà") if accepter else ("Charge arrêtée" if cmd else "Pas de charge en cours")
+
+
+async def action_bouton(ident: str, par: str = "") -> str:
+    """Un bouton de notification touché (appli Home Assistant, Discord) : décide la demande de charge."""
+    m = borne_.BOUTON.match(ident or "")
+    if not m:
+        raise HTTPException(status_code=404, detail="Bouton inconnu")
+    accepter = m.group(1) == "oui"
+    try:
+        _charges.decider(m.group(2), accepter, par)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    notifications.effacer(ETIQUETTE_BORNE)
+    try:
+        texte = await _commander_borne(accepter)
+    finally:
+        _diffuser({"borne": _borne()})
+    log.info("Borne : charge %s par %s", "acceptée" if accepter else "refusée", par or "?")
+    return f"{'✅ Charge acceptée' if accepter else '❌ Charge refusée'}{' par ' + par if par else ''} : {texte.lower()}."
+
+
+def _action_ha(ident: str) -> None:
+    if borne_.BOUTON.match(ident):
+        tache = asyncio.get_running_loop().create_task(action_bouton(ident, "l'appli Home Assistant"))
+        tache.add_done_callback(lambda t: t.cancelled() or not t.exception() or log.info("Bouton de notification : %s", t.exception()))
 
 
 def _diffuser(message: dict) -> None:
@@ -571,6 +638,9 @@ def _changement(nouveau: dict | None) -> None:
             _diffuser({"recharger": True})
         return
     connu["etat"] = nouveau.get("state")
+    if domaine in ("sensor", "switch", "number") and re.search(etat["settings"].borne_motif or borne_.MOTIF, eid, re.IGNORECASE):
+        connu["attr"] = attributs_utiles(attr)
+        _verifier_borne()
     if domaine == "person":
         connu.update(lat=attr.get("latitude"), lon=attr.get("longitude"), precision=attr.get("gps_accuracy"))
         return _diffuser({"personne": connu})
@@ -599,7 +669,7 @@ async def _flux_en_boucle() -> None:
 
     while True:
         try:
-            await etat["routeur"].ha.suivre(_changement, pret)
+            await etat["routeur"].ha.suivre(_changement, pret, _action_ha)
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001 — Home Assistant redémarre, réseau coupé…
@@ -655,7 +725,7 @@ async def etat_maison(tout: bool = False):
                  "sensor", "binary_sensor", "scene")]
     return {"appareils": liste, "groupes": groupes, "personnes": donnees.get("personnes", []), "meteo": donnees.get("meteo"),
             "domicile": donnees.get("domicile"), "avertissement": donnees.get("avertissement", ""),
-            "voiture": maison.voiture(donnees.get("voiture", []), etat["settings"].voiture_nom),
+            "voiture": maison.voiture(donnees.get("voiture", []), etat["settings"].voiture_nom), "borne": _borne(),
             "compte": {"entites": len(toutes), "appareils": len(donnees.get("appareils_ha", {})), "tuiles": len(groupes),
                        "techniques": sum(1 for a in toutes if a.get("technique"))}}
 
@@ -685,6 +755,39 @@ async def flux_maison(request: Request):
 
     return StreamingResponse(generer(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+class Bouton(BaseModel):
+    id: str
+    par: str = ""
+
+
+@app.post("/v1/bouton", dependencies=[Depends(verifier_jeton)])
+async def bouton_notification(b: Bouton):
+    """Réponse à un bouton de notification (bot Discord) : « charge:oui:<demande> » ou « charge:non:<demande> »."""
+    return {"ok": True, "texte": await action_bouton(b.id, b.par)}
+
+
+class ActionBorne(BaseModel):
+    action: str  # accepter, refuser (la demande en cours), demarrer, arreter
+
+
+@app.post("/v1/borne", dependencies=[Depends(verifier_jeton)])
+async def action_borne(a: ActionBorne):
+    """Borne de recharge depuis la page : répondre à la demande, ou lancer / arrêter la charge."""
+    await _maison_brute()
+    d = _charges.actuelle()
+    if a.action in ("accepter", "refuser"):
+        if not d or d["etat"] != "attente":
+            raise HTTPException(status_code=409, detail="Pas de demande de charge en attente")
+        return {"ok": True, "texte": await action_bouton(f"charge:{'oui' if a.action == 'accepter' else 'non'}:{d['id']}", "la page")}
+    if a.action not in ("demarrer", "arreter"):
+        raise HTTPException(status_code=400, detail="Action inconnue")
+    _charges.manuelle(a.action == "demarrer", "la page")
+    notifications.effacer(ETIQUETTE_BORNE)
+    texte = await _commander_borne(a.action == "demarrer")
+    _diffuser({"borne": _borne()})
+    return {"ok": True, "texte": texte}
 
 
 class ActionVoiture(BaseModel):

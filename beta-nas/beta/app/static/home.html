@@ -262,9 +262,9 @@
   ol { padding-left: 20px; } ol li { margin: 4px 0; }
 
 
-  /* ---------- raccourcis (caméras, lumières, clim, chauffage) ---------- */
+  /* ---------- raccourcis (caméras, lumières, clim et chauffage, alarme, voiture et borne, énergie) ---------- */
   .raccourcis { display: grid; grid-template-columns: repeat(12, 1fr); gap: 14px; margin-bottom: 14px; }
-  .raccourcis > .raccourci { grid-column: span 3; } .raccourcis > .r-alarme, .raccourcis > .r-voiture, .raccourcis > .r-energie { grid-column: span 4; }
+  .raccourcis > .raccourci { grid-column: span 4; }
   .raccourci b.mot { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .raccourci { --c1: #2f8bff; --c2: #7b5bff; position: relative; display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; align-items: center;
     text-align: left; padding: 14px 16px; min-height: 92px; border-radius: 20px; border: 1px solid var(--bord); background: var(--verre);
@@ -284,7 +284,14 @@
     background: rgba(0, 0, 0, .3); color: var(--texte); }
   .raccourci .rapide:hover { border-color: var(--c1); }
   .r-cameras { --c1: #b06bff; --c2: #ff5fa2; } .r-lumieres { --c1: #ffc43d; --c2: #ff8a3d; }
-  .r-clim { --c1: #4fd1ff; --c2: #2f8bff; } .r-chauffage { --c1: #ff7a59; --c2: #ff3d6e; }
+  .r-clim, .r-climat { --c1: #4fd1ff; --c2: #2f8bff; } .r-chauffage, .r-climat.chaud { --c1: #ff7a59; --c2: #ff3d6e; }
+  .borne { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 16px; align-items: center; padding: 16px; margin-bottom: 14px; }
+  .borne .disque { width: 54px; height: 54px; border-radius: 16px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, #22c1c3, #2f8bff); }
+  .borne.charge .disque { background: linear-gradient(135deg, #3ddc84, #1fa463); } .borne .disque svg { width: 26px; height: 26px; }
+  .borne h3 { margin: 0; font-size: 17px; } .borne .chiffres { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--doux); }
+  .borne .actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  .borne .demande { grid-column: 1 / -1; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(255, 211, 77, .5); background: rgba(255, 211, 77, .08); font-size: 14px; }
+  @media (max-width: 800px) { .borne { grid-template-columns: auto 1fr; } .borne .actions { grid-column: 1 / -1; justify-content: flex-start; } }
   .r-alarme { --c1: #3ddc84; --c2: #1f9d6b; } .r-alarme.alerte-on { --c1: #ff5f6d; --c2: #ff2e63; }
   .r-voiture { --c1: #22c1c3; --c2: #2f8bff; } .r-energie { --c1: #ffd23d; --c2: #ff9a3d; }
   .groupe-boutons { grid-column: 1 / -1; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--doux); margin: 6px 0 -2px; }
@@ -363,7 +370,7 @@
   }
   @media (max-width: 700px) {
     .raccourcis { grid-template-columns: 1fr 1fr; gap: 10px; }
-    .raccourcis > .raccourci, .raccourcis > .r-alarme, .raccourcis > .r-voiture { grid-column: span 1; } .raccourcis > .r-energie { grid-column: 1 / -1; }
+    .raccourcis > .raccourci { grid-column: span 1; }
     .raccourci { min-height: 78px; padding: 12px; gap: 2px 10px; }
     .raccourci .disque { width: 44px; height: 44px; border-radius: 13px; } .raccourci b { font-size: 18px; }
     .raccourci .rapide { position: static; grid-column: 1 / -1; justify-self: start; margin-top: 4px; }
@@ -514,7 +521,7 @@
           <input id="android-nom" placeholder="Nom du bouton : « Lancer le robot », « Clim chambre 22° »…" required>
           <select id="android-paquet"><option value="">Appli à ouvrir (facultatif)</option></select>
           <select id="android-categorie"><option value="">Catégorie : automatique</option><option value="alarme">Alarme</option><option value="voiture">Voiture</option>
-            <option value="energie">Énergie</option><option value="clim">Clim</option><option value="chauffage">Chauffage</option><option value="lumieres">Lumières</option>
+            <option value="energie">Énergie</option><option value="climat">Clim et chauffage</option><option value="lumieres">Lumières</option>
             <option value="cameras">Caméras</option><option value="robot">Robot / aspirateur</option><option value="autre">Autre</option></select>
           <p class="doux" style="margin:0;font-size:13px">Puis <b>Enregistrer mes gestes</b> : touche l'écran comme d'habitude, Bêta retient chaque geste et les pauses. Le bouton les rejouera.</p>
           <div class="etapes" id="android-etapes"></div>
@@ -674,6 +681,7 @@
   let sansPieceOuvert = false;
   let toutAfficher = memoire.lire("home_tout") === "1";
   let categorie = memoire.lire("home_categorie") || "";
+  if (categorie === "clim" || categorie === "chauffage") categorie = "climat";  // anciens raccourcis, réunis
   let fluxVivant = false;
   let jetonAndroid = (() => { try { return sessionStorage.getItem("android_jeton") || ""; } catch (_) { return ""; } })();
 
@@ -1244,10 +1252,10 @@
   const RE_CHAUFF = /radiateur|chauffage|chauffe(?!.?eau)|thermostat|poele|plancher|fil.?pilote|convecteur|seche.?serviette|pompe a chaleur|\bpac\b/;
   const CATEGORIES = {
     cameras: { nom: "Caméras", icone: "camera" }, lumieres: { nom: "Lumières", icone: "ampoule" },
-    clim: { nom: "Clim", icone: "flocon" }, chauffage: { nom: "Chauffage", icone: "flamme" },
+    climat: { nom: "Clim et chauffage", icone: "thermo" },
     alarme: { nom: "Alarme", icone: "bouclier" }, voiture: { nom: "Voiture", icone: "voiture" }, energie: { nom: "Énergie", icone: "eclair" },
   };
-  const RE_VOITURE = /fordpass|\bford\b|voiture|\bcar\b|vehicule|tesla|renault|peugeot|kia|hyundai/;
+  const RE_VOITURE = /fordpass|\bford\b|voiture|\bcar\b|vehicule|tesla|renault|peugeot|kia|hyundai|charger|borne|wallbox|ocpp|evse/;
   function categoriesDe(g) {
     const out = new Set();
     if (g.type === "camera_directe" || g.type === "camera") { out.add("cameras"); return out; }
@@ -1267,6 +1275,7 @@
         if (modes.includes("heat") || modes.includes("heat_cool") || !modes.length) out.add("chauffage");
       }
     } else if (["switch", "input_boolean", "select", "number", "water_heater"].includes(d) && d !== "water_heater" && RE_CHAUFF.test(n)) out.add("chauffage");
+    if (out.has("clim") || out.has("chauffage")) out.add("climat");
     return out;
   }
   const allume = (a) => a && !["off", "unavailable", "unknown", "closed", "standby"].includes(a.etat);
@@ -1291,14 +1300,22 @@
       carte("cameras", cams.length + camerasDirectes.length, "caméras", mouvement ? "Mouvement détecté" : "Tout est calme", true, "", mouvement),
       carte("lumieres", lumOn.length, `/ ${lum.length} allumées`, lumOn.length ? lumOn.slice(0, 3).map((a) => a.nom).join(", ") : "Tout est éteint", lumOn.length > 0,
         lumOn.length ? `<span class="rapide" role="button" data-groupe="eteindre" data-entites="${e(lumOn.map((a) => a.id).join(","))}">Tout éteindre</span>` : ""),
-      carte("clim", climOn.length, `/ ${clim.length} en marche`, dedans != null ? `Il fait ${degres(dedans)} dedans` : clim.length ? "Climatisation" : "Aucune clim", climOn.length > 0,
-        climOn.length ? `<span class="rapide" role="button" data-groupe="eteindre" data-entites="${e(climOn.map((a) => a.id).join(","))}">Couper</span>` : ""),
-      carte("chauffage", chaufOn.length, `/ ${chauf.length} en marche`, consigne != null ? `Consigne ${degres(consigne)}` : chauf.length ? "Radiateurs et thermostats" : "Aucun chauffage", chaufOn.length > 0),
+      carteClimat(carte, clim, chauf, climOn, chaufOn, dedans, consigne),
       carteAlarme(carte, tous), carteVoiture(carte), carteEnergie(carte),
     ].join("");
   }
 
-  const boutonsDe = (cat) => (typeof android !== "undefined" ? android.raccourcis : []).filter((r) => r.categorie === cat);
+  const catBouton = (r) => ["clim", "chauffage"].includes(r.categorie) ? "climat" : r.categorie || "autre";
+  const boutonsDe = (cat) => (typeof android !== "undefined" ? android.raccourcis : []).filter((r) => catBouton(r) === cat);
+  function carteClimat(carte, clim, chauf, climOn, chaufOn, dedans, consigne) {
+    const tous = [...new Set([...clim, ...chauf])], allumes = [...new Set([...climOn, ...chaufOn])];
+    const mode = climOn.length && chaufOn.length ? `${climOn.length} clim · ${chaufOn.length} chauffage` : climOn.length ? "Clim en marche" : chaufOn.length ? `Chauffage${consigne != null ? " · consigne " + degres(consigne) : ""}` : "";
+    const sous = [dedans != null ? `Il fait ${degres(dedans)} dedans` : "", mode].filter(Boolean).join(" · ") || (tous.length ? "Tout est coupé" : "Aucune clim ni chauffage");
+    const html = carte("climat", allumes.length, `/ ${tous.length} en marche`, sous, allumes.length > 0,
+      allumes.length ? `<span class="rapide" role="button" data-groupe="eteindre" data-entites="${e(allumes.map((a) => a.id).join(","))}">Tout couper</span>` : "");
+    // le disque prend la couleur de ce qui tourne : bleu pour la clim, orange pour le chauffage
+    return chaufOn.length && !climOn.length ? html.replace("r-climat", "r-climat chaud") : html;
+  }
   const ETATS_ALARME = { armed_away: "Armée (totale)", armed_home: "Armée (partielle)", armed_night: "Armée (nuit)", armed_vacation: "Armée (vacances)",
     armed_custom_bypass: "Armée", disarmed: "Désarmée", triggered: "Déclenchée !", arming: "Activation…", pending: "En attente…", disarming: "Désactivation…" };
   function carteAlarme(carte, tous) {
@@ -1311,7 +1328,17 @@
       a ? a.nom : boutonsDe("alarme").length ? boutonsDe("alarme").map((r) => r.nom).join(", ") : "Aucune alarme", armee || alerte || (!a && boutonsDe("alarme").length > 0), rapide, alerte);
     return (alerte ? html.replace("r-alarme", "r-alarme alerte-on") : html).replace("<b>", '<b class="mot">');
   }
+  const kwFr = (v) => `${v.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} kW`;
   function carteVoiture(carte) {
+    const b = maison.borne;
+    if (b && (b.branchee || b.demande?.etat === "attente")) {  // la borne passe devant tant que la voiture est branchée
+      const attente = b.demande?.etat === "attente";
+      const v = maison.voiture, niveau = v && (v.champs.batterie || v.champs.carburant), pct = niveau ? nombre(niveau.etat) : null;
+      const sous = [b.libelle, b.en_charge && b.kw != null ? kwFr(b.kw) : "", b.session_kwh != null && b.en_charge ? `${b.session_kwh.toLocaleString("fr-FR")} kWh` : ""].filter(Boolean).join(" · ");
+      const rapide = attente ? `<span class="rapide" role="button" data-borne="accepter">Accepter la charge</span>`
+        : b.en_charge ? `<span class="rapide" role="button" data-borne="arreter">Arrêter</span>` : "";
+      return carte("voiture", pct != null ? Math.round(pct) : "🔌", pct != null ? "%" : "", sous, true, rapide, attente || b.en_charge);
+    }
     const v = maison.voiture, c = v?.champs || {};
     const verrou = c.verrou ? /^lock|verrouill/i.test(String(c.verrou.etat)) : null;
     const niveau = c.batterie || c.carburant, pct = niveau ? nombre(niveau.etat) : null;
@@ -1319,9 +1346,35 @@
       : !v && boutonsDe("voiture").find((r) => r.activation) ? `<span class="rapide" role="button" data-raccourci="${e(boutonsDe("voiture").find((r) => r.activation).id)}">Verrouiller</span>` : "";
     if (!v && boutonsDe("voiture").length) return carte("voiture", "Appli", "", boutonsDe("voiture").map((r) => r.nom).join(", "), true, rapide).replace("<b>", '<b class="mot">');
     return carte("voiture", pct != null ? Math.round(pct) : v ? "✓" : "—", pct != null ? "%" : "",
-      v ? [verrou === false ? "Non verrouillée" : verrou ? "Verrouillée" : "", c.position ? (c.position.etat === "home" ? "à la maison" : "partie") : ""].filter(Boolean).join(", ") || v.nom
+      v ? [verrou === false ? "Non verrouillée" : verrou ? "Verrouillée" : "", c.position ? (c.position.etat === "home" ? "à la maison" : "partie") : "",
+        b ? `borne ${b.libelle.toLowerCase()}` : ""].filter(Boolean).join(", ") || v.nom
+        : b ? `Borne : ${b.libelle}`
         : boutonsDe("voiture").length ? `${boutonsDe("voiture").length} bouton(s) Android` : "Aucune voiture", verrou !== false && !!v, rapide, verrou === false);
   }
+  function blocBorne() {
+    const b = maison.borne;
+    if (!b) return "";
+    const attente = b.demande?.etat === "attente";
+    const depuis = attente ? Math.max(0, Math.round((Date.now() / 1000 - b.demande.debut) / 60)) : 0;
+    const chiffres = [b.kw != null && b.en_charge ? `⚡ ${kwFr(b.kw)}` : "", b.session_kwh != null ? `🔋 ${b.session_kwh.toLocaleString("fr-FR")} kWh cette charge` : "",
+      b.courant_max != null ? `max ${b.courant_max} A` : ""].filter(Boolean).map((x) => `<span>${e(x)}</span>`).join("");
+    const fin = { acceptee: "acceptée", refusee: "refusée", expiree: "sans réponse", annulee: "voiture débranchée" }[b.demande?.etat];
+    return `<div class="borne verre ${b.en_charge ? "charge" : ""}"><span class="disque">${ico("eclair")}</span>
+      <div><h3>Borne de recharge · ${e(b.libelle)}</h3><div class="chiffres">${chiffres || "<span>OCPP</span>"}</div>
+        ${fin ? `<div class="doux" style="font-size:12px;margin-top:4px">Dernière demande : ${e(fin)}${b.demande.par ? " par " + e(b.demande.par) : ""}</div>` : ""}</div>
+      <div class="actions">${b.en_charge || /^suspended/i.test(b.statut) ? `<button class="bouton secondaire" data-borne="arreter">Arrêter la charge</button>`
+        : b.branchee && !attente ? `<button class="bouton secondaire" data-borne="demarrer">Lancer la charge</button>` : ""}</div>
+      ${attente ? `<div class="demande">🔌 <b>${b.demande.raison === "branchee" ? "Voiture branchée" : "Charge démarrée sans accord"}</b> ${depuis ? `(il y a ${depuis} min)` : ""} : accepter la charge ?
+        <span style="display:inline-flex;gap:8px;margin-left:8px"><button class="bouton" data-borne="accepter">✅ Accepter</button><button class="bouton secondaire" data-borne="refuser">❌ Refuser</button></span></div>` : ""}</div>`;
+  }
+  document.addEventListener("click", async (ev) => {
+    const b = ev.target.closest("[data-borne]");
+    if (!b) return;
+    ev.stopPropagation();
+    try { parler((await api("/v1/borne", { method: "POST", body: JSON.stringify({ action: b.dataset.borne }) })).texte); }
+    catch (err) { if (err.message !== "401") parler(err.message); }
+    if (!fluxVivant) charger();
+  }, true);
   let energieCourte = null, energieInstant = 0;
   function carteEnergie(carte) {
     if (Date.now() - energieInstant > 300000) {
@@ -1428,8 +1481,9 @@
     const choisis = visibles.filter((g) => categoriesDe(g).has(categorie));
     const btns = boutonsDe(categorie);
     const tete = (btns.length ? `<div class="boutons-categorie">${btns.map((r) => `<button class="scene appli" data-raccourci="${e(r.id)}" title="${e(detailBouton(r))}">${e(r.icone || EMOJI_CAT[categorie] || "📱")} ${e(r.nom)}</button>`).join("")}</div>` : "")
-      + (categorie === "energie" ? `<p style="margin:0 0 14px"><a class="bouton secondaire" href="#energie">Voir la consommation détaillée</a></p>` : "");
-    if (!choisis.length) return tete + (categorie === "voiture" && maison.voiture ? "" : `<div class="vide">Aucun appareil « ${e(CATEGORIES[categorie].nom)} »${etage ? ` à ${e(etage)}` : ""}.</div>`);
+      + (categorie === "energie" ? `<p style="margin:0 0 14px"><a class="bouton secondaire" href="#energie">Voir la consommation détaillée</a></p>` : "")
+      + (categorie === "voiture" ? blocBorne() : "");
+    if (!choisis.length) return tete + (categorie === "voiture" && (maison.voiture || maison.borne) ? "" : `<div class="vide">Aucun appareil « ${e(CATEGORIES[categorie].nom)} »${etage ? ` à ${e(etage)}` : ""}.</div>`);
     return tete + vueCategorieEtages(choisis, etages);
   }
   function vueCategorieEtages(choisis, etages) {
@@ -1519,6 +1573,7 @@
     }
     if (m.personne) { const p = maison.personnes.find((x) => x.id === m.personne.id); if (p) Object.assign(p, m.personne); planifierRendu(); }
     if (m.meteo) { maison.meteo = m.meteo; planifierRendu(); }
+    if ("borne" in m) { maison.borne = m.borne; planifierRendu(); }
     for (const c of m.changements || []) recevoir(c);
   }
   async function suivreFlux() {
@@ -1974,13 +2029,13 @@
     try { android = { ...android, ...(await api("/v1/android/raccourcis")) }; } catch (_) { return; }
     afficherBoutonsAndroid();
   }
-  const NOMS_CAT = { alarme: "Alarme", voiture: "Voiture", energie: "Énergie", clim: "Clim", chauffage: "Chauffage", lumieres: "Lumières",
+  const NOMS_CAT = { alarme: "Alarme", voiture: "Voiture", energie: "Énergie", climat: "Clim et chauffage", lumieres: "Lumières",
     cameras: "Caméras", robot: "Robot / aspirateur", autre: "Autres" };
-  const EMOJI_CAT = { alarme: "🛡", voiture: "🚗", energie: "⚡", clim: "❄", chauffage: "🔥", lumieres: "💡", cameras: "📷", robot: "🤖", autre: "▶" };
+  const EMOJI_CAT = { alarme: "🛡", voiture: "🚗", energie: "⚡", climat: "🌡", lumieres: "💡", cameras: "📷", robot: "🤖", autre: "▶" };
   const detailBouton = (r) => r.ouvrir ? "ouvre l'appli" : `${r.etapes.length} geste${r.etapes.length > 1 ? "s" : ""}${r.activation ? " · vérifiés à l'image" : ""}`;
   function afficherBoutonsAndroid() {
-    const cats = Object.keys(NOMS_CAT).filter((c) => android.raccourcis.some((r) => (r.categorie || "autre") === c));
-    $("android-boutons").innerHTML = cats.map((c) => `<div class="groupe-boutons">${e(EMOJI_CAT[c])} ${e(NOMS_CAT[c])}</div>` + android.raccourcis.filter((r) => (r.categorie || "autre") === c)
+    const cats = Object.keys(NOMS_CAT).filter((c) => android.raccourcis.some((r) => catBouton(r) === c));
+    $("android-boutons").innerHTML = cats.map((c) => `<div class="groupe-boutons">${e(EMOJI_CAT[c])} ${e(NOMS_CAT[c])}</div>` + android.raccourcis.filter((r) => catBouton(r) === c)
       .map((r) => `<button class="bouton-appli" data-raccourci="${e(r.id)}">
       <span class="disque">${e(r.icone || EMOJI_CAT[c])}</span><span><b>${e(r.nom)}</b><small>${e(detailBouton(r))}</small></span>
       <span class="suppr" role="button" data-suppr-raccourci="${e(r.id)}" aria-label="Supprimer">✕</span></button>`).join("")).join("") || `<div class="doux">Aucun bouton pour l'instant.</div>`;

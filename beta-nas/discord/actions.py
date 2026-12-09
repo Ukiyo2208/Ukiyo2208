@@ -224,3 +224,9 @@ async def envoyer_fichier(nom: str, contenu: bytes, destination: str = "auto") -
                      data={"dest": destination, "source": "discord"})).json()
     return Reponse(f"**{nom}** → {r.get('label') or 'NAS'}" + (f" · {r['detail']}" if r.get("detail") else ""),
                    titre="📁 Sur le NAS", lien=f"{TOOL_LIEN}/{r['link']}" if TOOL_LIEN and r.get("link") else "")
+
+
+async def bouton(ident: str, par: str = "") -> str:
+    """Un bouton de notification touché sur Discord (accepter ou refuser la charge…) : Bêta décide et répond."""
+    r = await _beta("POST", "/v1/bouton", json={"id": ident, "par": par or ""})
+    return r.json().get("texte") or "OK"
