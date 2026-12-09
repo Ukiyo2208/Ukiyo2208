@@ -263,7 +263,7 @@ services:
     restart: unless-stopped
 
   # Bot Discord de Bêta (COMPOSE_PROFILES=…,discord) : commandes /beta, /maison, /camera, /colis, /agenda, /courses,
-  # /energie, /telecharger, /envoyer… et les notifications dans un salon (« discord-bot » dans NOTIFICATIONS).
+  # /energie, /borne, /voiture, /alarme, /vacances, /saison, /coucher, /telecharger, /envoyer…, un salon pour parler à Bêta Nova sans « / » et les notifications dans un salon (« discord-bot » dans NOTIFICATIONS).
   discord:
     profiles: ["discord"]
     build: ./discord
@@ -273,6 +273,7 @@ services:
       - DISCORD_TOKEN=${DISCORD_TOKEN:-}
       - DISCORD_SALON=${DISCORD_SALON:-}
       - DISCORD_UTILISATEURS=${DISCORD_UTILISATEURS:-}
+      - DISCORD_SALON_IA=${DISCORD_SALON_IA:-}
       - BETA_URL=http://beta:8800
       - BETA_TOKEN=${BETA_TOKEN}
       - BETA_TOOL_URL=http://beta-tool:8080

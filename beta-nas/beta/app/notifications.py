@@ -63,7 +63,7 @@ def type_de(destination: str) -> str:
 
 
 def requete(destination: str, titre: str, message: str, lien: str = "", boutons: list[dict] | None = None,
-            etiquette: str = "") -> urllib.request.Request:
+            etiquette: str = "", camera: str = "") -> urllib.request.Request:
     """La requête HTTP à envoyer pour une destination (séparée de l'envoi pour être testée).
     boutons : [{"id", "titre"}] : boutons d'action dans l'appli Home Assistant et sur le bot Discord ; la réponse
     revient à Bêta (événement mobile_app_notification_action, ou POST /v1/bouton par le bot)."""
@@ -79,13 +79,16 @@ def requete(destination: str, titre: str, message: str, lien: str = "", boutons:
             corps.setdefault("data", {})["actions"] = [{"action": b["id"], "title": b["titre"]} for b in boutons]
         if etiquette:
             corps.setdefault("data", {})["tag"] = etiquette  # une nouvelle notification remplace l'ancienne
+        if camera:
+            corps.setdefault("data", {})["image"] = f"/api/camera_proxy/{camera}"  # image de la caméra dans la notification
         return _json(url, corps, {"Authorization": f"Bearer {os.environ.get('HA_TOKEN', '')}"})
     if genre == "discord":
         texte = f"**{titre}**\n{message}" + (f"\n{lien}" if lien else "")
         return _json(destination, {"content": texte[:1900], "username": "Bêta"})
     if genre == "discord_bot":
         url = os.environ.get("DISCORD_BOT_URL", "http://discord:8803").rstrip("/") + "/notifier"
-        return _json(url, {"titre": titre, "message": message, "lien": lien, **({"boutons": boutons} if boutons else {})},
+        return _json(url, {"titre": titre, "message": message, "lien": lien, **({"boutons": boutons} if boutons else {}),
+                           **({"camera": camera} if camera else {})},
                      {"Authorization": f"Bearer {os.environ.get('BETA_TOKEN', '')}"})
     if genre == "ntfy":
         # Publication en JSON (accents compris) : https://ntfy.sh/sujet -> POST https://ntfy.sh {"topic": "sujet"}
@@ -134,12 +137,12 @@ def pour_niveau(liste: list[str], niveau: str) -> list[str]:
 
 
 def envoyer_maintenant(titre: str, message: str, lien: str = "", liste: list[str] | None = None,
-                       niveau: str = "info", boutons: list[dict] | None = None, etiquette: str = "") -> dict[str, str]:
+                       niveau: str = "info", boutons: list[dict] | None = None, etiquette: str = "", camera: str = "") -> dict[str, str]:
     """Envoie à chaque destination concernée ; renvoie {destination: "ok" ou l'erreur}."""
     resultats = {}
     for d in pour_niveau(destinations() if liste is None else liste, niveau):
         try:
-            with urllib.request.urlopen(requete(d, titre, message, lien, boutons, etiquette), timeout=15):
+            with urllib.request.urlopen(requete(d, titre, message, lien, boutons, etiquette, camera), timeout=15):
                 pass
             resultats[d] = "ok"
         except Exception as e:  # une destination en panne ne doit rien casser
@@ -149,11 +152,11 @@ def envoyer_maintenant(titre: str, message: str, lien: str = "", liste: list[str
 
 
 def envoyer(titre: str, message: str, niveau: str = "info", lien: str | None = None, boutons: list[dict] | None = None,
-            etiquette: str = "") -> None:
+            etiquette: str = "", camera: str = "") -> None:
     if not destinations():
         return
     lien = os.environ.get("BETA_LIEN", "") if lien is None else lien  # page ouverte en touchant l'alerte
-    threading.Thread(target=envoyer_maintenant, args=(titre, message, lien, None, niveau, boutons, etiquette), daemon=True).start()
+    threading.Thread(target=envoyer_maintenant, args=(titre, message, lien, None, niveau, boutons, etiquette, camera), daemon=True).start()
 
 
 def effacer(etiquette: str) -> None:

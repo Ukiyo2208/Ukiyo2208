@@ -346,6 +346,51 @@ Bêta Tool relié (`BETA_TOOL_JETON`) et la personne reconnue : « ajoute du lai
 « rappelle-moi d'appeler le garage demain à 9h », « rendez-vous chez le dentiste mardi à 14h »,
 « qu'est-ce que j'ai demain ? », « où en sont mes colis ? », « combien j'ai dépensé ce mois-ci ? ».
 
+### La veille de la maison (toutes les 30 s, avec `HA_TOKEN`)
+
+Les messages partent sur Discord (`discord-bot` dans `NOTIFICATIONS`, conseillé : gratuit et sans limite) et, si
+tu veux, sur l'appli Home Assistant (`ha:mobile_app_…`). Les boutons des messages marchent pareil des deux côtés ;
+ils ne font que des choses sûres (allumer, verrouiller, accepter la charge) : jamais déverrouiller, désarmer ni
+ouvrir un portail.
+
+- **Délestage de la borne** : si la maison dépasse 95 % de l'abonnement (`ABONNEMENT_KVA`), Bêta baisse le courant
+  de la borne (`number.*maximum_current` d'OCPP, jusqu'à 6 A) au lieu de faire sauter le disjoncteur ; il le
+  remonte de 2 A en 2 A quand la maison redescend sous 75 % pendant 2 minutes. Il faut un compteur général
+  (Linky, « compteur », « total »…).
+- **Rapport de fin de charge** : énergie, durée, coût (`PRIX_KWH`), batterie avant/après ; gardé dans
+  `data/beta/charges.json`, la liste est dans l'onglet Énergie (« Recharges de la voiture »).
+- **Rappel du soir** (`RAPPEL_CHARGE_HEURE`) : batterie sous `RAPPEL_CHARGE_SEUIL` % et voiture pas branchée.
+- **Caméras** : sonnette (« 🔔 On sonne », la caméra s'affiche en grand sur la page et la tablette), livreur
+  (« 📦 Livreur à la porte » si un colis est attendu dans Bêta Tool), personne dehors ou maison vide
+  (`PRESENCE_CAMERAS`), avec la photo et les boutons « 💡 Allumer les lumières » et « 🔕 Taire 1 h ». Capteurs
+  reconnus : `binary_sensor.*person*`, `*visitor*`/`*doorbell*`, `*package*`, `*motion*`, et les entités `event.*`
+  de sonnette (Reolink, UniFi Protect…).
+- **Voiture pas verrouillée** la nuit (après `COUCHER_HEURE`) ou quand tout le monde est parti, avec un bouton
+  « 🔒 Verrouiller ».
+- **Coucher** (`COUCHER_HEURE`, ou « tout est fermé ? » / `/coucher`) : portes et fenêtres ouvertes, alarme, voiture,
+  lumières encore allumées, charge ; boutons « Activer l'alarme » (raccourci Android appris), « Verrouiller la
+  voiture », « Tout éteindre ».
+- **Préchauffage** : 15 min avant de partir au prochain rendez-vous de l'agenda (Bêta Tool ; heure du rendez-vous
+  moins `VOITURE_TRAJET`), s'il fait moins de 5 °C (hors été) ou plus de 27 °C (hors hiver), un message propose
+  « 🚗 Préchauffer » (démarrage à distance FordPass).
+
+### Saisons et vacances
+
+Barre sous les onglets de Bêta home (et `/saison`, `/vacances`, ou à la voix « mode été », « mode vacances », « on
+est rentrés ») : **Été** refuse le chauffage, **Hiver** refuse la clim (page, voix, Discord), **Auto** choisit
+selon le mois (`SAISON`), **Libre** n'interdit rien. **Vacances** : en hiver les chauffages passent en hors-gel
+(12 °C), sinon clim et chauffage coupés ; lumières éteintes ; le soir (19 h–23 h 30), quelques lumières du séjour
+s'allument et s'éteignent au hasard ; un résumé part à 20 h. « On est rentrés » remet les réglages d'avant.
+
+### Tablette murale
+
+Ouvre `http://IP_DU_NAS:8800/home/?mural` sur la tablette : grandes tuiles, sans les menus, l'écran reste allumé,
+et la caméra de la sonnette s'affiche en grand quand on sonne (se ferme toute seule après 90 s).
+
+**Commandes vocales de la maison** : « lance la charge », « arrête la charge », « combien m'ont coûté les
+recharges ? », « active l'alarme » (jamais la désactiver), « mode vacances », « on est rentrés », « mode été /
+hiver / auto / libre », « tour de la maison » ou « tout est fermé ? ».
+
 | API | Rôle |
 |---|---|
 | `GET /v1/energie` | bilan énergie (gardé 5 min, `?fraiche=1` pour recalculer) |
@@ -353,6 +398,10 @@ Bêta Tool relié (`BETA_TOOL_JETON`) et la personne reconnue : « ajoute du lai
 | `GET /v1/resume?voix=1` | résumé du matin, avec la voix de Piper |
 | `GET /v1/alertes`, `POST /v1/alertes/test` | dernières alertes, destinations ; notification d'essai |
 | `GET /v1/sauvegarde` | état de la sauvegarde de la nuit |
+| `GET/PUT /v1/modes` | saison (`auto`, `ete`, `hiver`, `libre`) et vacances (`{"vacances": true}`) |
+| `GET /v1/borne/charges` | dernières recharges et total du mois |
+| `POST /v1/coucher?envoyer=1` | le tour de la maison (et l'envoyer en notification) |
+| `POST /v1/bouton` | `{"id": "…"}` : bouton d'une notification (Discord, Home Assistant, page) |
 
 ## Papiers : Paperasse (Bêta Tool)
 
@@ -379,7 +428,15 @@ d'un papier ; papiers trouvés sur le NAS ; résumé du matin) part aussi sur le
 
 `discord/` : commandes slash (maison, caméras, Bêta IA, énergie, alertes, agenda, courses, colis, papiers,
 téléchargements, envoi de fichiers) par les API de Bêta et de Bêta Tool, et `POST /notifier` (port 8803, réseau
-interne, jeton `BETA_TOKEN`) pour les notifications (`discord-bot` dans `NOTIFICATIONS`). Accès : `DISCORD_UTILISATEURS`.
+interne, jeton `BETA_TOKEN`) pour les notifications (`discord-bot` dans `NOTIFICATIONS`), avec la photo de la
+caméra et des boutons. Accès : `DISCORD_UTILISATEURS`.
+
+Maison : `/borne` (état, accepter, lancer, arrêter), `/voiture` (batterie, portes, verrouiller, préchauffer),
+`/alarme` (état, activer : jamais désactiver), `/vacances`, `/saison`, `/coucher` ; `/aide` liste tout.
+
+**Parler à Bêta Nova sans « / »** : mets l'identifiant d'un salon dans `DISCORD_SALON_IA` et active « Message
+Content Intent » (developers › ton appli › Bot › Privileged Gateway Intents). Tout ce que tu écris dans ce salon
+(ou en message privé au bot) passe par Bêta comme à la tablette : « éteins le salon », « lance la charge »…
 
 ## Photos : Immich (profil `photos`)
 

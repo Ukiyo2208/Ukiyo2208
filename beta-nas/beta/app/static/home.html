@@ -285,6 +285,22 @@
   .raccourci .rapide:hover { border-color: var(--c1); }
   .r-cameras { --c1: #b06bff; --c2: #ff5fa2; } .r-lumieres { --c1: #ffc43d; --c2: #ff8a3d; }
   .r-clim, .r-climat { --c1: #4fd1ff; --c2: #2f8bff; } .r-chauffage, .r-climat.chaud { --c1: #ff7a59; --c2: #ff3d6e; }
+  .modes { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: -4px 0 12px; font-size: 13px; }
+  .segment { display: inline-flex; padding: 3px; border-radius: 999px; border: 1px solid var(--bord); background: rgba(10, 18, 56, .5); }
+  .segment button { border: 0; background: none; padding: 5px 12px; border-radius: 999px; color: var(--doux); font-size: 13px; }
+  .segment button.actif { background: linear-gradient(135deg, var(--c1, #2f8bff), var(--c2, #7b5bff)); color: #fff; }
+  .segment button[data-saison=ete].actif { --c1: #ffc43d; --c2: #ff7a3d; } .segment button[data-saison=hiver].actif { --c1: #4fd1ff; --c2: #2f8bff; }
+  .vacances-bouton { border: 1px solid var(--bord); background: rgba(10, 18, 56, .5); border-radius: 999px; padding: 6px 14px; color: var(--doux); font-size: 13px; }
+  .vacances-bouton.actif { background: linear-gradient(135deg, #22c1c3, #3ddc84); color: #fff; border-color: transparent; }
+  .modes .regle { color: var(--doux); }
+  /* ---------- tablette murale (/home/?mural) ---------- */
+  body.mural nav.vues, body.mural .actions-haut, body.mural #form-ia, body.mural #modes, body.mural #extras { display: none !important; }
+  body.mural .horloge .heure { font-size: 64px; } body.mural .raccourcis { gap: 18px; }
+  body.mural .raccourci { min-height: 150px; padding: 22px; } body.mural .raccourci b { font-size: 34px; }
+  body.mural .raccourci .disque { width: 72px; height: 72px; } body.mural .raccourci span.sous { font-size: 16px; }
+  .sonnette { position: fixed; inset: 0; z-index: 90; background: rgba(4, 8, 24, .82); display: grid; place-items: center; padding: 16px; }
+  .sonnette .boite { max-width: 960px; width: 100%; text-align: center; } .sonnette img { width: 100%; border-radius: 18px; border: 1px solid var(--bord); }
+  .sonnette h2 { margin: 0 0 12px; font-size: 26px; }
   .borne { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 16px; align-items: center; padding: 16px; margin-bottom: 14px; }
   .borne .disque { width: 54px; height: 54px; border-radius: 16px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, #22c1c3, #2f8bff); }
   .borne.charge .disque { background: linear-gradient(135deg, #3ddc84, #1fa463); } .borne .disque svg { width: 26px; height: 26px; }
@@ -456,6 +472,7 @@
   </nav>
 
   <section id="vue-maison">
+    <div class="modes" id="modes"></div>
     <div class="raccourcis" id="raccourcis"></div>
     <div class="disposition" id="disposition">
       <aside class="coupe verre" id="etages"></aside>
@@ -560,6 +577,8 @@
     <div class="chiffres-energie" id="chiffres-energie"><div class="doux">Chargement…</div></div>
     <h3 class="sous-titre" style="margin-top:22px">30 derniers jours</h3>
     <div class="barres" id="barres-energie"></div><div class="axe-barres" id="axe-energie"></div>
+    <h3 class="sous-titre" style="margin-top:22px">Recharges de la voiture</h3>
+    <div id="charges-energie"></div>
     <h3 class="sous-titre" style="margin-top:22px">Par appareil</h3>
     <div id="appareils-energie"></div>
     <h3 class="sous-titre" style="margin-top:22px">En ce moment</h3>
@@ -1375,6 +1394,45 @@
     catch (err) { if (err.message !== "401") parler(err.message); }
     if (!fluxVivant) charger();
   }, true);
+  function afficherModes() {
+    const m = maison.modes;
+    if (!m) { $("modes").innerHTML = ""; return; }
+    const choix = [["auto", "Auto"], ["ete", "☀️ Été"], ["hiver", "❄️ Hiver"], ["libre", "Libre"]];
+    $("modes").innerHTML = `<span class="segment" role="group" aria-label="Saison">${choix.map(([v, n]) => `<button data-saison="${v}" class="${m.saison_choix === v ? "actif" : ""}">${n}</button>`).join("")}</span>
+      <span class="regle">${m.saison === "ete" ? "Été : chauffage désactivé" : m.saison === "hiver" ? "Hiver : clim désactivée" : "Clim et chauffage permis"}${m.saison_choix === "auto" ? " (automatique)" : ""}</span>
+      <button class="vacances-bouton ${m.vacances ? "actif" : ""}" data-vacances="${m.vacances ? "non" : "oui"}">🏖 ${m.vacances ? "En vacances : on est rentrés" : "Mode vacances"}</button>`;
+  }
+  document.addEventListener("click", async (ev) => {
+    const s = ev.target.closest("[data-saison]"), v = ev.target.closest("[data-vacances]");
+    if (!s && !v) return;
+    if (v && v.dataset.vacances === "oui" && !confirm("Partir en vacances ? Chauffage en hors-gel (hiver) ou coupé (été), lumières éteintes, présence simulée le soir.")) return;
+    try {
+      const r = await api("/v1/modes", { method: "PUT", body: JSON.stringify(s ? { saison: s.dataset.saison } : { vacances: v.dataset.vacances === "oui" }) });
+      maison.modes = r; afficherModes(); if (r.texte) parler(r.texte);
+    } catch (err) { if (err.message !== "401") parler(err.message); }
+  });
+  // ---------------------------------------------------------------- tablette murale : /home/?mural
+  const mural = new URLSearchParams(location.search).has("mural");
+  if (mural) {
+    document.body.classList.add("mural");
+    const garder = async () => { try { await navigator.wakeLock?.request("screen"); } catch (_) {} };
+    garder(); document.addEventListener("visibilitychange", () => { if (!document.hidden) garder(); });
+  }
+  let sonnetteFin = null;
+  function montrerSonnette(camera) {
+    let boite = $("sonnette");
+    if (!boite) { boite = document.createElement("div"); boite.id = "sonnette"; boite.className = "sonnette"; document.body.appendChild(boite); }
+    const nom = parId.get(camera)?.nom || "Porte";
+    const src = () => `/v1/maison/camera/${encodeURIComponent(camera)}?t=${Date.now()}`;
+    boite.innerHTML = `<div class="boite"><h2>🔔 ${e(nom)}</h2><img alt="" id="image-sonnette" src="${src()}">
+      <p><button class="bouton" id="fermer-sonnette">Fermer</button></p></div>`;
+    boite.hidden = false;
+    clearInterval(boite.rafraichir);
+    boite.rafraichir = setInterval(() => { const i = $("image-sonnette"); if (i && i.complete) i.src = src(); }, 1500);  // image toutes les 1,5 s
+    const fermer = () => { clearInterval(boite.rafraichir); boite.hidden = true; boite.innerHTML = ""; };
+    $("fermer-sonnette").onclick = fermer;
+    clearTimeout(sonnetteFin); sonnetteFin = setTimeout(fermer, 90000);
+  }
   let energieCourte = null, energieInstant = 0;
   function carteEnergie(carte) {
     if (Date.now() - energieInstant > 300000) {
@@ -1574,6 +1632,8 @@
     if (m.personne) { const p = maison.personnes.find((x) => x.id === m.personne.id); if (p) Object.assign(p, m.personne); planifierRendu(); }
     if (m.meteo) { maison.meteo = m.meteo; planifierRendu(); }
     if ("borne" in m) { maison.borne = m.borne; planifierRendu(); }
+    if (m.modes) { maison.modes = m.modes; afficherModes(); }
+    if (m.sonnette && (mural || vue === "maison")) montrerSonnette(m.sonnette);
     for (const c of m.changements || []) recevoir(c);
   }
   async function suivreFlux() {
@@ -1607,7 +1667,7 @@
       $("connexion").hidden = true;
       enTete();
       parId = new Map(maison.appareils.map((a) => [a.id, a]));
-      afficherVoiture(); afficherFamille();
+      afficherVoiture(); afficherFamille(); afficherModes();
       if (!document.activeElement || document.activeElement.type !== "range") afficher();
       if (vue === "musique") afficherMusique();
     } catch (err) {
@@ -1850,6 +1910,15 @@
       ${lignes.map((l) => `<tr><td>${e(l.nom)}${l.piece ? ` <span class="doux">· ${e(l.piece)}</span>` : ""}<div class="jauge-energie" style="width:${l.mois / maxMois * 100}%"></div></td>
         <td class="n">${e(kwh(l.aujourdhui))}</td><td class="n">${e(kwh(l.mois))}</td><td class="n">${e(euros(l.mois * d.prix_kwh))}</td></tr>`).join("")}</table>`
       : `<div class="doux">Aucun capteur d'énergie (kWh) dans Home Assistant. Les prises connectées et le Linky en donnent.</div>`;
+    api("/v1/borne/charges").then((c) => {
+      const date = (t) => new Date(t * 1000).toLocaleString("fr-FR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+      $("charges-energie").innerHTML = c.dernieres.length ? `<div class="chiffres-energie" style="margin-bottom:8px"><div class="chiffre-energie"><span>Ce mois-ci</span>
+        <b>${euros(c.mois.euros)}</b><small>${c.mois.nombre} recharge${c.mois.nombre > 1 ? "s" : ""} · ${kwh(c.mois.kwh)}</small></div></div>
+        <table class="table-energie"><tr><th>Fin</th><th class="n">Énergie</th><th class="n">Coût</th><th class="n">Batterie</th></tr>
+        ${c.dernieres.map((x) => `<tr><td>${e(date(x.fin))}</td><td class="n">${e(kwh(x.kwh))}</td><td class="n">${e(euros(x.euros))}</td>
+          <td class="n">${x.batterie_debut != null && x.batterie_fin != null ? `${Math.round(x.batterie_debut)} → ${Math.round(x.batterie_fin)} %` : "—"}</td></tr>`).join("")}</table>`
+        : `<div class="doux">Aucune recharge notée pour l'instant (borne OCPP dans Home Assistant).</div>`;
+    }).catch(() => { $("charges-energie").innerHTML = ""; });
     $("puissance-energie").innerHTML = d.puissance.detail.length ? `<table class="table-energie">${d.puissance.detail.map((p) =>
       `<tr><td>${e(p.nom)}${p.piece ? ` <span class="doux">· ${e(p.piece)}</span>` : ""}</td><td class="n">${p.watts.toLocaleString("fr-FR")} W</td></tr>`).join("")}</table>`
       : `<div class="doux">Aucun capteur de puissance (W).</div>`;

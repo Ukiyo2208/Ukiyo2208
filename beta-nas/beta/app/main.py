@@ -28,7 +28,7 @@ from pydantic import BaseModel
 
 from . import settings as cfg
 from . import cameras as cameras_
-from . import alertes as alertes_, android as android_, borne as borne_, commandes, energie as energie_, maison, nas, notifications
+from . import alertes as alertes_, android as android_, borne as borne_, commandes, modes as modes_, veille as veille_, energie as energie_, maison, nas, notifications
 from . import resume as resume_
 from . import plex as plex_
 from . import stats as st
@@ -61,6 +61,7 @@ async def lifespan(app: FastAPI):
     publication = asyncio.create_task(_publier_en_boucle()) if s.publication_url else None
     surveillance = asyncio.create_task(_surveiller_en_boucle()) if s.alertes else None
     flux = asyncio.create_task(_flux_en_boucle()) if s.ha_token else None
+    veille_tache = asyncio.create_task(_veille_en_boucle()) if s.ha_token else None
     for tache, modeles in s.ia.resume().items():
         log.info("IA pour « %s » : %s", tache, " → ".join(modeles) or "aucune")
     yield
@@ -71,6 +72,8 @@ async def lifespan(app: FastAPI):
         surveillance.cancel()
     if flux:
         flux.cancel()
+    if veille_tache:
+        veille_tache.cancel()
     await ha.fermer()
     await llm.fermer()
     await localisation.fermer()
@@ -542,6 +545,122 @@ async def _maison_brute(fraiche: bool = False) -> dict:
     return _maison_cache["valeur"]
 
 
+# ---------------------------------------------------------------- modes (saison, vacances) et veille
+def _modes() -> modes_.Modes:
+    if "modes" not in etat:
+        s: cfg.Settings = etat["settings"]
+        etat["modes"] = modes_.Modes(Path(s.donnees) / "modes.json", s.saison)
+    return etat["modes"]
+
+
+def _veille() -> veille_.Veille:
+    if "veille" not in etat:
+        s: cfg.Settings = etat["settings"]
+        etat["veille"] = veille_.Veille(Path(s.donnees) / "charges.json", s.abonnement_kva, s.borne_courant_max, s.prix_kwh,
+                                        s.presence_cameras, s.rappel_charge_heure, s.coucher_heure or "99:99",
+                                        s.rappel_charge_seuil, s.voiture_trajet)
+    return etat["veille"]
+
+
+def _envoyer(m: veille_.Message | None) -> None:
+    if not m:
+        return
+    log.info("Veille : %s : %s", m.titre, m.message.replace("\n", " · "))
+    notifications.envoyer(m.titre, m.message, niveau=m.niveau, boutons=m.boutons or None, camera=m.camera)
+
+
+def _refus_saison(entite: str, service: str, donnees: dict) -> None:
+    """La saison (été / hiver) interdit-elle cette commande ? ActionRefusee si oui."""
+    appareil = _maison_cache["index"].get(entite) if _maison_cache["valeur"] is not None else None
+    raison = modes_.refus_saison(_modes().saison(), appareil or {"id": entite, "etat": "off"}, service, donnees)
+    if raison:
+        raise maison.ActionRefusee(raison)
+
+
+async def _services_ha(appels: list[tuple[str, str, dict]]) -> None:
+    for domaine, service, donnees in appels:
+        try:
+            await etat["routeur"].ha.service(domaine, service, donnees)
+        except httpx.HTTPError as e:
+            log.info("Appel %s.%s refusé : %s", domaine, service, e)
+
+
+_widget_outil: dict = {"valeur": None, "instant": 0.0}
+
+
+async def _outil_du_jour() -> dict:
+    """Le widget de Bêta Tool (rendez-vous du jour, colis attendus), gardé 10 minutes."""
+    if time.monotonic() - _widget_outil["instant"] > 600:
+        s: cfg.Settings = etat["settings"]
+        _widget_outil.update(valeur=await resume_.lire_beta_tool(s.beta_tool_url, s.beta_tool_jeton) or {}, instant=time.monotonic())
+    return _widget_outil["valeur"] or {}
+
+
+def _bouton_alarme() -> dict | None:
+    """Le bouton Android appris « Activer l'alarme », s'il existe."""
+    try:
+        return next((r for r in _android().raccourcis if r.get("activation") and r.get("categorie") == "alarme"), None)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+async def _detection(capteur: dict) -> None:
+    """Un capteur de caméra (personne, mouvement, colis) ou la sonnette vient de se déclencher."""
+    donnees = await _maison_brute()
+    appareils = donnees.get("appareils", [])
+    camera = veille_.camera_de(capteur, appareils, maison.groupes(appareils, donnees.get("appareils_ha", {}), True))
+    piece = (camera or capteur).get("piece_id")
+    colis = 0
+    if veille_.genre_detection(capteur) in ("sonnette", "personne"):
+        colis = int((await _outil_du_jour()).get("parcels") or 0)
+    m = _veille().detection(capteur, camera, donnees.get("personnes", []), colis,
+                            any(a["id"].startswith("light.") and a.get("piece_id") == piece for a in appareils) if piece else False)
+    if m and veille_.genre_detection(capteur) in ("sonnette", "colis") and camera:
+        _diffuser({"sonnette": camera["id"]})  # la tablette murale affiche la caméra de la porte
+    _envoyer(m)
+
+
+def _tache(coro) -> None:
+    t = asyncio.get_running_loop().create_task(coro)
+    t.add_done_callback(lambda t: t.cancelled() or not t.exception() or log.info("Veille : %s", t.exception()))
+
+
+async def _veille_en_boucle() -> None:
+    """Toutes les 30 secondes : borne (délestage, fin de charge), voiture, rappels, coucher, vacances."""
+    await asyncio.sleep(20)
+    while True:
+        try:
+            await _veiller()
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            log.info("Veille : %s", e)
+        await asyncio.sleep(30)
+
+
+async def _veiller(maintenant: datetime | None = None) -> None:
+    donnees = await _maison_brute()
+    appareils, personnes = donnees.get("appareils", []), donnees.get("personnes", [])
+    v = maison.voiture(donnees.get("voiture", []), etat["settings"].voiture_nom)
+    b, w, modes = _borne(), _veille(), _modes()
+    batterie = veille_._nombre(((v or {}).get("champs", {}).get("batterie") or {}).get("etat"))
+    courant, message = w.delestage(veille_.puissance_generale(appareils), b)
+    if courant is not None and b:
+        await _services_ha([("number", "set_value", {"entity_id": b["entites"]["courant"], "value": courant})])
+    _envoyer(message)
+    _envoyer(w.suivre_charge(b, batterie))
+    _envoyer(w.voiture_verrou(v, personnes, maintenant))
+    _envoyer(w.rappel_charge(v, b, modes.vacances, maintenant))
+    _envoyer(w.coucher(appareils, v, b, _bouton_alarme(), maintenant))
+    if v and (v.get("champs") or {}).get("demarrage"):
+        outil = await _outil_du_jour()
+        _envoyer(w.prechauffage(v, outil.get("events") or [], veille_._nombre((donnees.get("meteo") or {}).get("temperature")),
+                                modes.saison(maintenant), modes.vacances, maintenant))
+    if modes.vacances:
+        await _services_ha(modes.simulation(appareils, maintenant))
+        _envoyer(w.resume_vacances(appareils, personnes, (_energie_cache.get("valeur") or {}).get("resume", {}).get("aujourdhui"), maintenant))
+
+
 # ---------------------------------------------------------------- borne de recharge (OCPP) : accord avant la charge
 _charges = borne_.Demandes()
 ETIQUETTE_BORNE = "beta-borne"
@@ -560,6 +679,9 @@ def _verifier_borne() -> None:
     b = _borne()
     if not b:
         return
+    valeur = _maison_cache["valeur"] or {}
+    v = maison.voiture(valeur.get("voiture", []), etat["settings"].voiture_nom)
+    _envoyer(_veille().suivre_charge(b, veille_._nombre(((v or {}).get("champs", {}).get("batterie") or {}).get("etat"))))
     d = _charges.observer(b["statut"])
     if d and etat["settings"].borne_demander:
         titre = "🔌 Voiture branchée" if d["raison"] == "branchee" else "🔌 Charge démarrée"
@@ -583,11 +705,18 @@ async def _commander_borne(accepter: bool) -> str:
     return ("Charge lancée" if cmd else "La voiture charge déjà") if accepter else ("Charge arrêtée" if cmd else "Pas de charge en cours")
 
 
+BOUTONS = re.compile(r"^(charge:(oui|non):[0-9a-f]{8}|lumieres:allumer:[a-z0-9_]{1,60}|lumieres:eteindre:tout|"
+                     r"camera:taire:camera\.[a-z0-9_]{1,80}|voiture:(verrouiller|demarrer)|alarme:activer|android:[A-Za-z0-9_-]{1,40})$")
+
+
 async def action_bouton(ident: str, par: str = "") -> str:
-    """Un bouton de notification touché (appli Home Assistant, Discord) : décide la demande de charge."""
-    m = borne_.BOUTON.match(ident or "")
-    if not m:
+    """Un bouton de notification touché (Discord, appli Home Assistant, page) : charge, lumières, caméra, voiture,
+    bouton Android d'activation de l'alarme. Jamais de désarmement ni de déverrouillage."""
+    if not BOUTONS.match(ident or ""):
         raise HTTPException(status_code=404, detail="Bouton inconnu")
+    if not ident.startswith("charge:"):
+        return await _autre_bouton(ident, par)
+    m = borne_.BOUTON.match(ident)
     accepter = m.group(1) == "oui"
     try:
         _charges.decider(m.group(2), accepter, par)
@@ -602,8 +731,53 @@ async def action_bouton(ident: str, par: str = "") -> str:
     return f"{'✅ Charge acceptée' if accepter else '❌ Charge refusée'}{' par ' + par if par else ''} : {texte.lower()}."
 
 
+async def _autre_bouton(ident: str, par: str) -> str:
+    ha = etat["routeur"].ha
+    donnees = await _maison_brute()
+    appareils = donnees.get("appareils", [])
+    try:
+        if ident.startswith("lumieres:allumer:"):
+            piece = ident.rsplit(":", 1)[1]
+            ids = [a["id"] for a in appareils if a["id"].startswith("light.") and a.get("piece_id") == piece]
+            if not ids:
+                return "Pas de lumière dans cette pièce."
+            await ha.service("light", "turn_on", {"entity_id": ids})
+            return f"💡 {len(ids)} lumière{'s' if len(ids) > 1 else ''} allumée{'s' if len(ids) > 1 else ''}."
+        if ident == "lumieres:eteindre:tout":
+            ids = [a["id"] for a in appareils if a["id"].startswith("light.") and a.get("etat") == "on"]
+            if ids:
+                await ha.service("light", "turn_off", {"entity_id": ids})
+            return f"💡 {len(ids)} lumière{'s' if len(ids) > 1 else ''} éteinte{'s' if len(ids) > 1 else ''}."
+        if ident.startswith("camera:taire:"):
+            _veille().taire(ident.removeprefix("camera:taire:"), 60)
+            return "🔕 Plus de message de cette caméra pendant 1 h."
+        if ident.startswith("voiture:"):
+            action = ident.split(":", 1)[1]
+            v = maison.voiture(donnees.get("voiture", []), etat["settings"].voiture_nom)
+            domaine, service, d = maison.commande_voiture(v, action)
+            await ha.service(domaine, service, d)
+            return {"verrouiller": "🔒 Je verrouille la voiture.", "demarrer": "🔥 Démarrage à distance demandé."}[action]
+        if ident == "alarme:activer":
+            if not _bouton_alarme():
+                return "Apprends-moi d'abord à activer l'alarme : Bêta home › Android › bouton « Activer l'alarme »."
+            ident = f"android:{_bouton_alarme()['id']}"
+        if ident.startswith("android:"):
+            r = next((x for x in _android().raccourcis if x["id"] == ident.split(":", 1)[1]), None)
+            if not r or not android_.verifier_raccourci({**r, "_protege": _android().protege})["activation"]:
+                raise HTTPException(status_code=403, detail="Seuls les boutons Android d'activation (alarme, voiture) passent par une notification")
+            await _android().executer(r["id"])
+            return f"✅ {r['nom']} : fait (écran vérifié à chaque geste)."
+    except (maison.ActionRefusee, android_.ErreurAndroid) as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=503, detail="Home Assistant a refusé") from e
+    finally:
+        log.info("Bouton %s touché par %s", ident, par or "?")
+    raise HTTPException(status_code=404, detail="Bouton inconnu")
+
+
 def _action_ha(ident: str) -> None:
-    if borne_.BOUTON.match(ident):
+    if BOUTONS.match(ident):
         tache = asyncio.get_running_loop().create_task(action_bouton(ident, "l'appli Home Assistant"))
         tache.add_done_callback(lambda t: t.cancelled() or not t.exception() or log.info("Bouton de notification : %s", t.exception()))
 
@@ -637,7 +811,12 @@ def _changement(nouveau: dict | None) -> None:
             _maison_cache["instant"] = 0.0  # nouvelle entité : relue au prochain affichage
             _diffuser({"recharger": True})
         return
-    connu["etat"] = nouveau.get("state")
+    ancien, connu["etat"] = connu.get("etat"), nouveau.get("state")
+    if ancien != connu["etat"] and domaine in ("binary_sensor", "event") and "attr" in connu:
+        connu["attr"] = attributs_utiles(attr)
+        declenche = connu["etat"] == "on" if domaine == "binary_sensor" else connu["etat"] not in ("unavailable", "unknown", None)
+        if declenche and veille_.genre_detection(connu) and ancien not in (None, "unavailable", "unknown"):
+            _tache(_detection(dict(connu)))
     if domaine in ("sensor", "switch", "number") and re.search(etat["settings"].borne_motif or borne_.MOTIF, eid, re.IGNORECASE):
         connu["attr"] = attributs_utiles(attr)
         _verifier_borne()
@@ -725,7 +904,7 @@ async def etat_maison(tout: bool = False):
                  "sensor", "binary_sensor", "scene")]
     return {"appareils": liste, "groupes": groupes, "personnes": donnees.get("personnes", []), "meteo": donnees.get("meteo"),
             "domicile": donnees.get("domicile"), "avertissement": donnees.get("avertissement", ""),
-            "voiture": maison.voiture(donnees.get("voiture", []), etat["settings"].voiture_nom), "borne": _borne(),
+            "voiture": maison.voiture(donnees.get("voiture", []), etat["settings"].voiture_nom), "borne": _borne(), "modes": _modes().etat(),
             "compte": {"entites": len(toutes), "appareils": len(donnees.get("appareils_ha", {})), "tuiles": len(groupes),
                        "techniques": sum(1 for a in toutes if a.get("technique"))}}
 
@@ -766,6 +945,64 @@ class Bouton(BaseModel):
 async def bouton_notification(b: Bouton):
     """Réponse à un bouton de notification (bot Discord) : « charge:oui:<demande> » ou « charge:non:<demande> »."""
     return {"ok": True, "texte": await action_bouton(b.id, b.par)}
+
+
+class ChoixModes(BaseModel):
+    saison: str | None = None  # auto, ete, hiver, libre
+    vacances: bool | None = None
+
+
+@app.get("/v1/modes", dependencies=[Depends(verifier_jeton)])
+async def modes_maison():
+    """Saison (été / hiver : autorisations de la clim et du chauffage) et mode vacances."""
+    return _modes().etat()
+
+
+@app.put("/v1/modes", dependencies=[Depends(verifier_jeton)])
+async def changer_modes(c: ChoixModes):
+    return await _changer_modes(c.saison, c.vacances)
+
+
+async def _changer_modes(saison: str | None = None, vacances: bool | None = None) -> dict:
+    m = _modes()
+    texte = []
+    if saison is not None:
+        try:
+            m.choisir(saison)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        texte.append({"ete": "☀️ Mode été : chauffage désactivé.", "hiver": "❄️ Mode hiver : clim désactivée.",
+                      "libre": "Clim et chauffage permis toute l'année.", "auto": f"Saison automatique ({'été' if m.saison() == 'ete' else 'hiver'})."}[saison])
+    if vacances is not None and vacances != m.vacances:
+        appareils = (await _maison_brute()).get("appareils", [])
+        appels = m.partir(appareils) if vacances else m.rentrer()
+        await _services_ha(appels)
+        if vacances:
+            texte.append("🏖 Mode vacances : " + ("chauffage en hors-gel (12 °C)" if m.saison() == "hiver" else "clim et chauffage coupés")
+                         + ", lumières éteintes, présence simulée le soir, résumé chaque jour à 20 h.")
+            if _bouton_alarme():
+                notifications.envoyer("🏖 Bonnes vacances", "Activer l'alarme ?", boutons=[{"id": f"android:{_bouton_alarme()['id']}", "titre": "🛡 Activer l'alarme"}])
+        else:
+            texte.append("🏠 Bon retour : chaque clim et radiateur reprend ses réglages d'avant.")
+    _diffuser({"modes": m.etat()})
+    return m.etat() | {"texte": " ".join(texte)}
+
+
+@app.get("/v1/borne/charges", dependencies=[Depends(verifier_jeton)])
+async def charges_borne():
+    """Les dernières recharges (kWh, coût, batterie) et le total du mois."""
+    return _veille().bilan_charges()
+
+
+@app.post("/v1/coucher", dependencies=[Depends(verifier_jeton)])
+async def resume_coucher(envoyer: bool = False):
+    """Le tour de la maison (ouvertures, alarme, voiture, lumières) maintenant ; envoyer=1 : aussi sur Discord."""
+    donnees = await _maison_brute()
+    m = _veille().coucher(donnees.get("appareils", []), maison.voiture(donnees.get("voiture", []), etat["settings"].voiture_nom),
+                          _borne(), _bouton_alarme(), forcer=True)
+    if envoyer:
+        _envoyer(m)
+    return {"titre": m.titre, "message": m.message, "boutons": m.boutons}
 
 
 class ActionBorne(BaseModel):
@@ -831,6 +1068,7 @@ async def action_maison(demande: ActionMaison):
         else:
             domaine, service, donnees = maison.commande_page(demande.entite, demande.action, demande.valeur, attributs,
                                                              demande.option)
+            _refus_saison(demande.entite, service, donnees)
         await ha.service(domaine, service, donnees)
     except maison.ActionRefusee as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -851,6 +1089,9 @@ async def action_groupe(demande: ActionGroupe):
     """Tout éteindre (ou allumer) d'un coup : lumières d'un étage, climatisations… Un appel par domaine."""
     try:
         appels = maison.commande_groupe(demande.entites[:300], demande.action)
+        if demande.action == "allumer":
+            for eid in demande.entites[:300]:
+                _refus_saison(eid, "turn_on", {})
         await asyncio.gather(*(etat["routeur"].ha.service(d, s, donnees) for d, s, donnees in appels))
     except maison.ActionRefusee as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -1505,6 +1746,49 @@ async def resume_du_matin(voix: bool = False):
     return r | {"audio_wav_base64": await _voix(r["texte"]) if voix else None}
 
 
+def _fr(x: float, n: int = 1) -> str:
+    return f"{x:.{n}f}".replace(".", ",")
+
+
+async def _commande_nouvelle(intention: commandes.Intention) -> Resultat:
+    """Borne, alarme, saisons et vacances, résumé de sécurité : à la voix, sur Discord, dans le salon de Bêta."""
+    t = intention.type
+    try:
+        if t == "charges":
+            bilan = _veille().bilan_charges()
+            if not bilan["dernieres"]:
+                return Resultat("Je n'ai encore noté aucune recharge.", "borne")
+            c, mois = bilan["dernieres"][0], bilan["mois"]
+            return Resultat(f"La dernière recharge : {_fr(c['kwh'])} kilowattheures, soit {_fr(c['euros'], 2)} euros. Ce mois-ci : "
+                            f"{mois['nombre']} recharge{'s' if mois['nombre'] > 1 else ''}, {_fr(mois['euros'], 2)} euros.", "borne")
+        if t == "borne":
+            await _maison_brute()
+            d = _charges.actuelle()
+            if d and d["etat"] == "attente":
+                return Resultat(await action_bouton(f"charge:{'oui' if intention.action == 'demarrer' else 'non'}:{d['id']}", "la voix"), "borne")
+            _charges.manuelle(intention.action == "demarrer", "la voix")
+            return Resultat(await _commander_borne(intention.action == "demarrer") + ".", "borne")
+        if t == "alarme":
+            if intention.action == "desactiver":
+                return Resultat("Je ne désactive jamais l'alarme : fais-le dans l'appli Verisure (onglet Android de Bêta home).", "refus")
+            b = _bouton_alarme()
+            if not b:
+                return Resultat("Apprends-moi d'abord à l'activer : Bêta home › Android › créer le bouton « Activer l'alarme ».", "refus")
+            return Resultat(await action_bouton(f"android:{b['id']}", "la voix"), "alarme")
+        if t == "modes":
+            if intention.action in ("partir", "rentrer"):
+                r = await _changer_modes(vacances=intention.action == "partir")
+            else:
+                r = await _changer_modes(saison=intention.action)
+            return Resultat(r["texte"] or "C'est déjà le cas.", "modes")
+        if t == "coucher":
+            r = await resume_coucher()
+            return Resultat(f"{r['titre'].lstrip('🌙 ')}. " + r["message"].replace("\n", ". "), "coucher")
+    except HTTPException as e:
+        return Resultat(str(e.detail), "refus")
+    return Resultat("Je n'ai pas compris.", "erreur")
+
+
 async def _commandes_beta(intention: commandes.Intention, capacites: set) -> Resultat | None:
     """Exécute ce que commandes.reconnaitre a compris (appelé par le routeur)."""
     s: cfg.Settings = etat["settings"]
@@ -1521,6 +1805,8 @@ async def _commandes_beta(intention: commandes.Intention, capacites: set) -> Res
         if e["puissance"]["maintenant"]:
             texte += f" En ce moment, la maison consomme {e['puissance']['maintenant']} watts."
         return Resultat(texte, "energie")
+    if intention.type in ("charges", "borne", "alarme", "modes", "coucher"):
+        return await _commande_nouvelle(intention)
     if intention.type == "appareil":
         donnees = await _maison_brute()
         cible = commandes.choisir_entite(intention, donnees.get("appareils", []), intention.texte or "")
@@ -1528,6 +1814,7 @@ async def _commandes_beta(intention: commandes.Intention, capacites: set) -> Res
             return None  # Home Assistant essaiera
         try:
             domaine, service, donnees_service = maison.commande_page(cible["id"], intention.action, intention.valeur, cible.get("attr") or {})
+            _refus_saison(cible["id"], service, donnees_service)
             await etat["routeur"].ha.service(domaine, service, donnees_service)
         except maison.ActionRefusee as e:
             return Resultat(str(e), "refus")

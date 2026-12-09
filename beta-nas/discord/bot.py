@@ -4,6 +4,8 @@
 Réglages (.env) :
   DISCORD_TOKEN         jeton du bot (Discord Developer Portal › ton application › Bot › Reset Token)
   DISCORD_SALON         identifiant du salon où arrivent les notifications (clic droit sur le salon › Copier l'identifiant)
+  DISCORD_SALON_IA      salon où l'on parle à Bêta Nova sans « / » (comme à la tablette) ; aussi en message privé.
+                        Active « Message Content Intent » (Developer Portal › Bot) pour qu'il lise les messages.
   DISCORD_UTILISATEURS  qui peut utiliser le bot : « 123456789012345678=bastien,987…=julie » (identifiant Discord =
                         prénom dans Bêta, pour ses droits). Personne d'autre ne peut rien faire.
 Notifications : ajoute « discord-bot » dans NOTIFICATIONS. Bêta et Bêta Tool envoient à http://discord:8803/notifier.
@@ -24,6 +26,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger("beta.discord")
 TOKEN = os.environ.get("DISCORD_TOKEN", "")
 SALON = int(os.environ.get("DISCORD_SALON", "0") or 0)
+SALON_IA = int(os.environ.get("DISCORD_SALON_IA", "0") or 0)  # salon où l'on parle à Bêta Nova sans « / »
 BETA_TOKEN = os.environ.get("BETA_TOKEN", "")
 
 
@@ -56,7 +59,9 @@ def embed(r: actions.Reponse) -> tuple[discord.Embed, discord.File | None]:
 
 class Bot(discord.Client):
     def __init__(self):
-        super().__init__(intents=discord.Intents.default())
+        intents = discord.Intents.default()
+        intents.message_content = bool(SALON_IA)  # lire les messages du salon de Bêta (intention privilégiée)
+        super().__init__(intents=intents)
         self.tree = app_commands.CommandTree(self)
 
     async def setup_hook(self):
@@ -95,6 +100,7 @@ class Bot(discord.Client):
         r = actions.Reponse(d.get("message") or "", titre=d.get("titre") or "Bêta", lien=d.get("lien") or "",
                             couleur=0xFF5D68 if urgent else 0x2F86FF)
         e, _ = embed(r)
+        image = await actions.image_camera(d["camera"]) if d.get("camera") else None
         cibles = []
         if SALON and (salon := self.get_channel(SALON) or await self.fetch_channel(SALON)):
             cibles.append(salon)
@@ -106,8 +112,31 @@ class Bot(discord.Client):
                     pass
         vue = boutons(d.get("boutons") or [])
         for c in cibles:
-            await c.send(content="@here" if urgent and SALON else None, embed=e, **({"view": vue} if vue else {}))
+            extra = {"view": vue} if vue else {}
+            if image:
+                import io
+                e.set_image(url="attachment://camera.jpg")
+                extra["file"] = discord.File(io.BytesIO(image), filename="camera.jpg")
+            await c.send(content="@here" if urgent and SALON else None, embed=e, **extra)
         return web.json_response({"ok": True, "envoyes": len(cibles)})
+
+    async def on_message(self, message: discord.Message):
+        """Le salon de Bêta Nova (ou un message privé) : on lui parle comme à la tablette, sans « / »."""
+        if message.author.bot or not message.content.strip():
+            return
+        prive = isinstance(message.channel, discord.DMChannel)
+        if not (prive or (SALON_IA and message.channel.id == SALON_IA)):
+            return
+        if message.author.id not in AUTORISES:
+            await message.reply(f"Tu n'as pas accès à Bêta. Ajoute `{message.author.id}=ton_prénom` dans DISCORD_UTILISATEURS.")
+            return
+        async with message.channel.typing():
+            try:
+                r = await actions.parler(message.content.strip()[:1000], AUTORISES.get(message.author.id))
+                texte = r.texte
+            except Exception as e:  # noqa: BLE001
+                texte = f"⚠️ {e}"
+        await message.reply(texte[:1990], mention_author=False)
 
     async def on_interaction(self, inter: discord.Interaction):
         """Bouton d'une notification (« Accepter la charge »…) : la réponse part à Bêta, le message est mis à jour.
@@ -170,7 +199,8 @@ async def repondre(inter: discord.Interaction, travail, prive: bool = False):
         await inter.followup.send(f"⚠️ Impossible : {e}", ephemeral=True)
         return
     e, fichier = embed(r)
-    await inter.followup.send(embed=e, file=fichier) if fichier else await inter.followup.send(embed=e)
+    extra = {k: v for k, v in (("file", fichier), ("view", boutons(r.boutons))) if v}
+    await inter.followup.send(embed=e, **extra)
 
 
 def prenom(inter):
@@ -237,6 +267,41 @@ async def choix_cameras(inter: discord.Interaction, courant: str):
 @app_commands.autocomplete(camera=choix_cameras)
 async def c_camera(inter: discord.Interaction, camera: str = ""):
     await repondre(inter, lambda: actions.camera(camera), prive=True)
+
+
+@bot.tree.command(name="borne", description="La borne de recharge : état, accepter, lancer ou arrêter la charge")
+@app_commands.choices(action=[app_commands.Choice(name="Voir l'état", value="etat"), app_commands.Choice(name="Lancer la charge", value="demarrer"),
+                              app_commands.Choice(name="Arrêter la charge", value="arreter")])
+async def c_borne(inter: discord.Interaction, action: app_commands.Choice[str] | None = None):
+    await repondre(inter, lambda: actions.borne(action.value if action and action.value != "etat" else ""))
+
+
+@bot.tree.command(name="voiture", description="La voiture : batterie, portes, borne ; verrouiller ou préchauffer")
+async def c_voiture(inter: discord.Interaction):
+    await repondre(inter, actions.voiture)
+
+
+@bot.tree.command(name="alarme", description="L'alarme : son état, ou l'activer (jamais la désactiver)")
+@app_commands.choices(action=[app_commands.Choice(name="Voir l'état", value="etat"), app_commands.Choice(name="Activer", value="activer")])
+async def c_alarme(inter: discord.Interaction, action: app_commands.Choice[str] | None = None):
+    await repondre(inter, lambda: actions.alarme(prenom(inter), bool(action and action.value == "activer")))
+
+
+@bot.tree.command(name="vacances", description="Mode vacances : hors-gel, lumières simulées, résumé chaque soir")
+@app_commands.choices(etat=[app_commands.Choice(name="Partir en vacances", value="oui"), app_commands.Choice(name="On est rentrés", value="non")])
+async def c_vacances(inter: discord.Interaction, etat: app_commands.Choice[str]):
+    await repondre(inter, lambda: actions.modes(vacances=etat.value == "oui"))
+
+
+@bot.tree.command(name="saison", description="Été (chauffage interdit), hiver (clim interdite), automatique ou libre")
+@app_commands.choices(saison=[app_commands.Choice(name=n, value=v) for n, v in (("Automatique", "auto"), ("Été", "ete"), ("Hiver", "hiver"), ("Libre", "libre"))])
+async def c_saison(inter: discord.Interaction, saison: app_commands.Choice[str] | None = None):
+    await repondre(inter, lambda: actions.modes(saison=saison.value if saison else None))
+
+
+@bot.tree.command(name="coucher", description="Le tour de la maison avant de dormir (portes, alarme, voiture, lumières)")
+async def c_coucher(inter: discord.Interaction):
+    await repondre(inter, actions.coucher)
 
 
 # --- Bêta Tool --------------------------------------------------------------------------------------------

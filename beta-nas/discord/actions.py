@@ -27,6 +27,7 @@ class Reponse:
     nom_image: str = "image.jpg"
     couleur: int = 0x2F86FF
     lien: str = ""
+    boutons: list = field(default_factory=list)  # [{"id", "titre"}] : boutons sous le message
 
 
 class Erreur(Exception):
@@ -230,3 +231,91 @@ async def bouton(ident: str, par: str = "") -> str:
     """Un bouton de notification touché sur Discord (accepter ou refuser la charge…) : Bêta décide et répond."""
     r = await _beta("POST", "/v1/bouton", json={"id": ident, "par": par or ""})
     return r.json().get("texte") or "OK"
+
+
+async def image_camera(entite: str) -> bytes | None:
+    """L'image d'une caméra de Home Assistant (pour une notification), ou None."""
+    try:
+        return (await _beta("GET", f"/v1/maison/camera/{entite}")).content
+    except (Erreur, httpx.HTTPError):
+        return None
+
+
+def _fr(x, n=1) -> str:
+    return f"{x:.{n}f}".replace(".", ",")
+
+
+async def borne(action: str = "") -> Reponse:
+    """État de la borne (et de la demande d'accord), ou lancer / arrêter la charge."""
+    if action:
+        r = (await _beta("POST", "/v1/borne", json={"action": action})).json()
+        return Reponse(r.get("texte") or "OK", titre="🔌 Borne", couleur=0x22C1C3)
+    d = (await _beta("GET", "/v1/maison/etat")).json()
+    b = d.get("borne")
+    if not b:
+        raise Erreur("Aucune borne de recharge dans Home Assistant (intégration OCPP).")
+    champs = [("Statut", b["libelle"])]
+    if b.get("kw") is not None and b.get("en_charge"):
+        champs.append(("Puissance", f"{_fr(b['kw'])} kW"))
+    if b.get("session_kwh") is not None:
+        champs.append(("Cette charge", f"{_fr(b['session_kwh'])} kWh"))
+    if b.get("courant_max") is not None:
+        champs.append(("Courant max", f"{b['courant_max']:.0f} A"))
+    c = (await _beta("GET", "/v1/borne/charges")).json()
+    m = c["mois"]
+    champs.append(("Ce mois-ci", f"{m['nombre']} charge(s) · {_fr(m['kwh'])} kWh · {_fr(m['euros'], 2)} €"))
+    boutons, dem = [], b.get("demande") or {}
+    if dem.get("etat") == "attente":
+        boutons = [{"id": f"charge:oui:{dem['id']}", "titre": "✅ Accepter"}, {"id": f"charge:non:{dem['id']}", "titre": "❌ Refuser"}]
+    return Reponse("🔌 Voiture branchée : accepter la charge ?" if boutons else "", titre="🔌 Borne de recharge", champs=champs,
+                   couleur=0x22C1C3, boutons=boutons)
+
+
+async def voiture() -> Reponse:
+    d = (await _beta("GET", "/v1/maison/etat")).json()
+    v, b = d.get("voiture"), d.get("borne")
+    if not v and not b:
+        raise Erreur("Ni voiture (FordPass) ni borne dans Home Assistant.")
+    champs, boutons = [], []
+    c = (v or {}).get("champs") or {}
+    for cle, nom in (("batterie", "Batterie"), ("carburant", "Carburant"), ("autonomie", "Autonomie"), ("kilometrage", "Kilométrage")):
+        if c.get(cle):
+            champs.append((nom, f"{c[cle]['etat']} {c[cle].get('unite') or ''}".strip()))
+    if c.get("verrou"):
+        ok = str(c["verrou"]["etat"]).lower().startswith("lock") or "verrouill" in str(c["verrou"]["etat"]).lower()
+        champs.append(("Portes", "🔒 verrouillée" if ok else "🔓 PAS verrouillée"))
+        if not ok and c["verrou"]["id"].startswith("lock."):
+            boutons.append({"id": "voiture:verrouiller", "titre": "🔒 Verrouiller"})
+    if c.get("position"):
+        champs.append(("Où", "🏠 à la maison" if c["position"]["etat"] == "home" else str(c["position"]["etat"])))
+    if c.get("demarrage"):
+        boutons.append({"id": "voiture:demarrer", "titre": "🔥 Préchauffer"})
+    if b:
+        champs.append(("Borne", b["libelle"] + (f" · {_fr(b['kw'])} kW" if b.get("en_charge") and b.get("kw") else "")))
+    return Reponse("", titre=f"🚗 {(v or {}).get('nom') or 'Voiture'}", champs=champs, couleur=0x2F8BFF, boutons=boutons)
+
+
+async def alarme(personne: str | None, activer: bool = False) -> Reponse:
+    if activer:
+        return Reponse((await parler("active l'alarme", personne)).texte, titre="🛡 Alarme", couleur=0x3DDC84)
+    d = (await _beta("GET", "/v1/maison/etat")).json()
+    centrales = [a for a in d.get("appareils", []) if a["id"].startswith("alarm_control_panel.")]
+    etats = {"armed_away": "activée (totale)", "armed_home": "activée (partielle)", "armed_night": "activée (nuit)", "disarmed": "désactivée",
+             "triggered": "🚨 DÉCLENCHÉE", "arming": "en cours d'activation"}
+    texte = "\n".join(f"{a['nom']} : {etats.get(a['etat'], a['etat'])}" for a in centrales) or "Pas de centrale d'alarme dans Home Assistant."
+    return Reponse(texte, titre="🛡 Alarme", couleur=0x3DDC84,
+                   boutons=[{"id": "alarme:activer", "titre": "🛡 Activer l'alarme"}] if not any(a["etat"].startswith("armed") for a in centrales) else [])
+
+
+async def modes(saison: str | None = None, vacances: bool | None = None) -> Reponse:
+    corps = {k: v for k, v in (("saison", saison), ("vacances", vacances)) if v is not None}
+    r = (await _beta("PUT", "/v1/modes", json=corps)).json() if corps else (await _beta("GET", "/v1/modes")).json()
+    noms = {"ete": "☀️ été (chauffage interdit)", "hiver": "❄️ hiver (clim interdite)", "libre": "libre (tout permis)"}
+    champs = [("Saison", noms.get(r["saison"], r["saison"]) + (" · automatique" if r["saison_choix"] == "auto" else "")),
+              ("Vacances", "🏖 oui" if r["vacances"] else "non")]
+    return Reponse(r.get("texte") or "", titre="🏠 Modes de la maison", champs=champs, couleur=0x4FD1FF)
+
+
+async def coucher() -> Reponse:
+    r = (await _beta("POST", "/v1/coucher")).json()
+    return Reponse(r["message"], titre=r["titre"], couleur=0x7B5BFF, boutons=r.get("boutons") or [])

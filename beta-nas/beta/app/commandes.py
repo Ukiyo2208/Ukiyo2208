@@ -2,6 +2,10 @@
 
 - « résumé », « quoi de neuf ? » : le résumé du matin ;
 - « combien j'ai consommé ? » : l'énergie d'aujourd'hui et d'hier ;
+- borne : « charge la voiture », « accepte la charge », « arrête la charge », « combien a coûté la dernière charge ? » ;
+- « active l'alarme » (bouton Android appris ; jamais de désarmement à la voix) ;
+- « mode vacances », « on est rentrés », « mode été », « mode hiver », « saison automatique » ;
+- « tout est fermé ? », « tour de la maison » : le résumé de sécurité ;
 - « lance la tondeuse », « rentre la tondeuse » ;
 - « mets le ballon à 60 », « éteins le chauffe-eau » ;
 - « mets le déshumidificateur à 50 % », « allume l'humidificateur » ;
@@ -54,6 +58,28 @@ def _reconnaitre(texte: str) -> Intention | None:
         return None
     if re.search(r"\b(resume|quoi de neuf|programme du jour|ma journee|briefing)\b", t):
         return Intention("resume", LIBRE)
+    if re.search(r"\b(derniere|dernieres|mes|des)\s+(re)?charges?\b", t) and re.search(r"\b(cout\w*|combien|prix|bilan|kwh)\b", t):
+        return Intention("charges", LIBRE)
+    if re.search(r"\b(la|une)\s+(re)?charge\b|\bcharger la voiture\b|\bcharge la voiture\b|\bborne\b", t):
+        if re.search(r"\b(arrete|arreter|stoppe|stop|coupe|couper|refuse|refuser|suspend)\w*", t):
+            return Intention("borne", DOMOTIQUE, action="arreter")
+        if re.search(r"\b(accepte|accepter|lance|lancer|demarre|demarrer|charge|autorise|vas-y|ok)\b", t):
+            return Intention("borne", DOMOTIQUE, action="demarrer")
+    if re.search(r"\balarme\b", t):
+        if re.search(r"\b(desactive|desactiver|desarme|desarmer|coupe|couper|eteins|arrete)\w*", t):
+            return Intention("alarme", DOMOTIQUE, action="desactiver")
+        if re.search(r"\b(active|activer|arme|armer|mets|allume|enclenche)\w*", t):
+            return Intention("alarme", DOMOTIQUE, action="activer")
+    if re.search(r"\b(vacances)\b", t):
+        fin = re.search(r"\b(fin|finies|fini|termine|retour|rentre|arrete|desactive|quitte)\w*", t)
+        return Intention("modes", DOMOTIQUE, action="rentrer" if fin else "partir")
+    if re.search(r"\b(on est|je suis|nous sommes) (rentre|rentres|rentrees|de retour)\b", t):
+        return Intention("modes", DOMOTIQUE, action="rentrer")
+    m = re.search(r"\b(mode|saison|passe en|passe au)\s+(ete|hiver|auto\w*|libre)\b", t)
+    if m:
+        return Intention("modes", DOMOTIQUE, action={"ete": "ete", "hiver": "hiver", "libre": "libre"}.get(m.group(2), "auto"))
+    if re.search(r"\b(tout est (bien )?ferme|tour de la maison|resume (de securite|du soir)|avant de dormir|on peut dormir)\b", t):
+        return Intention("coucher", DOMOTIQUE)
     if re.search(r"\b(consomm\w*|electricite|kwh|kilowatt)\b", t) and not re.search(r"\b(allume|eteins|mets)\b", t):
         return Intention("energie", LIBRE)
 

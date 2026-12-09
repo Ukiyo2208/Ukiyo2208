@@ -1,0 +1,401 @@
+"""La veille de Bêta : ce qui mérite un message (sur Discord d'abord), avec des boutons pour agir.
+
+- Borne : ralentie si la maison dépasse l'abonnement (ABONNEMENT_KVA), puis remontée ; rapport à la fin de chaque
+  charge (kWh, durée, coût, total du mois) ; rappel le soir si la voiture est basse et pas branchée.
+- Caméras : quelqu'un détecté (dehors, ou partout quand la maison est vide), on sonne, livreur à la porte (colis
+  attendu dans Bêta Tool, ou colis détecté par la caméra) ; image de la caméra jointe.
+- Voiture pas verrouillée la nuit ou quand tout le monde est parti ; résumé de sécurité au coucher.
+- Préchauffage de la voiture avant le premier rendez-vous de l'agenda (froid en hiver, chaleur en été).
+Logique pure (testable) : main.py lui donne l'état de la maison et envoie les messages."""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+import time
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+PERSONNE = re.compile(r"person|personne|human|humain|people|pieton", re.I)
+COLIS = re.compile(r"package|colis|parcel", re.I)
+SONNETTE = re.compile(r"doorbell|sonnette|visitor|visiteur|\bring\b|_ring_|bell", re.I)
+MOUVEMENT = re.compile(r"motion|mouvement|movement|moving", re.I)
+ENTREE = re.compile(r"porte|entr[ée]e|sonnette|doorbell|portail|portillon|front|door", re.I)
+DEHORS = re.compile(r"ext|jardin|terrasse|dehors|fa[cç]ade|portail|all[ée]e|parking|cour\b|garage|rue|front|outdoor|garden|yard", re.I)
+OUVERTURES = {"door": "porte", "window": "fenêtre", "garage_door": "porte de garage", "opening": "ouverture"}
+VERROUILLE = re.compile(r"^lock|verrouill", re.I)
+SILENCE_CAMERA = 10 * 60
+COURANT_MIN = 6
+TENSION = 230
+
+
+@dataclass
+class Message:
+    cle: str
+    titre: str
+    message: str
+    boutons: list = field(default_factory=list)
+    camera: str = ""
+    niveau: str = "info"
+
+
+def _nombre(v):
+    try:
+        n = float(v)
+        return n if n == n else None
+    except (TypeError, ValueError):
+        return None
+
+
+def euros(v: float) -> str:
+    return f"{v:.2f} €".replace(".", ",")
+
+
+def kwh(v: float) -> str:
+    return f"{v:.1f} kWh".replace(".", ",")
+
+
+def duree(secondes: float) -> str:
+    m = int(secondes // 60)
+    return f"{m // 60} h {m % 60:02d}" if m >= 60 else f"{m} min"
+
+
+def maison_vide(personnes: list[dict]) -> bool:
+    return bool(personnes) and all(p.get("etat") != "home" for p in personnes)
+
+
+def puissance_generale(appareils: list[dict]) -> float | None:
+    """Puissance de toute la maison (compteur général, Linky…) en W, ou None sans compteur général."""
+    from .energie import capteurs
+    _, puissances = capteurs(appareils)
+    for p in puissances:
+        if p["general"] and _nombre(p["etat"]) is not None:
+            return _nombre(p["etat"]) * p["facteur"]
+    return None
+
+
+def camera_de(capteur: dict, appareils: list[dict], groupes: list[dict]) -> dict | None:
+    """La caméra liée à un capteur : même appareil, sinon même pièce."""
+    for g in groupes:
+        if capteur["id"] in (g.get("entites") or []):
+            cam = next((e for e in g["entites"] if e.startswith("camera.")), None)
+            if cam:
+                return next((a for a in appareils if a["id"] == cam), {"id": cam, "nom": g.get("nom", cam)})
+    if capteur.get("piece_id"):
+        return next((a for a in appareils if a["id"].startswith("camera.") and a.get("piece_id") == capteur["piece_id"]), None)
+    return None
+
+
+def genre_detection(a: dict) -> str | None:
+    """sonnette, colis, personne, mouvement ou None pour un capteur."""
+    domaine, cls = a["id"].split(".", 1)[0], (a.get("attr") or {}).get("device_class")
+    texte = f"{a['id']} {a.get('nom', '')}"
+    if domaine == "event":
+        return "sonnette" if cls == "doorbell" or SONNETTE.search(texte) else None
+    if domaine != "binary_sensor":
+        return None
+    if COLIS.search(texte):
+        return "colis"
+    if SONNETTE.search(texte):
+        return "sonnette"
+    if PERSONNE.search(texte):
+        return "personne"
+    if cls in ("motion", "moving", "occupancy", "presence") or MOUVEMENT.search(texte):
+        return "mouvement"
+    return None
+
+
+class Veille:
+    def __init__(self, fichier_charges: Path | None = None, abonnement_kva: float = 9.0, courant_max: int = 16,
+                 prix_kwh: float = 0.2516, mode_cameras: str = "exterieur", heure_rappel: str = "21:00",
+                 heure_coucher: str = "22:30", seuil_batterie: float = 30, trajet_min: int = 20):
+        self.fichier_charges = fichier_charges
+        self.abonnement_w = abonnement_kva * 1000
+        self.courant_max, self.prix_kwh, self.mode_cameras = courant_max, prix_kwh, mode_cameras
+        self.heure_rappel, self.heure_coucher = heure_rappel, heure_coucher
+        self.seuil_batterie, self.trajet_min = seuil_batterie, trajet_min
+        self._faits: set[str] = set()  # messages du jour déjà envoyés (clé + date)
+        self._derniers: dict[str, float] = {}  # anti-répétition : clé -> instant
+        self._silence: dict[str, float] = {}  # caméra -> muette jusqu'à
+        self._session: dict | None = None
+        self._bas_depuis: float | None = None
+        self._ralentie = False
+        self._deverrouillee_depuis: float | None = None
+        self.detections_du_jour: dict[str, int] = {}
+        try:
+            self.charges: list[dict] = json.loads(fichier_charges.read_text(encoding="utf-8")) if fichier_charges else []
+        except (OSError, ValueError):
+            self.charges = []
+
+    # ------------------------------------------------------------ utilitaires
+    def _une_fois(self, cle: str, jour: str) -> bool:
+        k = f"{cle}:{jour}"
+        if k in self._faits:
+            return False
+        self._faits.add(k)
+        return True
+
+    def _pas_trop_souvent(self, cle: str, maintenant: float, delai: float) -> bool:
+        if maintenant - self._derniers.get(cle, float("-inf")) < delai:
+            return False
+        self._derniers[cle] = maintenant
+        return True
+
+    @staticmethod
+    def _a_l_heure(heure: str, maintenant: datetime, fenetre_min: int = 20) -> bool:
+        h, m = (int(x) for x in heure.split(":"))
+        ecart = (maintenant.hour * 60 + maintenant.minute) - (h * 60 + m)
+        return 0 <= ecart < fenetre_min
+
+    def taire(self, camera: str, minutes: int = 60) -> None:
+        self._silence[camera] = time.time() + minutes * 60
+
+    # ------------------------------------------------------------ borne : délestage
+    def delestage(self, puissance_w: float | None, borne: dict | None, maintenant: float | None = None) -> tuple[int | None, Message | None]:
+        """Nouveau courant max de la borne (A) si la maison dépasse l'abonnement, ou None ; et un message la 1re fois."""
+        maintenant = time.time() if maintenant is None else maintenant
+        if puissance_w is None or not borne or not borne.get("en_charge") or not borne["entites"].get("courant"):
+            self._bas_depuis = None
+            if borne and not borne.get("branchee"):
+                self._ralentie = False
+            return None, None
+        courant = int(borne.get("courant_max") or self.courant_max)
+        if puissance_w > self.abonnement_w * 0.95 and courant > COURANT_MIN:
+            exces = puissance_w - self.abonnement_w * 0.85
+            nouveau = max(COURANT_MIN, courant - max(2, math.ceil(exces / TENSION)))
+            self._bas_depuis = None
+            message = None
+            if not self._ralentie:
+                self._ralentie = True
+                message = Message("delestage", "⚡ Borne ralentie", f"La maison consomme {puissance_w / 1000:.1f} kW pour un abonnement de "
+                                  f"{self.abonnement_w / 1000:.0f} kVA : la borne passe de {courant} à {nouveau} A pour ne pas disjoncter. "
+                                  "Elle remontera toute seule.".replace(".", ",", 1))
+            return nouveau, message
+        if puissance_w < self.abonnement_w * 0.75 and courant < self.courant_max:
+            self._bas_depuis = self._bas_depuis or maintenant
+            if maintenant - self._bas_depuis >= 120:
+                self._bas_depuis = maintenant
+                nouveau = min(self.courant_max, courant + 2)
+                if nouveau == self.courant_max:
+                    self._ralentie = False
+                return nouveau, None
+        else:
+            self._bas_depuis = None
+        return None, None
+
+    # ------------------------------------------------------------ borne : chaque charge
+    def suivre_charge(self, borne: dict | None, batterie: float | None = None, maintenant: float | None = None) -> Message | None:
+        """Début et fin de charge ; à la fin, le rapport (kWh, durée, coût, mois) est gardé et renvoyé."""
+        maintenant = time.time() if maintenant is None else maintenant
+        if not borne:
+            return None
+        statut = borne["statut"].lower()
+        if statut in ("charging", "suspendedev", "suspendedevse"):
+            if self._session is None:
+                self._session = {"debut": maintenant, "kwh": 0.0, "batterie_debut": batterie, "pic_kw": 0.0}
+            s = self._session
+            s["kwh"] = max(s["kwh"], borne.get("session_kwh") or 0.0)
+            s["pic_kw"] = max(s["pic_kw"], borne.get("kw") or 0.0)
+            s["batterie_fin"] = batterie
+            if statut == "charging":
+                s["fin_charge"] = maintenant
+            return None
+        if self._session is None or statut not in ("finishing", "available", "preparing", "unavailable", "faulted"):
+            return None
+        s, self._session = self._session, None
+        s["kwh"] = max(s["kwh"], borne.get("session_kwh") or 0.0)
+        if s["kwh"] < 0.1:
+            return None
+        fin = s.get("fin_charge", maintenant)
+        charge = {"debut": s["debut"], "fin": fin, "kwh": round(s["kwh"], 2), "euros": round(s["kwh"] * self.prix_kwh, 2),
+                  "batterie_debut": s.get("batterie_debut"), "batterie_fin": s.get("batterie_fin"), "pic_kw": round(s["pic_kw"], 1)}
+        self.charges.append(charge)
+        del self.charges[:-200]
+        self._sauver_charges()
+        mois = datetime.fromtimestamp(fin).strftime("%Y-%m")
+        du_mois = [c for c in self.charges if datetime.fromtimestamp(c["fin"]).strftime("%Y-%m") == mois]
+        lignes = [f"⚡ {kwh(charge['kwh'])} en {duree(fin - s['debut'])} · {euros(charge['euros'])}"]
+        if charge["batterie_debut"] is not None and charge["batterie_fin"] is not None:
+            lignes.append(f"🔋 {charge['batterie_debut']:.0f} % → {charge['batterie_fin']:.0f} %")
+        if charge["pic_kw"]:
+            lignes.append(f"📈 jusqu'à {charge['pic_kw']:.1f} kW".replace(".", ","))
+        lignes.append(f"📅 Ce mois-ci : {len(du_mois)} charge{'s' if len(du_mois) > 1 else ''}, {kwh(sum(c['kwh'] for c in du_mois))}, "
+                      f"{euros(sum(c['euros'] for c in du_mois))}")
+        return Message("fin_charge", "🔋 Charge terminée", "\n".join(lignes))
+
+    def _sauver_charges(self) -> None:
+        if not self.fichier_charges:
+            return
+        self.fichier_charges.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.fichier_charges.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.charges, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(self.fichier_charges)
+
+    def bilan_charges(self, maintenant: float | None = None) -> dict:
+        mois = datetime.fromtimestamp(time.time() if maintenant is None else maintenant).strftime("%Y-%m")
+        du_mois = [c for c in self.charges if datetime.fromtimestamp(c["fin"]).strftime("%Y-%m") == mois]
+        return {"dernieres": self.charges[-10:][::-1], "mois": {"nombre": len(du_mois), "kwh": round(sum(c["kwh"] for c in du_mois), 2),
+                                                               "euros": round(sum(c["euros"] for c in du_mois), 2)}}
+
+    # ------------------------------------------------------------ caméras, sonnette, livreur
+    def detection(self, capteur: dict, camera: dict | None, personnes: list[dict], colis_attendus: int = 0,
+                  lumieres_piece: bool = False, maintenant: float | None = None) -> Message | None:
+        """Un capteur vient de passer à « détecté » (ou la sonnette a sonné)."""
+        maintenant = time.time() if maintenant is None else maintenant
+        genre = genre_detection(capteur)
+        if not genre or self.mode_cameras == "non":
+            return None
+        cam_id = (camera or {}).get("id", "")
+        if cam_id and self._silence.get(cam_id, 0) > maintenant:
+            return None
+        nom_cam = (camera or {}).get("nom") or capteur.get("nom") or "la caméra"
+        lieu = f"{nom_cam} {(camera or capteur).get('piece', '')}"
+        dehors, vide = bool(DEHORS.search(lieu)), maison_vide(personnes)
+        entree = bool(ENTREE.search(lieu))
+        if genre == "mouvement" and not vide:
+            return None
+        if genre == "personne" and not (vide or self.mode_cameras == "toujours" or (self.mode_cameras == "exterieur" and dehors)):
+            return None
+        if not self._pas_trop_souvent(f"{cam_id or capteur['id']}:{'porte' if genre in ('sonnette', 'colis') else 'presence'}",
+                                      maintenant, 120 if genre == "sonnette" else SILENCE_CAMERA):
+            return None
+        jour = datetime.fromtimestamp(maintenant).strftime("%Y-%m-%d")
+        self.detections_du_jour[jour] = self.detections_du_jour.get(jour, 0) + 1
+        if genre == "colis":
+            titre, texte = "📦 Colis déposé", f"La caméra {nom_cam} voit un colis."
+        elif genre == "sonnette" and colis_attendus:
+            titre, texte = "📦 Livreur à la porte", f"On sonne et {colis_attendus} colis {'sont attendus' if colis_attendus > 1 else 'est attendu'} aujourd'hui."
+        elif genre == "sonnette":
+            titre, texte = "🔔 On sonne à la porte", f"Quelqu'un sonne ({nom_cam})."
+        elif genre == "personne" and entree and colis_attendus:
+            titre, texte = "📦 Livreur probable", f"Quelqu'un devant {nom_cam}, et un colis est attendu aujourd'hui."
+        elif vide:
+            titre, texte = ("🚨 Quelqu'un alors que la maison est vide" if genre == "personne" else "🚨 Mouvement alors que la maison est vide",
+                            f"{'Personne détectée' if genre == 'personne' else 'Mouvement'} : {nom_cam}.")
+        else:
+            titre, texte = "👤 Quelqu'un dehors", f"Personne détectée : {nom_cam}."
+        boutons = []
+        if lumieres_piece and (camera or capteur).get("piece_id"):
+            boutons.append({"id": f"lumieres:allumer:{(camera or capteur)['piece_id']}", "titre": "💡 Allumer les lumières"})
+        if cam_id:
+            boutons.append({"id": f"camera:taire:{cam_id}", "titre": "🔕 Silence 1 h"})
+        return Message(f"camera:{cam_id}", titre, texte, boutons, cam_id, "attention" if vide else "info")
+
+    # ------------------------------------------------------------ voiture
+    def voiture_verrou(self, voiture: dict | None, personnes: list[dict], maintenant: datetime | None = None) -> Message | None:
+        maintenant = maintenant or datetime.now()
+        verrou = ((voiture or {}).get("champs") or {}).get("verrou")
+        if not verrou or VERROUILLE.search(str(verrou.get("etat"))) or str(verrou.get("etat")) in ("unavailable", "unknown"):
+            self._deverrouillee_depuis = None
+            return None
+        nuit = maintenant.hour >= 22 or maintenant.hour < 6
+        if not (nuit or maison_vide(personnes)):
+            return None
+        instant = maintenant.timestamp()
+        self._deverrouillee_depuis = self._deverrouillee_depuis or instant
+        if instant - self._deverrouillee_depuis < 300 or not self._pas_trop_souvent("voiture_verrou", instant, 3 * 3600):
+            return None
+        boutons = [{"id": "voiture:verrouiller", "titre": "🔒 Verrouiller"}] if verrou["id"].startswith("lock.") else []
+        raison = "Il fait nuit" if nuit else "Tout le monde est parti"
+        return Message("voiture_verrou", "🚗 Voiture pas verrouillée", f"{raison} et {voiture['nom']} n'est pas verrouillée.", boutons, niveau="attention")
+
+    def rappel_charge(self, voiture: dict | None, borne: dict | None, vacances: bool, maintenant: datetime | None = None) -> Message | None:
+        maintenant = maintenant or datetime.now()
+        if vacances or not voiture or not self._a_l_heure(self.heure_rappel, maintenant):
+            return None
+        champs = voiture.get("champs") or {}
+        pct = _nombre((champs.get("batterie") or {}).get("etat"))
+        position = (champs.get("position") or {}).get("etat")
+        if pct is None or pct >= self.seuil_batterie or (position and position != "home") or (borne and borne.get("branchee")):
+            return None
+        if not self._une_fois("rappel_charge", maintenant.strftime("%Y-%m-%d")):
+            return None
+        return Message("rappel_charge", "🔌 Pense à brancher la voiture", f"{voiture['nom']} est à {pct:.0f} % et n'est pas branchée.")
+
+    def prechauffage(self, voiture: dict | None, evenements: list[dict], temperature: float | None, saison: str, vacances: bool,
+                     maintenant: datetime | None = None) -> Message | None:
+        """15 minutes avant de partir au premier rendez-vous (heure moins le trajet) : proposer de préchauffer."""
+        maintenant = maintenant or datetime.now()
+        champs = (voiture or {}).get("champs") or {}
+        if vacances or not voiture or not champs.get("demarrage") or temperature is None:
+            return None
+        if (champs.get("position") or {}).get("etat") not in (None, "home"):
+            return None
+        froid, chaud = saison != "ete" and temperature < 5, saison != "hiver" and temperature > 27
+        if not (froid or chaud):
+            return None
+        for ev in evenements:
+            m = re.match(r"^(\d{1,2})[:h](\d{2})", str(ev.get("time") or ""))
+            if not m:
+                continue
+            rdv = maintenant.replace(hour=int(m.group(1)), minute=int(m.group(2)), second=0, microsecond=0)
+            depart = (rdv.timestamp() - self.trajet_min * 60)
+            if not (depart - 15 * 60 <= maintenant.timestamp() < depart):
+                continue
+            if not self._une_fois(f"prechauffage:{ev.get('title')}:{ev.get('time')}", maintenant.strftime("%Y-%m-%d")):
+                return None
+            quoi = "préchauffer" if froid else "rafraîchir"
+            return Message("prechauffage", f"{'🔥' if froid else '❄️'} {quoi.capitalize()} la voiture ?",
+                           f"Il fait {temperature:.0f} °C. « {ev.get('title')} » à {rdv:%H:%M} : départ dans environ "
+                           f"{max(1, round((depart - maintenant.timestamp()) / 60))} min.",
+                           [{"id": "voiture:demarrer", "titre": f"{'🔥' if froid else '❄️'} Démarrer la voiture"}])
+        return None
+
+    # ------------------------------------------------------------ coucher et vacances
+    def coucher(self, appareils: list[dict], voiture: dict | None, borne: dict | None, bouton_alarme: dict | None,
+                maintenant: datetime | None = None, forcer: bool = False) -> Message | None:
+        """Le tour de la maison avant de dormir, avec les boutons pour corriger."""
+        maintenant = maintenant or datetime.now()
+        if not forcer and (not self._a_l_heure(self.heure_coucher, maintenant)
+                           or not self._une_fois("coucher", maintenant.strftime("%Y-%m-%d"))):
+            return None
+        lignes, boutons = [], []
+        ouvertes = [a["nom"] for a in appareils if a["id"].startswith("binary_sensor.") and a.get("etat") == "on"
+                    and (a.get("attr") or {}).get("device_class") in OUVERTURES and not a.get("technique")]
+        garages = [a["nom"] for a in appareils if a["id"].startswith("cover.") and a.get("etat") in ("open", "opening")
+                   and (a.get("attr") or {}).get("device_class") in ("garage", "gate")]
+        if ouvertes or garages:
+            lignes.append("🚪 Ouvert : " + ", ".join(ouvertes + garages))
+        alarme = next((a for a in appareils if a["id"].startswith("alarm_control_panel.")), None)
+        if alarme:
+            armee = str(alarme.get("etat")).startswith("armed")
+            lignes.append(f"🛡 Alarme : {'activée' if armee else 'désactivée'}")
+            if not armee and bouton_alarme:
+                boutons.append({"id": f"android:{bouton_alarme['id']}", "titre": "🛡 Activer l'alarme"})
+        verrou = ((voiture or {}).get("champs") or {}).get("verrou")
+        if verrou:
+            ok = bool(VERROUILLE.search(str(verrou.get("etat"))))
+            lignes.append(f"🚗 Voiture : {'verrouillée' if ok else 'PAS verrouillée'}")
+            if not ok and verrou["id"].startswith("lock."):
+                boutons.append({"id": "voiture:verrouiller", "titre": "🔒 Verrouiller la voiture"})
+        if borne:
+            lignes.append(f"🔌 Borne : {borne['libelle'].lower()}")
+        lumieres = [a for a in appareils if a["id"].startswith("light.") and a.get("etat") == "on" and not a.get("technique")]
+        if lumieres:
+            lignes.append(f"💡 {len(lumieres)} lumière{'s' if len(lumieres) > 1 else ''} allumée{'s' if len(lumieres) > 1 else ''} : "
+                          + ", ".join(a["nom"] for a in lumieres[:6]))
+            boutons.append({"id": "lumieres:eteindre:tout", "titre": "💡 Tout éteindre"})
+        tout_va = not (ouvertes or garages or boutons)
+        return Message("coucher", "🌙 " + ("Tout est en ordre pour la nuit" if tout_va else "Avant de dormir"),
+                       "\n".join(lignes) or "Rien à signaler.", boutons)
+
+    def resume_vacances(self, appareils: list[dict], personnes: list[dict], energie_jour: dict | None,
+                        maintenant: datetime | None = None) -> Message | None:
+        maintenant = maintenant or datetime.now()
+        if not self._a_l_heure("20:00", maintenant) or not self._une_fois("vacances", maintenant.strftime("%Y-%m-%d")):
+            return None
+        temp = [_nombre(a.get("etat")) for a in appareils if a["id"].startswith("sensor.") and (a.get("attr") or {}).get("device_class") == "temperature"
+                and not DEHORS.search(f"{a['id']} {a.get('nom', '')} {a.get('piece', '')}")]
+        temp = [t for t in temp if t is not None]
+        ouvertes = [a["nom"] for a in appareils if a["id"].startswith("binary_sensor.") and a.get("etat") == "on"
+                    and (a.get("attr") or {}).get("device_class") in OUVERTURES]
+        alarme = next((a for a in appareils if a["id"].startswith("alarm_control_panel.")), None)
+        lignes = [f"🌡 {sum(temp) / len(temp):.1f} °C dans la maison".replace(".", ",") if temp else "",
+                  f"🛡 Alarme {'activée' if alarme and str(alarme.get('etat')).startswith('armed') else 'désactivée'}" if alarme else "",
+                  "🚪 Ouvert : " + ", ".join(ouvertes) if ouvertes else "🚪 Tout est fermé",
+                  f"⚡ {kwh(energie_jour['kwh'])} aujourd'hui ({euros(energie_jour['euros'])})" if energie_jour else "",
+                  f"📷 {self.detections_du_jour.get(maintenant.strftime('%Y-%m-%d'), 0)} détection(s) des caméras aujourd'hui",
+                  "👥 Quelqu'un est à la maison" if not maison_vide(personnes) else ""]
+        return Message("vacances", "🏖 La maison pendant les vacances", "\n".join(l for l in lignes if l))

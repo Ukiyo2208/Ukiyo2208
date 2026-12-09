@@ -1,0 +1,263 @@
+"""Veille de Bêta (borne, caméras, voiture, coucher, préchauffage) et modes de la maison (saisons, vacances)."""
+
+import random
+from datetime import datetime
+
+from app import commandes, modes, veille
+
+LA = [{"id": "person.b", "etat": "home"}]
+PARTIS = [{"id": "person.b", "etat": "not_home"}, {"id": "person.l", "etat": "work"}]
+
+
+def _borne(statut="Charging", kw=7.2, session=0.0, courant=16):
+    return {"statut": statut, "libelle": statut, "en_charge": statut == "Charging", "branchee": statut != "Available",
+            "kw": kw, "session_kwh": session, "courant_max": courant,
+            "entites": {"courant": "number.charger_maximum_current", "controle": "switch.charger_charge_control"}}
+
+
+def test_delestage_de_la_borne():
+    v = veille.Veille(abonnement_kva=9, courant_max=16)
+    courant, m = v.delestage(9200, _borne(courant=16), 0)
+    assert courant is not None and 6 <= courant < 16 and "ne pas disjoncter" in m.message
+    assert v.delestage(9100, _borne(courant=courant), 1)[1] is None  # un seul message
+    assert v.delestage(5000, _borne(courant=10), 10) == (None, None)  # attend 2 minutes de calme
+    assert v.delestage(5000, _borne(courant=10), 140)[0] == 12
+    assert v.delestage(9500, _borne(courant=6), 200) == (None, None)  # déjà au minimum
+    assert v.delestage(9500, _borne("Preparing"), 300) == (None, None)  # pas en charge
+    assert v.delestage(None, _borne(), 400) == (None, None)  # sans compteur général
+
+
+def test_puissance_generale():
+    app = [{"id": "sensor.linky_papp", "nom": "Linky", "etat": "2.4", "attr": {"device_class": "power", "unit_of_measurement": "kW"}},
+           {"id": "sensor.prise_tv", "nom": "TV", "etat": "80", "attr": {"device_class": "power", "unit_of_measurement": "W"}}]
+    assert veille.puissance_generale(app) == 2400
+    assert veille.puissance_generale(app[1:]) is None
+
+
+def test_rapport_de_fin_de_charge(tmp_path):
+    v = veille.Veille(tmp_path / "charges.json", prix_kwh=0.25)
+    debut = datetime(2026, 12, 9, 22, 0).timestamp()
+    assert v.suivre_charge(_borne("Charging", session=0.5), 30, debut) is None
+    assert v.suivre_charge(_borne("Charging", kw=7.4, session=18.0), 70, debut + 7200) is None
+    assert v.suivre_charge(_borne("SuspendedEV", session=20.0), 80, debut + 9000) is None
+    m = v.suivre_charge(_borne("Available", session=0.0), 80, debut + 9300)  # compteur remis à zéro au débranchement
+    assert m.titre == "🔋 Charge terminée" and "20,0 kWh en 2 h 00 · 5,00 €" in m.message and "30 % → 80 %" in m.message
+    assert "Ce mois-ci : 1 charge, 20,0 kWh, 5,00 €" in m.message
+    relu = veille.Veille(tmp_path / "charges.json").bilan_charges(debut)
+    assert relu["mois"] == {"nombre": 1, "kwh": 20.0, "euros": 5.0}
+    assert v.suivre_charge(_borne("Available"), None, debut + 9400) is None
+
+
+CAMERA = {"id": "camera.portail", "nom": "Caméra portail", "piece": "Jardin", "piece_id": "jardin"}
+SALON = {"id": "camera.salon", "nom": "Caméra salon", "piece": "Salon", "piece_id": "salon"}
+
+
+def _capteur(eid, cls=None, piece="jardin"):
+    return {"id": eid, "nom": eid, "etat": "on", "piece_id": piece, "attr": {"device_class": cls} if cls else {}}
+
+
+def test_cameras_et_livreur():
+    v = veille.Veille(mode_cameras="exterieur")
+    m = v.detection(_capteur("binary_sensor.portail_person"), CAMERA, LA, lumieres_piece=True, maintenant=0)
+    assert m.titre == "👤 Quelqu'un dehors" and m.camera == "camera.portail"
+    assert [b["id"] for b in m.boutons] == ["lumieres:allumer:jardin", "camera:taire:camera.portail"]
+    assert v.detection(_capteur("binary_sensor.portail_person"), CAMERA, LA, maintenant=60) is None  # pas deux fois en 10 min
+    # dedans : rien tant que quelqu'un est là ; tout quand la maison est vide
+    assert v.detection(_capteur("binary_sensor.salon_person", piece="salon"), SALON, LA, maintenant=0) is None
+    assert v.detection(_capteur("binary_sensor.salon_motion", "motion", "salon"), SALON, LA, maintenant=0) is None
+    alerte = v.detection(_capteur("binary_sensor.salon_motion", "motion", "salon"), SALON, PARTIS, maintenant=1000)
+    assert alerte.titre.startswith("🚨") and alerte.niveau == "attention"
+    # sonnette : livreur si un colis est attendu (Bêta Tool)
+    porte = {"id": "camera.porte", "nom": "Sonnette porte", "piece": "Entrée", "piece_id": "entree"}
+    assert v.detection(_capteur("binary_sensor.porte_visitor", piece="entree"), porte, LA, colis_attendus=1, maintenant=0).titre == "📦 Livreur à la porte"
+    assert v.detection(_capteur("event.porte_doorbell", "doorbell", "entree"), porte, LA, maintenant=500).titre == "🔔 On sonne à la porte"
+    assert v.detection(_capteur("binary_sensor.porte_package", piece="entree"), porte, LA, maintenant=1500).titre == "📦 Colis déposé"
+    # silence demandé avec le bouton
+    v.taire("camera.portail", 60)
+    assert v.detection(_capteur("binary_sensor.portail_person"), CAMERA, PARTIS) is None
+    assert veille.Veille(mode_cameras="non").detection(_capteur("binary_sensor.porte_visitor"), porte, LA) is None
+
+
+def test_camera_liee_au_capteur():
+    app = [{"id": "camera.allee", "nom": "Allée", "piece_id": "jardin"}, {"id": "binary_sensor.allee_person", "piece_id": "jardin"}]
+    groupes = [{"nom": "Allée", "entites": ["camera.allee", "binary_sensor.allee_person"]}]
+    assert veille.camera_de(app[1], app, groupes)["id"] == "camera.allee"
+    assert veille.camera_de({"id": "binary_sensor.x", "piece_id": "jardin"}, app, [])["id"] == "camera.allee"
+    assert veille.camera_de({"id": "binary_sensor.y", "piece_id": "cave"}, app, []) is None
+
+
+def _voiture(verrou="unlocked", batterie="25", position="home", demarrage=True):
+    champs = {"verrou": {"id": "lock.fordpass_doors", "etat": verrou}, "batterie": {"id": "sensor.fordpass_soc", "etat": batterie},
+              "position": {"id": "device_tracker.fordpass", "etat": position}}
+    if demarrage:
+        champs["demarrage"] = {"id": "button.fordpass_remote_start", "etat": "unknown"}
+    return {"nom": "Puma", "champs": champs}
+
+
+def test_voiture_pas_verrouillee():
+    v = veille.Veille()
+    nuit = datetime(2026, 12, 9, 23, 0)
+    assert v.voiture_verrou(_voiture(), LA, nuit) is None  # attend 5 minutes
+    m = v.voiture_verrou(_voiture(), LA, nuit.replace(minute=6))
+    assert m and m.boutons == [{"id": "voiture:verrouiller", "titre": "🔒 Verrouiller"}]
+    assert v.voiture_verrou(_voiture(), LA, nuit.replace(minute=30)) is None  # une fois
+    assert veille.Veille().voiture_verrou(_voiture(), LA, datetime(2026, 12, 9, 15, 0)) is None  # journée, quelqu'un là
+    assert veille.Veille().voiture_verrou(_voiture("locked"), PARTIS, nuit) is None
+
+
+def test_rappel_du_soir_et_prechauffage():
+    v = veille.Veille(heure_rappel="21:00", seuil_batterie=30, trajet_min=20)
+    soir = datetime(2026, 12, 9, 21, 5)
+    m = v.rappel_charge(_voiture(batterie="25"), _borne("Available"), False, soir)
+    assert m and "25 %" in m.message
+    assert v.rappel_charge(_voiture(batterie="25"), _borne("Available"), False, soir) is None  # une fois par jour
+    assert veille.Veille().rappel_charge(_voiture(batterie="25"), _borne("Preparing"), False, soir) is None  # déjà branchée
+    assert veille.Veille().rappel_charge(_voiture(batterie="80"), None, False, soir) is None
+    assert veille.Veille().rappel_charge(_voiture(batterie="25"), None, True, soir) is None  # vacances
+    # rendez-vous à 8 h 30, 20 min de route : proposition entre 7 h 55 et 8 h 10 s'il gèle
+    ev = [{"time": "08:30", "title": "Dentiste"}]
+    w = veille.Veille(trajet_min=20)
+    assert w.prechauffage(_voiture(), ev, -2, "hiver", False, datetime(2026, 12, 9, 7, 40)) is None
+    p = w.prechauffage(_voiture(), ev, -2, "hiver", False, datetime(2026, 12, 9, 8, 0))
+    assert p and p.boutons[0]["id"] == "voiture:demarrer" and "Dentiste" in p.message
+    assert w.prechauffage(_voiture(), ev, -2, "hiver", False, datetime(2026, 12, 9, 8, 2)) is None
+    assert veille.Veille().prechauffage(_voiture(), ev, 12, "hiver", False, datetime(2026, 12, 9, 8, 0)) is None  # pas froid
+    assert veille.Veille().prechauffage(_voiture(), ev, 31, "ete", False, datetime(2026, 7, 9, 8, 0)).titre.startswith("❄️")
+    assert veille.Veille().prechauffage(_voiture(demarrage=False), ev, -2, "hiver", False, datetime(2026, 12, 9, 8, 0)) is None
+
+
+def test_coucher():
+    app = [{"id": "binary_sensor.fenetre_cuisine", "nom": "Fenêtre cuisine", "etat": "on", "attr": {"device_class": "window"}},
+           {"id": "alarm_control_panel.verisure", "nom": "Alarme", "etat": "disarmed", "attr": {}},
+           {"id": "light.salon", "nom": "Salon", "etat": "on", "attr": {}}]
+    v = veille.Veille(heure_coucher="22:30")
+    assert v.coucher(app, _voiture(), None, {"id": "r2"}, datetime(2026, 12, 9, 21, 0)) is None
+    m = v.coucher(app, _voiture(), _borne("Charging"), {"id": "r2"}, datetime(2026, 12, 9, 22, 31))
+    assert m.titre == "🌙 Avant de dormir" and "Fenêtre cuisine" in m.message and "PAS verrouillée" in m.message
+    assert [b["id"] for b in m.boutons] == ["android:r2", "voiture:verrouiller", "lumieres:eteindre:tout"]
+    calme = v.coucher([{"id": "alarm_control_panel.v", "nom": "A", "etat": "armed_away", "attr": {}}], _voiture("locked"), None, None, forcer=True)
+    assert calme.titre == "🌙 Tout est en ordre pour la nuit" and not calme.boutons
+
+
+def test_saisons():
+    clim = {"id": "climate.clim_salon", "nom": "Clim salon", "etat": "off", "attr": {"hvac_modes": ["off", "cool", "dry"]}}
+    rev = {"id": "climate.pac", "nom": "PAC", "etat": "off", "attr": {"hvac_modes": ["off", "cool", "heat"]}}
+    radiateur = {"id": "switch.radiateur_chambre", "nom": "Radiateur chambre", "etat": "off", "attr": {}}
+    assert modes.refus_saison("hiver", clim, "turn_on", {}) and modes.refus_saison("hiver", rev, "set_hvac_mode", {"hvac_mode": "cool"})
+    assert not modes.refus_saison("hiver", rev, "set_hvac_mode", {"hvac_mode": "heat"})
+    assert not modes.refus_saison("hiver", clim, "turn_off", {})  # éteindre est toujours permis
+    assert modes.refus_saison("ete", radiateur, "turn_on", {}) and modes.refus_saison("ete", radiateur, "toggle", {})
+    assert not modes.refus_saison("ete", {**radiateur, "etat": "on"}, "toggle", {})  # basculer un radiateur allumé = l'éteindre
+    assert modes.refus_saison("ete", rev, "set_hvac_mode", {"hvac_mode": "heat"}) and not modes.refus_saison("ete", clim, "turn_on", {})
+    assert not modes.refus_saison("libre", clim, "turn_on", {})
+    assert modes.refus_saison("hiver", {"id": "light.salon", "nom": "Salon"}, "turn_on", {}) is None
+    assert modes.saison_auto(datetime(2026, 7, 1)) == "ete" and modes.saison_auto(datetime(2026, 12, 1)) == "hiver"
+
+
+def test_vacances(tmp_path):
+    m = modes.Modes(tmp_path / "modes.json", "hiver")
+    app = [{"id": "climate.pac", "nom": "PAC", "etat": "heat", "attr": {"hvac_modes": ["off", "heat", "cool"], "temperature": 20}},
+           {"id": "climate.clim", "nom": "Clim", "etat": "cool", "attr": {"hvac_modes": ["off", "cool"], "temperature": 24}},
+           {"id": "light.salon", "nom": "Lampe", "piece": "Salon", "etat": "on", "attr": {}},
+           {"id": "light.jardin", "nom": "Spots", "piece": "Jardin", "etat": "off", "attr": {}}]
+    appels = m.partir(app)
+    assert ("climate", "set_temperature", {"entity_id": "climate.pac", "temperature": modes.HORS_GEL}) in appels
+    assert ("climate", "turn_off", {"entity_id": "climate.clim"}) in appels and ("light", "turn_off", {"entity_id": "light.salon"}) in appels
+    assert modes.Modes(tmp_path / "modes.json").vacances  # gardé au redémarrage
+    # simulation de présence : une lumière d'une pièce de vie le soir, jamais dehors
+    hasard = random.Random(1)
+    allumees = set()
+    for minute in range(0, 240):
+        for d, s, data in m.simulation(app, datetime(2026, 12, 9, 19, 0).replace(hour=19 + minute // 60, minute=minute % 60), hasard):
+            if s == "turn_on":
+                allumees.add(data["entity_id"])
+    assert allumees == {"light.salon"}
+    assert m.simulation(app, datetime(2026, 12, 9, 14, 0), hasard) == [] or all(s == "turn_off" for _, s, _ in m.simulation(app, datetime(2026, 12, 9, 14, 0), hasard))
+    retour = m.rentrer()
+    assert ("climate", "set_temperature", {"entity_id": "climate.pac", "temperature": 20}) in retour
+    assert ("climate", "set_hvac_mode", {"entity_id": "climate.clim", "hvac_mode": "cool"}) in retour
+    assert not m.vacances
+
+
+def test_commandes_vocales():
+    attendu = {"charge la voiture": ("borne", "demarrer"), "arrête la charge": ("borne", "arreter"),
+               "combien a coûté la dernière charge ?": ("charges", ""), "active l'alarme": ("alarme", "activer"),
+               "désactive l'alarme": ("alarme", "desactiver"), "mode vacances": ("modes", "partir"), "on est rentrés": ("modes", "rentrer"),
+               "passe en mode été": ("modes", "ete"), "tout est fermé ?": ("coucher", "")}
+    for phrase, (t, a) in attendu.items():
+        i = commandes.reconnaitre(phrase)
+        assert (i.type, i.action) == (t, a), phrase
+    assert commandes.reconnaitre("allume le salon") is None
+
+
+def test_api_boutons_saisons_cameras(monkeypatch, tmp_path):
+    import asyncio
+
+    from fastapi.testclient import TestClient
+
+    from app import main, notifications
+    from app.routeur import Routeur
+    from app.settings import Settings
+
+    monkeypatch.setenv("BETA_TOKEN", "secret")
+    monkeypatch.setenv("BETA_CONFIG", str(tmp_path / "absent.yaml"))
+    monkeypatch.setenv("OLLAMA_URL", "http://127.0.0.1:9")
+    monkeypatch.setenv("ALERTES", "non")
+    monkeypatch.setenv("SAISON", "hiver")
+    monkeypatch.setenv("BETA_DONNEES", str(tmp_path))
+    envoyes = []
+    monkeypatch.setattr(notifications, "envoyer", lambda titre, message, niveau="info", **k: envoyes.append((titre, k)))
+
+    class HA:
+        services = []
+
+        async def maison(self, motif_voiture="fordpass"):
+            return {"appareils": [
+                {"id": "climate.clim_salon", "nom": "Clim salon", "etat": "off", "piece_id": "salon", "attr": {"hvac_modes": ["off", "cool"]}},
+                {"id": "light.jardin", "nom": "Spots", "etat": "off", "piece_id": "jardin", "attr": {}},
+                {"id": "camera.portail", "nom": "Caméra portail", "etat": "idle", "piece": "Jardin", "piece_id": "jardin", "attr": {}},
+                {"id": "binary_sensor.portail_person", "nom": "Personne portail", "etat": "off", "piece": "Jardin", "piece_id": "jardin", "attr": {}}],
+                "appareils_ha": {}, "personnes": [{"id": "person.b", "nom": "B", "etat": "home"}],
+                "voiture": [{"id": "lock.fordpass_doors", "nom": "Portes", "etat": "unlocked"}], "domicile": None, "meteo": None}
+
+        async def attributs(self, entite):
+            return {}
+
+        async def service(self, domaine, service, donnees):
+            HA.services.append((domaine, service, donnees))
+
+    with TestClient(main.app, client=("192.168.68.20", 50000)) as c:
+        main.etat["routeur"] = Routeur(Settings(), HA(), None, None, extras=main._commandes_beta)
+        main.etat.pop("modes", None)
+        main.etat.pop("veille", None)
+        main._maison_cache["valeur"] = None
+        main._flux["vivant"] = True
+        etat_ = c.get("/v1/maison/etat").json()
+        assert etat_["modes"]["saison"] == "hiver"
+        # hiver : la clim est refusée, partout
+        r = c.post("/v1/maison/action", json={"entite": "climate.clim_salon", "action": "allumer"})
+        assert r.status_code == 400 and "hiver" in r.json()["detail"]
+        assert c.put("/v1/modes", json={"saison": "ete"}).json()["saison"] == "ete"
+        assert c.post("/v1/maison/action", json={"entite": "climate.clim_salon", "action": "allumer"}).json() == {"ok": True}
+        # boutons des notifications
+        assert "1 lumière allumée" in c.post("/v1/bouton", json={"id": "lumieres:allumer:jardin"}).json()["texte"]
+        assert HA.services[-1] == ("light", "turn_on", {"entity_id": ["light.jardin"]})
+        assert c.post("/v1/bouton", json={"id": "voiture:verrouiller"}).json()["texte"].startswith("🔒")
+        assert HA.services[-1] == ("lock", "lock", {"entity_id": "lock.fordpass_doors"})
+        assert c.post("/v1/bouton", json={"id": "voiture:deverrouiller"}).status_code == 404  # jamais
+        assert c.post("/v1/bouton", json={"id": "android:inconnu"}).status_code == 403
+        assert "1 h" in c.post("/v1/bouton", json={"id": "camera:taire:camera.jardin"}).json()["texte"]
+        # caméra : quelqu'un au portail → message avec l'image et les boutons
+        envoyes.clear()
+
+        async def detecter():
+            main._changement({"entity_id": "binary_sensor.portail_person", "state": "on", "attributes": {}})
+            await asyncio.sleep(0.05)
+        asyncio.run(detecter())
+        titre, k = envoyes[-1]
+        assert titre == "👤 Quelqu'un dehors" and k["camera"] == "camera.portail"
+        assert {"id": "lumieres:allumer:jardin", "titre": "💡 Allumer les lumières"} in k["boutons"]
+        # voix et Discord passent par les mêmes commandes
+        assert "vacances" in c.post("/v1/texte", json={"texte": "mode vacances", "personne": None, "confiance": 1.0}).json()["reponse"].lower()
+        assert c.get("/v1/modes").json()["vacances"] is True
+        main._flux["vivant"] = False
