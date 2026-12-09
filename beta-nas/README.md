@@ -369,8 +369,10 @@ l'appli (raccourci iPhone ou appli Android, voir plus bas).
 
 - **Délestage de la borne** : si la maison dépasse 95 % de l'abonnement (`ABONNEMENT_KVA`), Bêta baisse le courant
   de la borne (`number.*maximum_current` d'OCPP, jusqu'à 6 A) au lieu de faire sauter le disjoncteur ; il le
-  remonte de 2 A en 2 A quand la maison redescend sous 75 % pendant 2 minutes. Il faut un compteur général
-  (Linky, « compteur », « total »…).
+  remonte de 2 A en 2 A quand la maison redescend sous 75 % pendant 2 minutes. Il faut la puissance de toute la
+  maison en direct : module TIC sur le Linky, ou pince (Shelly Pro EM, Shelly EM…) derrière le disjoncteur
+  principal, posée par un électricien ; indique son capteur en W dans `COMPTEUR_GENERAL`. Avec des panneaux
+  solaires, la pince mesure ce que tu tires du réseau (négatif quand tu en rends : compté 0).
 - **Rapport de fin de charge** : énergie, durée, coût (au prix de chaque heure), batterie avant/après ; gardé dans
   `data/beta/charges.json`, la liste est dans l'onglet Énergie (« Recharges de la voiture »).
 - **Rappel du soir** (`RAPPEL_CHARGE_HEURE`) : batterie sous `RAPPEL_CHARGE_SEUIL` % et voiture pas branchée.

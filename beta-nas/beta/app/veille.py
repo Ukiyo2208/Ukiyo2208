@@ -69,13 +69,14 @@ def maison_vide(personnes: list[dict]) -> bool:
     return bool(personnes) and all(p.get("etat") != "home" for p in personnes)
 
 
-def puissance_generale(appareils: list[dict]) -> float | None:
-    """Puissance de toute la maison (compteur général, Linky…) en W, ou None sans compteur général."""
+def puissance_generale(appareils: list[dict], general: str = "") -> float | None:
+    """Puissance tirée du réseau par toute la maison (compteur général, pince derrière le disjoncteur, Linky…) en W,
+    ou None sans compteur général. Négative quand les panneaux solaires rendent au réseau : comptée 0."""
     from .energie import capteurs
-    _, puissances = capteurs(appareils)
+    _, puissances = capteurs(appareils, general=general)
     for p in puissances:
         if p["general"] and _nombre(p["etat"]) is not None:
-            return _nombre(p["etat"]) * p["facteur"]
+            return max(0.0, _nombre(p["etat"]) * p["facteur"])
     return None
 
 

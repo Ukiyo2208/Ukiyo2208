@@ -42,9 +42,10 @@ def role(a: dict) -> str:
     return "conso"
 
 
-def capteurs(appareils: list[dict], tous: bool = False) -> tuple[list[dict], list[dict]]:
+def capteurs(appareils: list[dict], tous: bool = False, general: str = "") -> tuple[list[dict], list[dict]]:
     """(capteurs d'énergie en kWh, capteurs de puissance en W) de consommation ; `tous` : aussi la production,
-    la réinjection et le reste (champ « role »)."""
+    la réinjection et le reste (champ « role »). `general` : l'entité choisie comme compteur général
+    (COMPTEUR_GENERAL, ex. la pince derrière le disjoncteur) ; elle seule l'est alors pour la puissance."""
     energie, puissance = [], []
     for a in appareils:
         if not a["id"].startswith("sensor.") or a.get("etat") in ("unavailable", "unknown"):
@@ -54,13 +55,14 @@ def capteurs(appareils: list[dict], tous: bool = False) -> tuple[list[dict], lis
         classe = at.get("device_class")
         if classe not in ("energy", "power") and not (classe is None and unite in ("w/h", "kw/h")):
             continue
-        rl = role(a)
+        rl = "conso" if general and a["id"] == general else role(a)
         if rl != "conso" and not tous:
             continue
         if classe != "power" and unite in _FACTEURS:
             energie.append({**a, "facteur": _FACTEURS[unite], "role": rl, "general": rl == "conso" and bool(_GENERAL.search(f"{a['id']} {a['nom']}"))})
         elif classe == "power" and unite in _FACTEURS_W:
-            puissance.append({**a, "facteur": _FACTEURS_W[unite], "role": rl, "general": rl == "conso" and bool(_GENERAL.search(f"{a['id']} {a['nom']}"))})
+            est_general = a["id"] == general if general else rl == "conso" and bool(_GENERAL.search(f"{a['id']} {a['nom']}"))
+            puissance.append({**a, "facteur": _FACTEURS_W[unite], "role": rl, "general": est_general})
     return energie, puissance
 
 
@@ -76,7 +78,7 @@ def _jour(debut) -> str:
     return _instant(debut).date().isoformat()
 
 
-def bilan(appareils: list[dict], stats: dict[str, list[dict]], tarif, aujourdhui: str | None = None) -> dict:
+def bilan(appareils: list[dict], stats: dict[str, list[dict]], tarif, aujourdhui: str | None = None, general: str = "") -> dict:
     """Ce qu'affiche la page Énergie. `stats` : statistiques de Home Assistant ({id: [{start, change}]}), par jour,
     ou par heure pour les heures creuses. `tarif` : un tarifs.Tarif, ou un prix unique du kWh."""
     from .tarifs import Tarif
@@ -86,7 +88,7 @@ def bilan(appareils: list[dict], stats: dict[str, list[dict]], tarif, aujourdhui
     aujourdhui = aujourdhui or datetime.now().astimezone().date().isoformat()
     hier = (datetime.fromisoformat(aujourdhui) - timedelta(days=1)).date().isoformat()
     mois = aujourdhui[:7]
-    energie, puissance = capteurs(appareils, tous=True)
+    energie, puissance = capteurs(appareils, tous=True, general=general)
     autres = {"production": {}, "injection": {}}
     for c in [c for c in energie if c["role"] in autres]:
         for point in stats.get(c["id"], []):

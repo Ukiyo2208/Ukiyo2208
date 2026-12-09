@@ -330,3 +330,15 @@ def test_mylight_solaire_et_reinjection():
     r = b["resume"]["aujourdhui"]
     assert r["kwh"] == 6 and r["production_kwh"] == 9 and r["injection_kwh"] == 3  # le solaire n'est pas de la consommation
     assert b["solaire"] == {"watts": 2300} and b["compteur_general"]
+
+
+def test_pince_derriere_le_disjoncteur():
+    from app import energie
+    app = [{"id": "sensor.shelly_pro_em_channel_1_power", "nom": "Shelly canal 1", "etat": "6900", "attr": {"device_class": "power", "unit_of_measurement": "W"}},
+           {"id": "sensor.prise_maison_tv", "nom": "TV maison", "etat": "90", "attr": {"device_class": "power", "unit_of_measurement": "W"}}]
+    assert veille.puissance_generale(app) == 90  # deviné au nom (« maison ») : la mauvaise
+    assert veille.puissance_generale(app, "sensor.shelly_pro_em_channel_1_power") == 6900  # COMPTEUR_GENERAL
+    app[0]["etat"] = "-1500"  # les panneaux rendent au réseau
+    assert veille.puissance_generale(app, "sensor.shelly_pro_em_channel_1_power") == 0
+    b = energie.bilan(app, {}, 0.25, "2026-12-09", general="sensor.shelly_pro_em_channel_1_power")
+    assert b["puissance"]["source"] == "compteur général"

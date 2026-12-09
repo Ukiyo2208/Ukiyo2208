@@ -654,7 +654,7 @@ async def _veiller(maintenant: datetime | None = None) -> None:
     v = maison.voiture(donnees.get("voiture", []), etat["settings"].voiture_nom)
     b, w, modes = _borne(), _veille(), _modes()
     batterie = veille_._nombre(((v or {}).get("champs", {}).get("batterie") or {}).get("etat"))
-    courant, message = w.delestage(veille_.puissance_generale(appareils), b)
+    courant, message = w.delestage(veille_.puissance_generale(appareils, etat["settings"].compteur_general), b)
     if courant is not None and b:
         await _services_ha([("number", "set_value", {"entity_id": b["entites"]["courant"], "value": courant})])
     _envoyer(message)
@@ -1788,7 +1788,7 @@ async def _energie(fraiche: bool = False) -> dict:
     if not fraiche and _energie_cache["valeur"] and time.monotonic() - _energie_cache["instant"] < 300:
         return _energie_cache["valeur"]
     appareils = (await _maison_brute()).get("appareils", [])
-    capteurs, _ = energie_.capteurs(appareils, tous=True)  # avec la production solaire et la réinjection
+    capteurs, _ = energie_.capteurs(appareils, tous=True, general=etat["settings"].compteur_general)  # avec la production solaire et la réinjection
     debut = (datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=31)).isoformat()
     avertissement = ""
     try:
@@ -1797,7 +1797,7 @@ async def _energie(fraiche: bool = False) -> dict:
     except Exception as e:  # WebSocket refusé, ancienne version de Home Assistant…
         log.info("Statistiques d'énergie indisponibles : %s", e)
         stats, avertissement = {}, "Historique de consommation indisponible : seule la puissance actuelle est affichée."
-    valeur = energie_.bilan(appareils, stats, _tarif()) | {"avertissement": avertissement}
+    valeur = energie_.bilan(appareils, stats, _tarif(), general=etat["settings"].compteur_general) | {"avertissement": avertissement}
     _energie_cache.update(instant=time.monotonic(), valeur=valeur)
     return valeur
 
