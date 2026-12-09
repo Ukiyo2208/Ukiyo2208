@@ -293,6 +293,14 @@
   .vacances-bouton { border: 1px solid var(--bord); background: rgba(10, 18, 56, .5); border-radius: 999px; padding: 6px 14px; color: var(--doux); font-size: 13px; }
   .vacances-bouton.actif { background: linear-gradient(135deg, #22c1c3, #3ddc84); color: #fff; border-color: transparent; }
   .modes .regle { color: var(--doux); }
+  /* ---------- code de la maison, tablettes approuvées ---------- */
+  .modal-code { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: rgba(3,8,25,.72); backdrop-filter: blur(6px); }
+  .modal-code form { display: grid; gap: 12px; justify-items: center; padding: 26px 30px; border-radius: 18px; background: var(--carte, #0e1a3d); border: 1px solid var(--bord); color: var(--texte); min-width: 260px; }
+  .modal-code input { width: 160px; text-align: center; font-size: 22px; letter-spacing: .3em; background: rgba(0,0,0,.4); border: 1px solid var(--bord); border-radius: 10px; padding: 8px; color: inherit; }
+  .modal-code .erreur { color: #ffb3bc; min-height: 1em; }
+  .appareils-approuves { display: grid; gap: 8px; }
+  .appareil-approuve { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--bord); border-radius: 12px; }
+  .appareil-approuve small { color: var(--doux, #9fb0d8); flex: 1; }
   /* ---------- tablette murale (/home/?mural) ---------- */
   body.mural nav.vues, body.mural .actions-haut, body.mural #form-ia, body.mural #modes, body.mural #extras { display: none !important; }
   body.mural .horloge .heure { font-size: 64px; } body.mural .raccourcis { gap: 18px; }
@@ -561,11 +569,15 @@
         <h3 class="sous-titre" style="margin-top:22px">Code de l'onglet</h3>
         <form class="formulaire-android" id="form-code-android">
           <input id="android-ancien-code" type="password" inputmode="numeric" placeholder="Code actuel" autocomplete="off" hidden>
-          <input id="android-nouveau-code" type="password" inputmode="numeric" placeholder="Nouveau code (4 à 12 chiffres, vide pour l'enlever)" autocomplete="new-password">
+          <input id="android-nouveau-code" type="password" inputmode="numeric" placeholder="Nouveau code (4 à 12 chiffres)" autocomplete="new-password">
           <p style="margin:0"><button class="bouton secondaire">Enregistrer le code</button> <span class="doux" id="android-etat-code"></span></p>
-          <p class="doux" style="margin:0;font-size:12px">Demandé pour voir et toucher l'écran, même depuis le Wi-Fi de la maison ; il se reverrouille après 15 minutes sans rien faire.
-            Les boutons de la page Maison restent utilisables. Il faut un code pour créer un bouton d'alarme ou de voiture.</p>
+          <p class="doux" style="margin:0;font-size:12px">Demandé pour voir et toucher l'écran, et avant chaque commande de l'alarme ou de la voiture ;
+            il se reverrouille après 15 minutes sans rien faire.</p>
         </form>
+        <h3 class="sous-titre" style="margin-top:22px">Tablettes approuvées</h3>
+        <div id="android-appareils" class="appareils-approuves"></div>
+        <p class="doux" style="margin:6px 0 0;font-size:12px">Seuls ces appareils, sur le Wi-Fi de la maison, commandent l'alarme et la voiture.
+          Ailleurs (téléphone, Discord, voix), Bêta ouvre seulement l'appli sur le téléphone.</p>
         </div>
       </div>
     </div>
@@ -703,10 +715,13 @@
   if (categorie === "clim" || categorie === "chauffage") categorie = "climat";  // anciens raccourcis, réunis
   let fluxVivant = false;
   let jetonAndroid = (() => { try { return sessionStorage.getItem("android_jeton") || ""; } catch (_) { return ""; } })();
+  // Tablette de la maison : seul appareil qui commande l'alarme et la voiture (approuvé une fois avec le code)
+  let jetonAppareil = memoire.lire("beta_appareil") || "";
+  let tablette = { approuve: false, local: false, protege: false, applis: {} };
 
   async function api(chemin, options = {}) {
     const entetes = { "Content-Type": "application/json", ...(jeton ? { Authorization: `Bearer ${jeton}` } : {}),
-      ...(jetonAndroid && chemin.startsWith("/v1/android") ? { "X-Android-Jeton": jetonAndroid } : {}) };
+      ...(jetonAndroid ? { "X-Android-Jeton": jetonAndroid } : {}), ...(jetonAppareil ? { "X-Appareil": jetonAppareil } : {}) };
     const r = await fetch(chemin, { ...options, headers: entetes });
     if (r.status === 401) { $("connexion").hidden = false; throw new Error("401"); }
     if (r.status === 423) { jetonAndroid = ""; try { sessionStorage.removeItem("android_jeton"); } catch (_) {} if (typeof demanderCode === "function") demanderCode(); throw new Error("423"); }
@@ -1190,8 +1205,9 @@
       </div>
       ${etats ? `<div class="etats-voiture">${etats}</div>` : ""}
       <div class="boutons">
-        ${c.verrou && c.verrou.id.startsWith("lock.") ? `<button data-voiture="verrouiller">${ico("serrure")} Verrouiller</button>` : ""}
-        ${c.demarrage ? `<button data-voiture="demarrer">${ico("marche")} Démarrer</button>` : ""}
+        ${tablette.approuve ? `${c.verrou && c.verrou.id.startsWith("lock.") ? `<button data-voiture="verrouiller">${ico("serrure")} Verrouiller</button>` : ""}
+        ${c.demarrage ? `<button data-voiture="demarrer">${ico("marche")} Démarrer</button>` : ""}`
+          : lienAppli("voiture") ? `<button data-appli="voiture">📱 Ouvrir l'appli</button>` : `<span class="doux">🔒 Commandes sur la tablette de la maison</span>`}
         ${c.actualiser ? `<button data-voiture="actualiser">${ico("jouer")} Actualiser</button>` : ""}
       </div>`;
   }
@@ -1200,11 +1216,12 @@
     const b = ev.target.closest("[data-voiture]");
     if (!b) return;
     const action = b.dataset.voiture;
+    if (action !== "actualiser" && !tablette.approuve) return ouvrirAppli("voiture");
     if (action === "demarrer" && !confirm("Démarrer la voiture à distance (préchauffage ou climatisation) ?")) return;
     try {
-      await api("/v1/maison/voiture", { method: "POST", body: JSON.stringify({ action }) });
+      await avecCode(() => api("/v1/maison/voiture", { method: "POST", body: JSON.stringify({ action }) }));
       parler({ verrouiller: "Je verrouille la voiture.", demarrer: "Démarrage à distance demandé.", actualiser: "Je demande à la voiture de se mettre à jour." }[action]);
-    } catch (err) { if (err.message !== "401") parler(err.message); }
+    } catch (err) { if (!["401", "annule"].includes(err.message)) parler(err.message); }
     setTimeout(charger, 3000);
   });
 
@@ -1342,7 +1359,8 @@
       .concat(maison.appareils.filter((a) => dom(a) === "alarm_control_panel" && !tous.some((g) => g.principal === a.id)));
     const a = centrales[0], armee = a && /^armed/.test(a.etat), alerte = a && a.etat === "triggered";
     const activer = boutonsDe("alarme").find((r) => r.activation);
-    const rapide = activer && !armee ? `<span class="rapide" role="button" data-raccourci="${e(activer.id)}">${e(activer.nom)}</span>` : "";
+    const rapide = armee ? "" : !tablette.approuve && lienAppli("alarme") ? `<span class="rapide" role="button" data-appli="alarme">📱 Ouvrir l'appli</span>`
+      : activer ? `<span class="rapide" role="button" data-raccourci="${e(activer.id)}">${e(activer.nom)}</span>` : "";
     const html = carte("alarme", a ? e(ETATS_ALARME[a.etat] || a.etat) : boutonsDe("alarme").length ? "Appli" : "—", "",
       a ? a.nom : boutonsDe("alarme").length ? boutonsDe("alarme").map((r) => r.nom).join(", ") : "Aucune alarme", armee || alerte || (!a && boutonsDe("alarme").length > 0), rapide, alerte);
     return (alerte ? html.replace("r-alarme", "r-alarme alerte-on") : html).replace("<b>", '<b class="mot">');
@@ -1361,7 +1379,8 @@
     const v = maison.voiture, c = v?.champs || {};
     const verrou = c.verrou ? /^lock|verrouill/i.test(String(c.verrou.etat)) : null;
     const niveau = c.batterie || c.carburant, pct = niveau ? nombre(niveau.etat) : null;
-    const rapide = verrou === false && c.verrou.id.startsWith("lock.") ? `<span class="rapide" role="button" data-voiture="verrouiller">Verrouiller</span>`
+    const rapide = verrou === false && !tablette.approuve && lienAppli("voiture") ? `<span class="rapide" role="button" data-appli="voiture">📱 Ouvrir l'appli</span>`
+      : verrou === false && c.verrou.id.startsWith("lock.") ? `<span class="rapide" role="button" data-voiture="verrouiller">Verrouiller</span>`
       : !v && boutonsDe("voiture").find((r) => r.activation) ? `<span class="rapide" role="button" data-raccourci="${e(boutonsDe("voiture").find((r) => r.activation).id)}">Verrouiller</span>` : "";
     if (!v && boutonsDe("voiture").length) return carte("voiture", "Appli", "", boutonsDe("voiture").map((r) => r.nom).join(", "), true, rapide).replace("<b>", '<b class="mot">');
     return carte("voiture", pct != null ? Math.round(pct) : v ? "✓" : "—", pct != null ? "%" : "",
@@ -1663,6 +1682,7 @@
   async function charger() {
     try {
       maison = await api(`/v1/maison/etat${toutAfficher ? "?tout=1" : ""}`);
+      tablette = await api("/v1/appareil").catch(() => tablette);
       camerasDirectes = await api("/v1/cameras").catch(() => camerasDirectes);
       $("connexion").hidden = true;
       enTete();
@@ -1701,7 +1721,7 @@
       if (!fluxVivant) setTimeout(charger, 600);
       return;
     }
-    if (ev.target.closest(".rapide[data-raccourci], .rapide[data-voiture]")) return;  // action rapide d'un raccourci : pas de filtre
+    if (ev.target.closest(".rapide[data-raccourci], .rapide[data-voiture], .rapide[data-appli]")) return;  // action rapide d'un raccourci : pas de filtre
     const cat = ev.target.closest("[data-categorie]");
     if (cat) { categorie = categorie === cat.dataset.categorie ? "" : cat.dataset.categorie; memoire.ecrire("home_categorie", categorie); return afficher(); }
     const onglet = ev.target.closest("[data-etage]");
@@ -2114,6 +2134,93 @@
     if (vue === "maison") afficher();
   }
   function arreterImage() { clearInterval(captures); captures = null; imageAndroid.onerror = null; imageAndroid.removeAttribute("src"); }
+  // ---------------------------------------------------------------- alarme et voiture : tablette + code, sinon l'appli
+  const surIPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const surAndroid = /Android/.test(navigator.userAgent);
+  function lienAppli(cat) {
+    const l = (tablette.applis || maison.applis || {})[cat] || {};
+    return surIPhone ? l.ios : surAndroid ? l.android : "";
+  }
+  function ouvrirAppli(cat) {
+    const lien = lienAppli(cat);
+    if (lien) { location.href = lien; return; }
+    parler(`🔒 ${cat === "alarme" ? "L'alarme" : "La voiture"} se commande sur la tablette de la maison, avec le code.`
+      + (surIPhone ? " Sur iPhone : crée le raccourci (RACCOURCI_IOS_" + cat.toUpperCase() + ")." : ""));
+  }
+  async function avecCode(action) {
+    try { return await action(); } catch (err) {
+      if (err.message !== "423") throw err;
+      if (!(await codeModal())) throw new Error("annule");
+      return action();
+    }
+  }
+  function codeModal() {
+    return new Promise((fin) => {
+      const fond = document.createElement("div");
+      fond.className = "modal-code";
+      fond.innerHTML = `<form><div style="font-size:34px">🔒</div><b>Code de la maison</b>
+        <input type="password" inputmode="numeric" autocomplete="off" placeholder="Code" aria-label="Code">
+        <span class="erreur"></span><p style="display:flex;gap:8px;justify-content:center;margin:0">
+        <button type="button" class="bouton secondaire" data-annuler>Annuler</button><button class="bouton">Valider</button></p></form>`;
+      document.body.appendChild(fond);
+      const champ = fond.querySelector("input");
+      champ.focus();
+      const fermer = (ok) => { fond.remove(); fin(ok); };
+      fond.querySelector("[data-annuler]").addEventListener("click", () => fermer(false));
+      fond.querySelector("form").addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        try {
+          jetonAndroid = (await api("/v1/android/deverrouiller", { method: "POST", body: JSON.stringify({ code: champ.value }) })).jeton;
+          try { sessionStorage.setItem("android_jeton", jetonAndroid); } catch (_) {}
+          fermer(true);
+        } catch (err) { fond.querySelector(".erreur").textContent = err.message; champ.value = ""; }
+      });
+    });
+  }
+  function proposerApprobation() {
+    arreterImage();
+    $("android-reglages").hidden = true; $("android-verrouiller").hidden = true; $("android-message").hidden = false;
+    if (!tablette.local) {
+      $("android-message").innerHTML = `<div style="font-size:34px">🔒</div><b style="color:var(--texte)">Seulement sur la tablette de la maison</b><br><br>
+        L'écran Android, l'alarme et la voiture ne se commandent pas d'ici. Sur ton téléphone, les boutons ouvrent l'appli.`;
+      return;
+    }
+    $("android-message").innerHTML = `<form id="form-approuver" style="display:grid;gap:10px;justify-items:center;max-width:340px;margin:auto">
+      <div style="font-size:34px">🏠</div><b style="color:var(--texte)">Approuver cette tablette</b>
+      <span>À faire une fois, sur la tablette qui reste à la maison : elle seule commandera l'alarme et la voiture, toujours avec le code.</span>
+      <input id="approuver-nom" placeholder="Nom (ex. Tablette du salon)" value="Tablette" style="width:100%">
+      <input id="approuver-code" type="password" inputmode="numeric" autocomplete="off" placeholder="${tablette.protege ? "Code" : "Choisis un code (4 à 12 chiffres)"}" style="width:100%">
+      <button class="bouton">Approuver</button><span id="erreur-approuver" style="color:#ffb3bc"></span></form>`;
+    $("form-approuver").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      try {
+        const r = await api("/v1/appareil", { method: "POST", body: JSON.stringify({ nom: $("approuver-nom").value, code: $("approuver-code").value }) });
+        jetonAppareil = r.jeton; memoire.ecrire("beta_appareil", r.jeton);
+        jetonAndroid = r.jeton_code; try { sessionStorage.setItem("android_jeton", jetonAndroid); } catch (_) {}
+        tablette = await api("/v1/appareil");
+        parler("✅ Tablette approuvée : l'alarme et la voiture se commandent d'ici, avec le code.");
+        ouvrirAndroid(); charger();
+      } catch (err) { $("erreur-approuver").textContent = err.message; }
+    });
+  }
+  async function afficherAppareils() {
+    const liste = await api("/v1/appareils").catch(() => null);
+    if (!Array.isArray(liste)) return;
+    $("android-appareils").innerHTML = liste.map((a) => `<span class="appareil-approuve">🏠 ${e(a.nom)}
+      <small>depuis le ${e(new Date(a.depuis * 1000).toLocaleDateString("fr-FR"))}</small>
+      <button type="button" class="bouton secondaire" data-retirer-appareil="${e(a.id)}">Retirer</button></span>`).join("");
+  }
+  document.addEventListener("click", async (ev) => {
+    const app_ = ev.target.closest("[data-appli]");
+    if (app_) { ev.stopPropagation(); return ouvrirAppli(app_.dataset.appli); }
+    const ret = ev.target.closest("[data-retirer-appareil]");
+    if (ret && confirm("Retirer cet appareil ? Il ne pourra plus commander l'alarme ni la voiture.")) {
+      await api(`/v1/appareils/${encodeURIComponent(ret.dataset.retirerAppareil)}`, { method: "DELETE" }).catch((err) => parler(err.message));
+      tablette = await api("/v1/appareil").catch(() => tablette);
+      if (!tablette.approuve) { jetonAppareil = ""; memoire.ecrire("beta_appareil", ""); return proposerApprobation(); }
+      afficherAppareils();
+    }
+  }, true);
   function demanderCode() {
     arreterImage();
     if (vue !== "android") return;
@@ -2154,11 +2261,13 @@
     let etat_;
     try { etat_ = await api("/v1/android"); } catch (err) { if (err.message !== "423") $("android-message").textContent = err.message; return; }
     android = { ...android, ...etat_ };
+    if (etat_.tablette === false) { afficherBoutonsAndroid(); tablette = await api("/v1/appareil").catch(() => tablette); return proposerApprobation(); }
     $("android-sans-code").hidden = !!etat_.protege;
     $("android-ancien-code").hidden = !etat_.protege;
     if (etat_.verrouille) { afficherBoutonsAndroid(); return demanderCode(); }
     $("android-reglages").hidden = false;
     $("android-verrouiller").hidden = !etat_.protege;
+    afficherAppareils();
     afficherBoutonsAndroid();
     $("android-adresse").value = etat_.adresse || "";
     $("android-info").textContent = etat_.connecte ? `${etat_.modele} · Android ${etat_.android} · ${etat_.adresse}` : "";
@@ -2170,10 +2279,10 @@
     imageAndroid.onload = () => { $("android-message").hidden = true; };
     imageAndroid.onerror = () => {  // pas de vidéo sur cet appareil : une capture toutes les 0,7 s
       imageAndroid.onerror = null;
-      const suivante = () => { imageAndroid.src = `/v1/android/image?t=${Date.now()}&j=${encodeURIComponent(jetonAndroid)}`; };
+      const suivante = () => { imageAndroid.src = `/v1/android/image?t=${Date.now()}&j=${encodeURIComponent(jetonAndroid)}&a=${encodeURIComponent(jetonAppareil)}`; };
       captures = setInterval(() => { if (!document.hidden && imageAndroid.complete) suivante(); }, 700); suivante();
     };
-    imageAndroid.src = `/v1/android/direct?t=${Date.now()}&j=${encodeURIComponent(jetonAndroid)}`;
+    imageAndroid.src = `/v1/android/direct?t=${Date.now()}&j=${encodeURIComponent(jetonAndroid)}&a=${encodeURIComponent(jetonAppareil)}`;
     api("/v1/android/applis").then((r) => {
       $("android-applis").innerHTML = r.applis.map((a) => `<button data-lancer="${e(a.paquet)}" title="${e(a.paquet)}">${e(a.nom)}</button>`).join("") || `<span class="doux">Aucune appli installée</span>`;
       $("android-paquet").innerHTML = `<option value="">Appli à ouvrir (facultatif)</option>` + r.applis.map((a) => `<option value="${e(a.paquet)}">${e(a.nom)}</option>`).join("");
@@ -2244,12 +2353,14 @@
   });
   async function lancerRaccourci(id) {
     const r = android.raccourcis.find((x) => x.id === id);
+    const sensible = r && (r.activation || ["alarme", "voiture"].includes(r.categorie));
+    if (sensible && !tablette.approuve) return ouvrirAppli(r.categorie);
     parler(`▶ ${r ? r.nom : "Bouton"}…`);
     try {
-      await api(`/v1/android/raccourcis/${encodeURIComponent(id)}/lancer`, { method: "POST" });
+      await avecCode(() => api(`/v1/android/raccourcis/${encodeURIComponent(id)}/lancer`, { method: "POST" }));
       if (r && r.ouvrir) { $("bulle").hidden = true; if (location.hash !== "#android") location.hash = "#android"; }
       else parler(`✓ ${r ? r.nom : "Fait"}${r && r.activation ? " (écran vérifié à chaque geste)" : ""}`);
-    } catch (err) { if (!["401", "423"].includes(err.message)) parler(err.message); }
+    } catch (err) { if (!["401", "423", "annule"].includes(err.message)) parler(err.message); else if (err.message === "annule") $("bulle").hidden = true; }
     if (r && r.activation) chargerBoutonsAndroid();
   }
   document.addEventListener("click", async (ev) => {

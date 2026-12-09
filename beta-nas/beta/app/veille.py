@@ -39,6 +39,9 @@ class Message:
     boutons: list = field(default_factory=list)
     camera: str = ""
     niveau: str = "info"
+    # « alarme » ou « voiture » : la commande ne se fait que sur la tablette de la maison ; ailleurs, la notification
+    # ouvre l'appli sur le téléphone (raccourci iPhone ou appli Android)
+    ouvrir: str = ""
 
 
 def _nombre(v):
@@ -297,9 +300,9 @@ class Veille:
         self._deverrouillee_depuis = self._deverrouillee_depuis or instant
         if instant - self._deverrouillee_depuis < 300 or not self._pas_trop_souvent("voiture_verrou", instant, 3 * 3600):
             return None
-        boutons = [{"id": "voiture:verrouiller", "titre": "🔒 Verrouiller"}] if verrou["id"].startswith("lock.") else []
         raison = "Il fait nuit" if nuit else "Tout le monde est parti"
-        return Message("voiture_verrou", "🚗 Voiture pas verrouillée", f"{raison} et {voiture['nom']} n'est pas verrouillée.", boutons, niveau="attention")
+        return Message("voiture_verrou", "🚗 Voiture pas verrouillée", f"{raison} et {voiture['nom']} n'est pas verrouillée.",
+                       niveau="attention", ouvrir="voiture")
 
     def rappel_charge(self, voiture: dict | None, borne: dict | None, vacances: bool, maintenant: datetime | None = None) -> Message | None:
         maintenant = maintenant or datetime.now()
@@ -339,8 +342,7 @@ class Veille:
             quoi = "préchauffer" if froid else "rafraîchir"
             return Message("prechauffage", f"{'🔥' if froid else '❄️'} {quoi.capitalize()} la voiture ?",
                            f"Il fait {temperature:.0f} °C. « {ev.get('title')} » à {rdv:%H:%M} : départ dans environ "
-                           f"{max(1, round((depart - maintenant.timestamp()) / 60))} min.",
-                           [{"id": "voiture:demarrer", "titre": f"{'🔥' if froid else '❄️'} Démarrer la voiture"}])
+                           f"{max(1, round((depart - maintenant.timestamp()) / 60))} min.", ouvrir="voiture")
         return None
 
     # ------------------------------------------------------------ coucher et vacances
@@ -351,7 +353,7 @@ class Veille:
         if not forcer and (not self._a_l_heure(self.heure_coucher, maintenant)
                            or not self._une_fois("coucher", maintenant.strftime("%Y-%m-%d"))):
             return None
-        lignes, boutons = [], []
+        lignes, boutons, ouvrir = [], [], []
         ouvertes = [a["nom"] for a in appareils if a["id"].startswith("binary_sensor.") and a.get("etat") == "on"
                     and (a.get("attr") or {}).get("device_class") in OUVERTURES and not a.get("technique")]
         garages = [a["nom"] for a in appareils if a["id"].startswith("cover.") and a.get("etat") in ("open", "opening")
@@ -362,14 +364,14 @@ class Veille:
         if alarme:
             armee = str(alarme.get("etat")).startswith("armed")
             lignes.append(f"🛡 Alarme : {'activée' if armee else 'désactivée'}")
-            if not armee and bouton_alarme:
-                boutons.append({"id": f"android:{bouton_alarme['id']}", "titre": "🛡 Activer l'alarme"})
+            if not armee:
+                ouvrir.append("alarme")
         verrou = ((voiture or {}).get("champs") or {}).get("verrou")
         if verrou:
             ok = bool(VERROUILLE.search(str(verrou.get("etat"))))
             lignes.append(f"🚗 Voiture : {'verrouillée' if ok else 'PAS verrouillée'}")
-            if not ok and verrou["id"].startswith("lock."):
-                boutons.append({"id": "voiture:verrouiller", "titre": "🔒 Verrouiller la voiture"})
+            if not ok:
+                ouvrir.append("voiture")
         if borne:
             lignes.append(f"🔌 Borne : {borne['libelle'].lower()}")
         lumieres = [a for a in appareils if a["id"].startswith("light.") and a.get("etat") == "on" and not a.get("technique")]
@@ -377,9 +379,9 @@ class Veille:
             lignes.append(f"💡 {len(lumieres)} lumière{'s' if len(lumieres) > 1 else ''} allumée{'s' if len(lumieres) > 1 else ''} : "
                           + ", ".join(a["nom"] for a in lumieres[:6]))
             boutons.append({"id": "lumieres:eteindre:tout", "titre": "💡 Tout éteindre"})
-        tout_va = not (ouvertes or garages or boutons)
+        tout_va = not (ouvertes or garages or boutons or ouvrir)
         return Message("coucher", "🌙 " + ("Tout est en ordre pour la nuit" if tout_va else "Avant de dormir"),
-                       "\n".join(lignes) or "Rien à signaler.", boutons)
+                       "\n".join(lignes) or "Rien à signaler.", boutons, ouvrir=ouvrir[0] if ouvrir else "")
 
     def resume_vacances(self, appareils: list[dict], personnes: list[dict], energie_jour: dict | None,
                         maintenant: datetime | None = None) -> Message | None:

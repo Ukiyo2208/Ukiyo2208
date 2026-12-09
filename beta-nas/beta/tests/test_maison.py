@@ -260,8 +260,17 @@ def test_voiture_et_famille_dans_la_page(client):
     assert d["voiture"]["champs"]["carburant"]["etat"] == "63" and d["domicile"] == {"lat": 48.58, "lon": 7.75}
     assert d["personnes"][0]["lat"] == 48.6 and ha.motif == "fordpass"
     assert not any("fordpass" in a["id"] for a in d["appareils"])
-    assert c.post("/v1/maison/voiture", json={"action": "verrouiller"}).status_code == 200
-    assert c.post("/v1/maison/voiture", json={"action": "deverrouiller"}).status_code == 400
+    from app import main
+    main.etat.pop("android", None)
+    main.etat.pop("appareils", None)
+    assert c.post("/v1/maison/voiture", json={"action": "verrouiller"}).status_code == 403  # pas la tablette
+    r = c.post("/v1/appareil", json={"nom": "Tablette", "code": "2468"}).json()
+    tablette = {"X-Appareil": r["jeton"], "X-Android-Jeton": r["jeton_code"]}
+    assert c.post("/v1/maison/voiture", json={"action": "verrouiller"}, headers={"X-Appareil": r["jeton"]}).status_code == 423  # sans le code
+    assert c.post("/v1/maison/voiture", json={"action": "verrouiller"}, headers=tablette).status_code == 200
+    assert c.post("/v1/maison/voiture", json={"action": "deverrouiller"}, headers=tablette).status_code == 400
+    main.etat.pop("android", None)
+    main.etat.pop("appareils", None)
     assert ha.services == [("lock", "lock", {"entity_id": "lock.fordpass_doorlock"})]
     assert c.get("/static/home/leaflet/leaflet.js").status_code == 200
 

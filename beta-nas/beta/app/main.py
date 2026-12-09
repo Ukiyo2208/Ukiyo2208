@@ -28,7 +28,7 @@ from pydantic import BaseModel
 
 from . import settings as cfg
 from . import cameras as cameras_
-from . import alertes as alertes_, android as android_, borne as borne_, commandes, modes as modes_, veille as veille_, energie as energie_, maison, nas, notifications
+from . import alertes as alertes_, android as android_, borne as borne_, commandes, confiance as confiance_, modes as modes_, veille as veille_, energie as energie_, maison, nas, notifications
 from . import resume as resume_
 from . import plex as plex_
 from . import stats as st
@@ -156,11 +156,10 @@ _bearer = HTTPBearer(auto_error=False)
 _ENTETES_PROXY = ("x-forwarded-for", "forwarded", "x-real-ip")
 
 
-def depuis_la_maison(request: Request) -> bool:
+def reseau_local(request: Request) -> bool:
     """Vrai pour un appareil du réseau local (192.168.x.x, 10.x.x.x…) qui se connecte directement.
     Une requête relayée par un proxy (accès à distance) n'en fait jamais partie."""
-    s: cfg.Settings = etat["settings"]
-    if not s.acces_local_libre or not request.client or any(h in request.headers for h in _ENTETES_PROXY):
+    if not request.client or any(h in request.headers for h in _ENTETES_PROXY):
         return False
     try:
         ip = ipaddress.ip_address(request.client.host)
@@ -169,6 +168,11 @@ def depuis_la_maison(request: Request) -> bool:
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
         ip = ip.ipv4_mapped
     return ip.is_private or ip.is_loopback
+
+
+def depuis_la_maison(request: Request) -> bool:
+    """Réseau local, et l'accès sans jeton à la maison permis (BETA_LOCAL_LIBRE)."""
+    return etat["settings"].acces_local_libre and reseau_local(request)
 
 
 def verifier_jeton(request: Request, identifiants: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> None:
@@ -566,7 +570,11 @@ def _envoyer(m: veille_.Message | None) -> None:
     if not m:
         return
     log.info("Veille : %s : %s", m.titre, m.message.replace("\n", " · "))
-    notifications.envoyer(m.titre, m.message, niveau=m.niveau, boutons=m.boutons or None, camera=m.camera)
+    message, ouvrir = m.message, None
+    if m.ouvrir:
+        ouvrir = _liens_applis().get(m.ouvrir)
+        message += f"\n📱 {_refus_tablette(m.ouvrir)}"
+    notifications.envoyer(m.titre, message, niveau=m.niveau, boutons=m.boutons or None, camera=m.camera, ouvrir=ouvrir)
 
 
 def _refus_saison(entite: str, service: str, donnees: dict) -> None:
@@ -705,13 +713,17 @@ async def _commander_borne(accepter: bool) -> str:
     return ("Charge lancée" if cmd else "La voiture charge déjà") if accepter else ("Charge arrêtée" if cmd else "Pas de charge en cours")
 
 
+# Alarme et voiture n'y sont pas : elles ne se commandent que sur la tablette de la maison (exiger_tablette).
 BOUTONS = re.compile(r"^(charge:(oui|non):[0-9a-f]{8}|lumieres:allumer:[a-z0-9_]{1,60}|lumieres:eteindre:tout|"
-                     r"camera:taire:camera\.[a-z0-9_]{1,80}|voiture:(verrouiller|demarrer)|alarme:activer|android:[A-Za-z0-9_-]{1,40})$")
+                     r"camera:taire:camera\.[a-z0-9_]{1,80})$")
+SENSIBLES = re.compile(r"^(voiture:|alarme:|android:)")
 
 
 async def action_bouton(ident: str, par: str = "") -> str:
-    """Un bouton de notification touché (Discord, appli Home Assistant, page) : charge, lumières, caméra, voiture,
-    bouton Android d'activation de l'alarme. Jamais de désarmement ni de déverrouillage."""
+    """Un bouton de notification touché (Discord, appli Home Assistant, page) : charge, lumières, caméra.
+    Jamais l'alarme ni la voiture : seulement sur la tablette de la maison, avec le code."""
+    if SENSIBLES.match(ident or ""):
+        raise HTTPException(status_code=403, detail="🔒 " + _refus_tablette("alarme" if ident.startswith("alarme") else "voiture"))
     if not BOUTONS.match(ident or ""):
         raise HTTPException(status_code=404, detail="Bouton inconnu")
     if not ident.startswith("charge:"):
@@ -751,24 +763,6 @@ async def _autre_bouton(ident: str, par: str) -> str:
         if ident.startswith("camera:taire:"):
             _veille().taire(ident.removeprefix("camera:taire:"), 60)
             return "🔕 Plus de message de cette caméra pendant 1 h."
-        if ident.startswith("voiture:"):
-            action = ident.split(":", 1)[1]
-            v = maison.voiture(donnees.get("voiture", []), etat["settings"].voiture_nom)
-            domaine, service, d = maison.commande_voiture(v, action)
-            await ha.service(domaine, service, d)
-            return {"verrouiller": "🔒 Je verrouille la voiture.", "demarrer": "🔥 Démarrage à distance demandé."}[action]
-        if ident == "alarme:activer":
-            if not _bouton_alarme():
-                return "Apprends-moi d'abord à activer l'alarme : Bêta home › Android › bouton « Activer l'alarme »."
-            ident = f"android:{_bouton_alarme()['id']}"
-        if ident.startswith("android:"):
-            r = next((x for x in _android().raccourcis if x["id"] == ident.split(":", 1)[1]), None)
-            if not r or not android_.verifier_raccourci({**r, "_protege": _android().protege})["activation"]:
-                raise HTTPException(status_code=403, detail="Seuls les boutons Android d'activation (alarme, voiture) passent par une notification")
-            await _android().executer(r["id"])
-            return f"✅ {r['nom']} : fait (écran vérifié à chaque geste)."
-    except (maison.ActionRefusee, android_.ErreurAndroid) as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
     except httpx.HTTPError as e:
         raise HTTPException(status_code=503, detail="Home Assistant a refusé") from e
     finally:
@@ -904,7 +898,7 @@ async def etat_maison(tout: bool = False):
                  "sensor", "binary_sensor", "scene")]
     return {"appareils": liste, "groupes": groupes, "personnes": donnees.get("personnes", []), "meteo": donnees.get("meteo"),
             "domicile": donnees.get("domicile"), "avertissement": donnees.get("avertissement", ""),
-            "voiture": maison.voiture(donnees.get("voiture", []), etat["settings"].voiture_nom), "borne": _borne(), "modes": _modes().etat(),
+            "voiture": maison.voiture(donnees.get("voiture", []), etat["settings"].voiture_nom), "borne": _borne(), "modes": _modes().etat(), "applis": _liens_applis(),
             "compte": {"entites": len(toutes), "appareils": len(donnees.get("appareils_ha", {})), "tuiles": len(groupes),
                        "techniques": sum(1 for a in toutes if a.get("technique"))}}
 
@@ -980,8 +974,8 @@ async def _changer_modes(saison: str | None = None, vacances: bool | None = None
         if vacances:
             texte.append("🏖 Mode vacances : " + ("chauffage en hors-gel (12 °C)" if m.saison() == "hiver" else "clim et chauffage coupés")
                          + ", lumières éteintes, présence simulée le soir, résumé chaque jour à 20 h.")
-            if _bouton_alarme():
-                notifications.envoyer("🏖 Bonnes vacances", "Activer l'alarme ?", boutons=[{"id": f"android:{_bouton_alarme()['id']}", "titre": "🛡 Activer l'alarme"}])
+            notifications.envoyer("🏖 Bonnes vacances", "Pense à activer l'alarme.\n📱 " + _refus_tablette("alarme"),
+                                  ouvrir=_liens_applis().get("alarme"))
         else:
             texte.append("🏠 Bon retour : chaque clim et radiateur reprend ses réglages d'avant.")
     _diffuser({"modes": m.etat()})
@@ -1032,8 +1026,11 @@ class ActionVoiture(BaseModel):
 
 
 @app.post("/v1/maison/voiture", dependencies=[Depends(verifier_jeton)])
-async def action_voiture(demande: ActionVoiture):
-    """Verrouiller, démarrer à distance ou actualiser la voiture (jamais la déverrouiller depuis la page)."""
+async def action_voiture(demande: ActionVoiture, request: Request):
+    """Verrouiller, démarrer à distance ou actualiser la voiture (jamais la déverrouiller depuis la page).
+    Verrouiller et démarrer : seulement sur la tablette de la maison, avec le code."""
+    if demande.action != "actualiser":
+        exiger_tablette(request, "voiture")
     v = maison.voiture((await _maison_brute()).get("voiture", []))
     try:
         domaine, service, donnees = maison.commande_voiture(v, demande.action)
@@ -1347,15 +1344,99 @@ def _android() -> android_.Android:
     return etat["android"]
 
 
+# ---------------------------------------------------------------- tablette de la maison (alarme, voiture)
+
+def _appareils() -> confiance_.Appareils:
+    if "appareils" not in etat:
+        etat["appareils"] = confiance_.Appareils(Path(etat["settings"].donnees) / "appareils.json")
+    return etat["appareils"]
+
+
+def appareil_de(request: Request) -> dict | None:
+    """L'appareil approuvé qui fait la demande (en-tête X-Appareil, ou ?a= pour les images), s'il est sur le Wi-Fi."""
+    if not reseau_local(request):
+        return None
+    return _appareils().verifier(request.headers.get("X-Appareil") or request.query_params.get("a"))
+
+
+def _liens_applis() -> dict[str, dict]:
+    s: cfg.Settings = etat["settings"]
+    paquets = {"alarme": s.appli_android_alarme, "voiture": s.appli_android_voiture}
+    try:  # sinon : l'appli du bouton Android appris pour cette catégorie
+        for r in _android().raccourcis:
+            if r.get("categorie") in paquets and not paquets[r["categorie"]] and r.get("paquet"):
+                paquets[r["categorie"]] = r["paquet"]
+    except Exception:  # noqa: BLE001
+        pass
+    return confiance_.liens_applis({"alarme": s.raccourci_ios_alarme, "voiture": s.raccourci_ios_voiture}, paquets)
+
+
+def _refus_tablette(categorie: str) -> str:
+    quoi = confiance_.NOMS.get(categorie, "l'alarme et la voiture")
+    return f"Commande de {quoi} : seulement sur la tablette de la maison, avec le code. Sinon, ouvre l'appli sur ton téléphone."
+
+
+def exiger_tablette(request: Request, categorie: str = "") -> dict:
+    """Alarme, voiture, écran Android : un appareil approuvé, sur le Wi-Fi de la maison, et le code saisi depuis
+    moins de 15 minutes (en-tête X-Android-Jeton, ou ?j= pour les images)."""
+    appareil = appareil_de(request)
+    if not appareil:
+        raise HTTPException(status_code=403, detail="🔒 " + _refus_tablette(categorie))
+    a = _android()
+    if not a.protege:
+        raise HTTPException(status_code=423, detail="Mets d'abord un code (onglet Android › Réglages)")
+    if not a.autorise(request.headers.get("X-Android-Jeton") or request.query_params.get("j")):
+        raise HTTPException(status_code=423, detail="Saisis le code")
+    return appareil
+
+
 def android_deverrouille(request: Request) -> None:
-    """L'onglet Android peut ouvrir l'alarme ou la voiture : avec un code, il faut l'avoir saisi (jeton de 15 min,
-    en en-tête X-Android-Jeton, ou ?j= pour les images)."""
-    jeton = request.headers.get("X-Android-Jeton") or request.query_params.get("j")
-    if not _android().autorise(jeton):
-        raise HTTPException(status_code=423, detail="Écran Android verrouillé : saisis le code")
+    exiger_tablette(request)
 
 
 _ANDROID = [Depends(verifier_jeton), Depends(android_deverrouille)]
+
+
+class Approbation(BaseModel):
+    nom: str = ""
+    code: str = ""
+
+
+@app.get("/v1/appareil", dependencies=[Depends(verifier_jeton)])
+async def appareil_etat(request: Request):
+    """Cet appareil : approuvé (la tablette de la maison) ou non, sur le Wi-Fi ou non ; liens pour ouvrir les applis."""
+    a = appareil_de(request)
+    return {"approuve": bool(a), "nom": a["nom"] if a else "", "local": reseau_local(request),
+            "protege": _android().protege, "applis": _liens_applis()}
+
+
+@app.post("/v1/appareil", dependencies=[Depends(verifier_jeton)])
+async def appareil_approuver(demande: Approbation, request: Request):
+    """Approuver la tablette : sur le Wi-Fi de la maison seulement, avec le code (le premier code se choisit ici)."""
+    if not reseau_local(request):
+        raise HTTPException(status_code=403, detail="Seulement depuis le Wi-Fi de la maison")
+    a = _android()
+    try:
+        if not a.protege:
+            a.definir_code(demande.code)
+        a.deverrouiller(demande.code)  # même compteur d'essais que l'écran Android
+        jeton = _appareils().approuver(demande.nom)
+    except (android_.ErreurAndroid, ValueError) as e:
+        raise HTTPException(status_code=403, detail=str(e)) from e
+    log.info("Appareil approuvé : %s (%s)", demande.nom or "Tablette", request.client.host if request.client else "?")
+    return {"jeton": jeton, "jeton_code": a.deverrouiller(demande.code)}
+
+
+@app.get("/v1/appareils", dependencies=_ANDROID)
+async def appareils_liste():
+    return _appareils().liste()
+
+
+@app.delete("/v1/appareils/{ident}", dependencies=_ANDROID)
+async def appareil_retirer(ident: str):
+    if not _appareils().retirer(ident):
+        raise HTTPException(status_code=404, detail="Appareil inconnu")
+    return {"ok": True}
 
 
 class CodeAndroid(BaseModel):
@@ -1364,7 +1445,9 @@ class CodeAndroid(BaseModel):
 
 
 @app.post("/v1/android/deverrouiller", dependencies=[Depends(verifier_jeton)])
-async def android_deverrouiller(demande: CodeAndroid):
+async def android_deverrouiller(demande: CodeAndroid, request: Request):
+    if not appareil_de(request):
+        raise HTTPException(status_code=403, detail="🔒 " + _refus_tablette(""))
     try:
         return {"jeton": _android().deverrouiller(demande.code)}
     except android_.ErreurAndroid as e:
@@ -1377,9 +1460,15 @@ async def android_verrouiller(request: Request):
     return {"ok": True}
 
 
-@app.put("/v1/android/code", dependencies=_ANDROID)
-async def android_code(demande: CodeAndroid):
-    """Mettre, changer ou enlever (code vide) le code de l'onglet Android."""
+@app.put("/v1/android/code", dependencies=[Depends(verifier_jeton)])
+async def android_code(demande: CodeAndroid, request: Request):
+    """Mettre, changer ou enlever (code vide) le code. Le premier code : depuis le Wi-Fi ; ensuite, sur la tablette."""
+    if _android().protege:
+        exiger_tablette(request)
+        if not demande.code and _appareils().liste():
+            raise HTTPException(status_code=400, detail="Le code protège l'alarme et la voiture : change-le, sans l'enlever")
+    elif not reseau_local(request):
+        raise HTTPException(status_code=403, detail="Seulement depuis le Wi-Fi de la maison")
     try:
         _android().definir_code(demande.code, demande.ancien)
     except android_.ErreurAndroid as e:
@@ -1412,8 +1501,10 @@ class GesteAndroid(BaseModel):
 async def android_etat(request: Request):
     """Appareil relié (modèle, version, taille d'écran) et boutons enregistrés ; {"verrouille": true} sans le code."""
     a = _android()
-    if not a.autorise(request.headers.get("X-Android-Jeton")):
-        return {"verrouille": True, "protege": True, "raccourcis": _boutons_publics(a)}
+    if not appareil_de(request):
+        return {"verrouille": True, "tablette": False, "protege": a.protege, "raccourcis": _boutons_publics(a)}
+    if not a.autorise(request.headers.get("X-Android-Jeton")) or not a.protege:
+        return {"verrouille": True, "protege": a.protege, "raccourcis": _boutons_publics(a)}
     return await a.etat() | {"raccourcis": _boutons_publics(a), "journal": a.journal}
 
 
@@ -1525,7 +1616,11 @@ async def android_supprimer(ident: str):
 
 
 @app.post("/v1/android/raccourcis/{ident}/lancer", dependencies=[Depends(verifier_jeton)])
-async def android_executer(ident: str):
+async def android_executer(ident: str, request: Request):
+    """Un bouton appris. Alarme et voiture : seulement sur la tablette de la maison, avec le code."""
+    r = next((x for x in _android().raccourcis if x["id"] == ident), None)
+    if r and (r.get("activation") or r.get("categorie") in ("alarme", "voiture")):
+        exiger_tablette(request, r.get("categorie", ""))
     try:
         r = await _android().executer(ident)
     except android_.ErreurAndroid as e:
@@ -1771,10 +1866,7 @@ async def _commande_nouvelle(intention: commandes.Intention) -> Resultat:
         if t == "alarme":
             if intention.action == "desactiver":
                 return Resultat("Je ne désactive jamais l'alarme : fais-le dans l'appli Verisure (onglet Android de Bêta home).", "refus")
-            b = _bouton_alarme()
-            if not b:
-                return Resultat("Apprends-moi d'abord à l'activer : Bêta home › Android › créer le bouton « Activer l'alarme ».", "refus")
-            return Resultat(await action_bouton(f"android:{b['id']}", "la voix"), "alarme")
+            return Resultat(_refus_tablette("alarme"), "refus")
         if t == "modes":
             if intention.action in ("partir", "rentrer"):
                 r = await _changer_modes(vacances=intention.action == "partir")

@@ -232,7 +232,8 @@ incluse dans `static/home/leaflet`). La barre du bas est Bêta IA (`/v1/texte`).
 | `POST /v1/automatisations`, `GET /v1/automatisations` | crée le YAML relu (mêmes vérifications) ; liste ; `POST …/action` (activer, desactiver, lancer), `DELETE …/{id}` (créées par Bêta seulement) |
 | `GET/POST /v1/cameras`, `DELETE /v1/cameras/{id}` | caméras ONVIF / RTSP ajoutées directement (jamais les mots de passe) |
 | `GET /v1/cameras/{id}/image`, `GET /v1/cameras/{id}/direct` | image JPEG, vidéo en direct MJPEG (ffmpeg) |
-| `POST /v1/maison/voiture` | `{"action": "verrouiller" \| "demarrer" \| "actualiser"}` (jamais déverrouiller) |
+| `POST /v1/maison/voiture` | `{"action": "verrouiller" \| "demarrer" \| "actualiser"}` (jamais déverrouiller ; tablette approuvée et code, sauf actualiser) |
+| `GET/POST /v1/appareil`, `GET /v1/appareils`, `DELETE /v1/appareils/{id}` | cet appareil (approuvé ?, liens des applis) ; approuver `{"nom", "code"}` (Wi-Fi) → jeton (en-tête `X-Appareil`) ; liste, retirer |
 | `GET /v1/musique/radios` | radios en direct |
 | `GET /v1/plex`, `GET /v1/plex/image` | en cours, à reprendre, ajouts récents (`PLEX_URL`, `PLEX_TOKEN`) |
 | `GET /v1/ponts`, `PUT /v1/ponts/choix` | état d'Alexa et HomeKit, appareils partagés (`{"entite", "pour", "visible"}`) |
@@ -277,12 +278,12 @@ un portail, une porte de garage, une serrure ou une alarme.
   serrures : ouverture de l'appli seulement. Les 30 derniers lancements sont notés (onglet Android).
 - **Catégories** : chaque bouton a une catégorie (alarme, voiture, énergie, clim, chauffage, lumières, caméras,
   robot…), devinée d'après l'appli ou choisie (clim et chauffage forment une seule catégorie). En haut de la page Maison, les raccourcis **Alarme** (état de la
-  centrale Home Assistant, « Activer l'alarme » en un geste), **Voiture** (FordPass dans Home Assistant ou l'appli)
+  centrale Home Assistant, « Activer l'alarme » sur la tablette, avec le code), **Voiture** (FordPass dans Home Assistant ou l'appli)
   et **Énergie** (puissance du moment et coût du jour) rejoignent caméras, lumières, clim et chauffage ; un clic
   filtre la page et montre aussi les boutons Android de la catégorie.
-- **Code de l'onglet** (Android › Code de l'onglet) : protège l'onglet même sur le Wi-Fi de la maison. À régler
-  avant de te connecter à Verisure ou FordPass. Déverrouillé 15 min (prolongé à chaque geste), 5 essais puis
-  5 min de pause ; « 🔒 Verrouiller » le referme tout de suite.
+- **Code de la maison** : choisi en approuvant la tablette (voir « Alarme et voiture : la tablette de la maison »),
+  modifiable dans Android › Code. Déverrouillé 15 min (prolongé à chaque geste), 5 essais puis 5 min de pause ;
+  « 🔒 Verrouiller » le referme tout de suite.
 - Certains écrans (saisie de code PIN) peuvent apparaître noirs : l'appli interdit la capture. FordPass a besoin
   des services Google : préfère un vrai téléphone à l'Android virtuel. Verisure peut refuser les émulateurs.
 - **Un vieux téléphone ou une tablette** (le plus simple) : Options pour les développeurs › Débogage sans fil ;
@@ -350,8 +351,9 @@ Bêta Tool relié (`BETA_TOOL_JETON`) et la personne reconnue : « ajoute du lai
 
 Les messages partent sur Discord (`discord-bot` dans `NOTIFICATIONS`, conseillé : gratuit et sans limite) et, si
 tu veux, sur l'appli Home Assistant (`ha:mobile_app_…`). Les boutons des messages marchent pareil des deux côtés ;
-ils ne font que des choses sûres (allumer, verrouiller, accepter la charge) : jamais déverrouiller, désarmer ni
-ouvrir un portail.
+ils ne font que des choses sûres (allumer, éteindre, taire une caméra, accepter la charge). L'alarme et la voiture
+n'ont jamais de bouton : le message le rappelle, et sur l'appli Home Assistant, toucher la notification ouvre
+l'appli (raccourci iPhone ou appli Android, voir plus bas).
 
 - **Délestage de la borne** : si la maison dépasse 95 % de l'abonnement (`ABONNEMENT_KVA`), Bêta baisse le courant
   de la borne (`number.*maximum_current` d'OCPP, jusqu'à 6 A) au lieu de faire sauter le disjoncteur ; il le
@@ -365,14 +367,36 @@ ouvrir un portail.
   (`PRESENCE_CAMERAS`), avec la photo et les boutons « 💡 Allumer les lumières » et « 🔕 Taire 1 h ». Capteurs
   reconnus : `binary_sensor.*person*`, `*visitor*`/`*doorbell*`, `*package*`, `*motion*`, et les entités `event.*`
   de sonnette (Reolink, UniFi Protect…).
-- **Voiture pas verrouillée** la nuit (après `COUCHER_HEURE`) ou quand tout le monde est parti, avec un bouton
-  « 🔒 Verrouiller ».
+- **Voiture pas verrouillée** la nuit (22 h – 6 h) ou quand tout le monde est parti.
 - **Coucher** (`COUCHER_HEURE`, ou « tout est fermé ? » / `/coucher`) : portes et fenêtres ouvertes, alarme, voiture,
-  lumières encore allumées, charge ; boutons « Activer l'alarme » (raccourci Android appris), « Verrouiller la
-  voiture », « Tout éteindre ».
+  lumières encore allumées, charge ; bouton « Tout éteindre ».
 - **Préchauffage** : 15 min avant de partir au prochain rendez-vous de l'agenda (Bêta Tool ; heure du rendez-vous
   moins `VOITURE_TRAJET`), s'il fait moins de 5 °C (hors été) ou plus de 27 °C (hors hiver), un message propose
-  « 🚗 Préchauffer » (démarrage à distance FordPass).
+  de préchauffer (sur la tablette, ou dans FordPass).
+
+### Alarme et voiture : la tablette de la maison
+
+L'alarme, la voiture (verrouiller, démarrer) et l'écran Android ne se commandent que depuis **une tablette
+approuvée**, connectée au **Wi-Fi de la maison**, avec le **code** saisi depuis moins de 15 minutes. Discord, la
+voix, les notifications et le téléphone n'y ont pas accès, même avec le jeton de Bêta.
+
+1. Sur la tablette qui reste à la maison : Bêta home › onglet Android › **Approuver cette tablette** (un nom et
+   le code ; la première fois, c'est là qu'on choisit le code). Le jeton reste dans le navigateur de la tablette.
+2. Ensuite, chaque commande d'alarme ou de voiture demande le code (valable 15 min).
+3. Android › Tablettes approuvées : la liste, et « Retirer ». Approuver un appareil n'est possible que depuis le
+   Wi-Fi de la maison, avec le code (5 essais puis 5 min de pause).
+
+**Sur le téléphone**, les boutons d'alarme et de voiture deviennent « 📱 Ouvrir l'appli » :
+- **iPhone** : la page lance un raccourci de l'app Raccourcis (`RACCOURCI_IOS_ALARME`, par défaut « Alarme » ;
+  `RACCOURCI_IOS_VOITURE`, par défaut « Voiture »). Crée-les dans l'app Raccourcis : action « Ouvrir l'app »
+  (Verisure, FordPass), ou les actions de l'appli si elle en propose. Une page web ne peut pas lancer une app
+  sans que tu touches un bouton ; iOS demande parfois de confirmer.
+- **Android** : la page ouvre l'appli (`APPLI_ANDROID_ALARME`, `APPLI_ANDROID_VOITURE` ; sinon l'appli du bouton
+  Android appris).
+- **Notifications** : Bêta ne peut pas lancer un raccourci à distance sur l'iPhone (iOS l'interdit). Avec l'appli
+  Home Assistant (gratuite, sans Nabu Casa pour les notifications), toucher le message « Voiture pas verrouillée »
+  ou « Avant de dormir » ouvre directement le raccourci ou l'appli. Sur Discord, le message le rappelle en texte
+  (Discord n'accepte que des liens web).
 
 ### Saisons et vacances
 
@@ -388,7 +412,7 @@ Ouvre `http://IP_DU_NAS:8800/home/?mural` sur la tablette : grandes tuiles, sans
 et la caméra de la sonnette s'affiche en grand quand on sonne (se ferme toute seule après 90 s).
 
 **Commandes vocales de la maison** : « lance la charge », « arrête la charge », « combien m'ont coûté les
-recharges ? », « active l'alarme » (jamais la désactiver), « mode vacances », « on est rentrés », « mode été /
+recharges ? », « mode vacances », « on est rentrés », « mode été /
 hiver / auto / libre », « tour de la maison » ou « tout est fermé ? ».
 
 | API | Rôle |
@@ -431,8 +455,8 @@ téléchargements, envoi de fichiers) par les API de Bêta et de Bêta Tool, et 
 interne, jeton `BETA_TOKEN`) pour les notifications (`discord-bot` dans `NOTIFICATIONS`), avec la photo de la
 caméra et des boutons. Accès : `DISCORD_UTILISATEURS`.
 
-Maison : `/borne` (état, accepter, lancer, arrêter), `/voiture` (batterie, portes, verrouiller, préchauffer),
-`/alarme` (état, activer : jamais désactiver), `/vacances`, `/saison`, `/coucher` ; `/aide` liste tout.
+Maison : `/borne` (état, accepter, lancer, arrêter), `/voiture` et `/alarme` (l'état seulement : les commandes se
+font sur la tablette de la maison), `/vacances`, `/saison`, `/coucher` ; `/aide` liste tout.
 
 **Parler à Bêta Nova sans « / »** : mets l'identifiant d'un salon dans `DISCORD_SALON_IA` et active « Message
 Content Intent » (developers › ton appli › Bot › Privileged Gateway Intents). Tout ce que tu écris dans ce salon

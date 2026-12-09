@@ -126,20 +126,47 @@ def test_api_verrouillee(monkeypatch, tmp_path):
     monkeypatch.setenv("BETA_CONFIG", str(tmp_path / "absent.yaml"))
     monkeypatch.setenv("OLLAMA_URL", "http://127.0.0.1:9")
     monkeypatch.setenv("ALERTES", "non")
+    monkeypatch.setenv("BETA_DONNEES", str(tmp_path / "donnees"))
     a, journal = _appareil(tmp_path)
-    a.definir_code("2468")
     with TestClient(main.app, client=("192.168.68.20", 50000)) as c:  # depuis le Wi-Fi de la maison
         main.etat["routeur"] = Routeur(Settings(), None, None, None)
         main.etat["android"] = a
-        assert c.get("/v1/android").json()["verrouille"] is True
-        assert c.post("/v1/android/geste", json={"type": "touche", "touche": "accueil"}).status_code == 423
-        assert c.get("/v1/android/image").status_code == 423
-        assert c.post("/v1/android/deverrouiller", json={"code": "1111"}).status_code == 403
-        jeton = c.post("/v1/android/deverrouiller", json={"code": "2468"}).json()["jeton"]
-        assert c.post("/v1/android/geste", json={"type": "touche", "touche": "accueil"}, headers={"X-Android-Jeton": jeton}).json() == {"ok": True}
+        main.etat.pop("appareils", None)
+        # un appareil quelconque du Wi-Fi (téléphone) : écran fermé, même avec le code
+        assert c.get("/v1/android").json() | {"raccourcis": []} == {"verrouille": True, "tablette": False, "protege": False, "raccourcis": []}
+        assert c.post("/v1/android/geste", json={"type": "touche", "touche": "accueil"}).status_code == 403
+        assert c.get("/v1/android/image").status_code == 403
+        assert c.post("/v1/android/deverrouiller", json={"code": "2468"}).status_code == 403
+        # approuver la tablette : le premier code se choisit à ce moment
+        assert c.post("/v1/appareil", json={"nom": "Tablette", "code": "12"}).status_code == 403  # 4 chiffres au moins
+        r = c.post("/v1/appareil", json={"nom": "Tablette salon", "code": "2468"}).json()
+        tablette = {"X-Appareil": r["jeton"]}
+        assert a.protege and c.get("/v1/appareil", headers=tablette).json()["approuve"] is True
+        assert c.get("/v1/appareil").json()["approuve"] is False
+        assert c.post("/v1/appareil", json={"nom": "Intrus", "code": "1111"}).status_code == 403  # mauvais code
+        assert c.post("/v1/android/geste", json={"type": "touche", "touche": "accueil"}, headers=tablette).status_code == 423
+        assert c.post("/v1/android/deverrouiller", json={"code": "1111"}, headers=tablette).status_code == 403
+        jeton = c.post("/v1/android/deverrouiller", json={"code": "2468"}, headers=tablette).json()["jeton"]
+        assert c.post("/v1/android/geste", json={"type": "touche", "touche": "accueil"}, headers={**tablette, "X-Android-Jeton": jeton}).json() == {"ok": True}
         assert "input keyevent 3" in journal.read_text()
         assert c.get("/v1/android/raccourcis").status_code == 200  # les boutons restent visibles sur la page Maison
-        main.etat.pop("android")
+        # le code ne s'enlève plus tant qu'une tablette est approuvée ; la retirer la rend ordinaire
+        assert c.put("/v1/android/code", json={"code": "", "ancien": "2468"}, headers={**tablette, "X-Android-Jeton": jeton}).status_code == 400
+        [ap] = c.get("/v1/appareils", headers={**tablette, "X-Android-Jeton": jeton}).json()
+        assert ap["nom"] == "Tablette salon" and "empreinte" not in ap
+        assert c.delete(f"/v1/appareils/{ap['id']}", headers={**tablette, "X-Android-Jeton": jeton}).json() == {"ok": True}
+        assert c.get("/v1/appareil", headers=tablette).json()["approuve"] is False
+    # hors de la maison (accès à distance), même avec le jeton de la tablette : refusé
+    r2 = None
+    with TestClient(main.app, client=("192.168.68.20", 50000)) as c:
+        main.etat["android"] = a
+        main.etat.pop("appareils", None)
+        jeton_tab = c.post("/v1/appareil", json={"nom": "Tablette", "code": "2468"}).json()["jeton"]
+        r2 = c.get("/v1/appareil", headers={"X-Appareil": jeton_tab, "X-Forwarded-For": "8.8.8.8", "Authorization": "Bearer secret"}).json()
+        assert c.post("/v1/appareil", json={"code": "2468"}, headers={"X-Forwarded-For": "8.8.8.8", "Authorization": "Bearer secret"}).status_code == 403
+    assert r2["approuve"] is False and r2["local"] is False
+    main.etat.pop("android")
+    main.etat.pop("appareils", None)
 
 
 def test_activer_l_alarme_verifie_l_ecran(tmp_path, monkeypatch):

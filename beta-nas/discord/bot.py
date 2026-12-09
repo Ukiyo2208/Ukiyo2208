@@ -276,15 +276,14 @@ async def c_borne(inter: discord.Interaction, action: app_commands.Choice[str] |
     await repondre(inter, lambda: actions.borne(action.value if action and action.value != "etat" else ""))
 
 
-@bot.tree.command(name="voiture", description="La voiture : batterie, portes, borne ; verrouiller ou préchauffer")
+@bot.tree.command(name="voiture", description="La voiture : batterie, portes, borne (commandes : sur la tablette de la maison)")
 async def c_voiture(inter: discord.Interaction):
     await repondre(inter, actions.voiture)
 
 
-@bot.tree.command(name="alarme", description="L'alarme : son état, ou l'activer (jamais la désactiver)")
-@app_commands.choices(action=[app_commands.Choice(name="Voir l'état", value="etat"), app_commands.Choice(name="Activer", value="activer")])
-async def c_alarme(inter: discord.Interaction, action: app_commands.Choice[str] | None = None):
-    await repondre(inter, lambda: actions.alarme(prenom(inter), bool(action and action.value == "activer")))
+@bot.tree.command(name="alarme", description="L'état de l'alarme (commandes : sur la tablette de la maison)")
+async def c_alarme(inter: discord.Interaction):
+    await repondre(inter, actions.alarme)
 
 
 @bot.tree.command(name="vacances", description="Mode vacances : hors-gel, lumières simulées, résumé chaque soir")

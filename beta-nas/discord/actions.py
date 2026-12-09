@@ -271,6 +271,9 @@ async def borne(action: str = "") -> Reponse:
                    couleur=0x22C1C3, boutons=boutons)
 
 
+TABLETTE = "📱 Commandes : sur la tablette de la maison (avec le code), ou dans l'appli sur ton téléphone."
+
+
 async def voiture() -> Reponse:
     d = (await _beta("GET", "/v1/maison/etat")).json()
     v, b = d.get("voiture"), d.get("borne")
@@ -284,27 +287,21 @@ async def voiture() -> Reponse:
     if c.get("verrou"):
         ok = str(c["verrou"]["etat"]).lower().startswith("lock") or "verrouill" in str(c["verrou"]["etat"]).lower()
         champs.append(("Portes", "🔒 verrouillée" if ok else "🔓 PAS verrouillée"))
-        if not ok and c["verrou"]["id"].startswith("lock."):
-            boutons.append({"id": "voiture:verrouiller", "titre": "🔒 Verrouiller"})
     if c.get("position"):
         champs.append(("Où", "🏠 à la maison" if c["position"]["etat"] == "home" else str(c["position"]["etat"])))
-    if c.get("demarrage"):
-        boutons.append({"id": "voiture:demarrer", "titre": "🔥 Préchauffer"})
     if b:
         champs.append(("Borne", b["libelle"] + (f" · {_fr(b['kw'])} kW" if b.get("en_charge") and b.get("kw") else "")))
-    return Reponse("", titre=f"🚗 {(v or {}).get('nom') or 'Voiture'}", champs=champs, couleur=0x2F8BFF, boutons=boutons)
+    return Reponse(TABLETTE if v else "", titre=f"🚗 {(v or {}).get('nom') or 'Voiture'}", champs=champs, couleur=0x2F8BFF, boutons=boutons)
 
 
-async def alarme(personne: str | None, activer: bool = False) -> Reponse:
-    if activer:
-        return Reponse((await parler("active l'alarme", personne)).texte, titre="🛡 Alarme", couleur=0x3DDC84)
+async def alarme() -> Reponse:
+    """L'état seulement : l'alarme se commande sur la tablette de la maison, ou dans l'appli Verisure."""
     d = (await _beta("GET", "/v1/maison/etat")).json()
     centrales = [a for a in d.get("appareils", []) if a["id"].startswith("alarm_control_panel.")]
     etats = {"armed_away": "activée (totale)", "armed_home": "activée (partielle)", "armed_night": "activée (nuit)", "disarmed": "désactivée",
              "triggered": "🚨 DÉCLENCHÉE", "arming": "en cours d'activation"}
     texte = "\n".join(f"{a['nom']} : {etats.get(a['etat'], a['etat'])}" for a in centrales) or "Pas de centrale d'alarme dans Home Assistant."
-    return Reponse(texte, titre="🛡 Alarme", couleur=0x3DDC84,
-                   boutons=[{"id": "alarme:activer", "titre": "🛡 Activer l'alarme"}] if not any(a["etat"].startswith("armed") for a in centrales) else [])
+    return Reponse(f"{texte}\n\n{TABLETTE}", titre="🛡 Alarme", couleur=0x3DDC84)
 
 
 async def modes(saison: str | None = None, vacances: bool | None = None) -> Reponse:

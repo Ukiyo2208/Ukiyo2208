@@ -63,10 +63,12 @@ def type_de(destination: str) -> str:
 
 
 def requete(destination: str, titre: str, message: str, lien: str = "", boutons: list[dict] | None = None,
-            etiquette: str = "", camera: str = "") -> urllib.request.Request:
+            etiquette: str = "", camera: str = "", ouvrir: dict | None = None) -> urllib.request.Request:
     """La requête HTTP à envoyer pour une destination (séparée de l'envoi pour être testée).
     boutons : [{"id", "titre"}] : boutons d'action dans l'appli Home Assistant et sur le bot Discord ; la réponse
-    revient à Bêta (événement mobile_app_notification_action, ou POST /v1/bouton par le bot)."""
+    revient à Bêta (événement mobile_app_notification_action, ou POST /v1/bouton par le bot).
+    ouvrir : {"ios": "shortcuts://…", "android_app": "app://paquet"} : toucher la notification de l'appli Home
+    Assistant lance le raccourci iPhone ou ouvre l'appli Android (alarme, voiture : rien n'est commandé par Bêta)."""
     destination = _filtre(destination)[0]
     genre = type_de(destination)
     if genre == "home_assistant":
@@ -75,6 +77,12 @@ def requete(destination: str, titre: str, message: str, lien: str = "", boutons:
         corps = {"title": titre, "message": message}
         if lien:
             corps["data"] = {"url": lien, "clickAction": lien}  # iPhone et Android : ouvre la page
+        if ouvrir and (ouvrir.get("ios") or ouvrir.get("android_app")):
+            d = corps.setdefault("data", {})
+            d["url"] = ouvrir.get("ios") or d.get("url", "")
+            d["clickAction"] = ouvrir.get("android_app") or d.get("clickAction", "")
+            d = {k: v for k, v in d.items() if v}
+            corps["data"] = d
         if boutons:
             corps.setdefault("data", {})["actions"] = [{"action": b["id"], "title": b["titre"]} for b in boutons]
         if etiquette:
@@ -137,12 +145,13 @@ def pour_niveau(liste: list[str], niveau: str) -> list[str]:
 
 
 def envoyer_maintenant(titre: str, message: str, lien: str = "", liste: list[str] | None = None,
-                       niveau: str = "info", boutons: list[dict] | None = None, etiquette: str = "", camera: str = "") -> dict[str, str]:
+                       niveau: str = "info", boutons: list[dict] | None = None, etiquette: str = "", camera: str = "",
+                       ouvrir: dict | None = None) -> dict[str, str]:
     """Envoie à chaque destination concernée ; renvoie {destination: "ok" ou l'erreur}."""
     resultats = {}
     for d in pour_niveau(destinations() if liste is None else liste, niveau):
         try:
-            with urllib.request.urlopen(requete(d, titre, message, lien, boutons, etiquette, camera), timeout=15):
+            with urllib.request.urlopen(requete(d, titre, message, lien, boutons, etiquette, camera, ouvrir), timeout=15):
                 pass
             resultats[d] = "ok"
         except Exception as e:  # une destination en panne ne doit rien casser
@@ -152,11 +161,11 @@ def envoyer_maintenant(titre: str, message: str, lien: str = "", liste: list[str
 
 
 def envoyer(titre: str, message: str, niveau: str = "info", lien: str | None = None, boutons: list[dict] | None = None,
-            etiquette: str = "", camera: str = "") -> None:
+            etiquette: str = "", camera: str = "", ouvrir: dict | None = None) -> None:
     if not destinations():
         return
     lien = os.environ.get("BETA_LIEN", "") if lien is None else lien  # page ouverte en touchant l'alerte
-    threading.Thread(target=envoyer_maintenant, args=(titre, message, lien, None, niveau, boutons, etiquette, camera), daemon=True).start()
+    threading.Thread(target=envoyer_maintenant, args=(titre, message, lien, None, niveau, boutons, etiquette, camera, ouvrir), daemon=True).start()
 
 
 def effacer(etiquette: str) -> None:

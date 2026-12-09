@@ -113,6 +113,12 @@ class Settings:
     rappel_charge_seuil: float = 30.0
     coucher_heure: str = "22:30"  # résumé de sécurité ; vide : jamais
     voiture_trajet: int = 20  # minutes de route avant le premier rendez-vous (préchauffage)
+    # Alarme et voiture hors de la tablette de la maison : ouvrir l'appli sur le téléphone. Nom du raccourci de l'app
+    # Raccourcis (iPhone) et paquet de l'appli Android (vide : celui du bouton Android appris, s'il y en a un)
+    raccourci_ios_alarme: str = "Alarme"
+    raccourci_ios_voiture: str = "Voiture"
+    appli_android_alarme: str = ""
+    appli_android_voiture: str = "com.ford.fordpasseu"
     saison: str = "auto"  # auto, ete, hiver, libre (réglable aussi dans Bêta home)  # demander l'accord (notification Accepter / Refuser) quand la voiture est branchée
     plex_url: str = ""  # ex : http://192.168.68.91:32400
     plex_token: str = ""
@@ -194,6 +200,10 @@ def charger(chemin_config: str | None = None) -> Settings:
         coucher_heure=_env("COUCHER_HEURE", "22:30"),
         voiture_trajet=int(_env("VOITURE_TRAJET", "20") or 20),
         saison=_env("SAISON", "auto").lower() or "auto",
+        raccourci_ios_alarme=_env("RACCOURCI_IOS_ALARME", "Alarme"),
+        raccourci_ios_voiture=_env("RACCOURCI_IOS_VOITURE", "Voiture"),
+        appli_android_alarme=_env("APPLI_ANDROID_ALARME", ""),
+        appli_android_voiture=_env("APPLI_ANDROID_VOITURE", "com.ford.fordpasseu"),
         plex_url=_env("PLEX_URL").rstrip("/"),
         plex_token=_env("PLEX_TOKEN"),
         acces_local_libre=_env("BETA_LOCAL_LIBRE", "oui").lower() not in ("non", "false", "0", "no"),

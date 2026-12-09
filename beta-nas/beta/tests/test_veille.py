@@ -99,7 +99,7 @@ def test_voiture_pas_verrouillee():
     nuit = datetime(2026, 12, 9, 23, 0)
     assert v.voiture_verrou(_voiture(), LA, nuit) is None  # attend 5 minutes
     m = v.voiture_verrou(_voiture(), LA, nuit.replace(minute=6))
-    assert m and m.boutons == [{"id": "voiture:verrouiller", "titre": "🔒 Verrouiller"}]
+    assert m and m.boutons == [] and m.ouvrir == "voiture"  # commande sur la tablette ; ailleurs, l'appli
     assert v.voiture_verrou(_voiture(), LA, nuit.replace(minute=30)) is None  # une fois
     assert veille.Veille().voiture_verrou(_voiture(), LA, datetime(2026, 12, 9, 15, 0)) is None  # journée, quelqu'un là
     assert veille.Veille().voiture_verrou(_voiture("locked"), PARTIS, nuit) is None
@@ -119,7 +119,7 @@ def test_rappel_du_soir_et_prechauffage():
     w = veille.Veille(trajet_min=20)
     assert w.prechauffage(_voiture(), ev, -2, "hiver", False, datetime(2026, 12, 9, 7, 40)) is None
     p = w.prechauffage(_voiture(), ev, -2, "hiver", False, datetime(2026, 12, 9, 8, 0))
-    assert p and p.boutons[0]["id"] == "voiture:demarrer" and "Dentiste" in p.message
+    assert p and not p.boutons and p.ouvrir == "voiture" and "Dentiste" in p.message
     assert w.prechauffage(_voiture(), ev, -2, "hiver", False, datetime(2026, 12, 9, 8, 2)) is None
     assert veille.Veille().prechauffage(_voiture(), ev, 12, "hiver", False, datetime(2026, 12, 9, 8, 0)) is None  # pas froid
     assert veille.Veille().prechauffage(_voiture(), ev, 31, "ete", False, datetime(2026, 7, 9, 8, 0)).titre.startswith("❄️")
@@ -134,7 +134,7 @@ def test_coucher():
     assert v.coucher(app, _voiture(), None, {"id": "r2"}, datetime(2026, 12, 9, 21, 0)) is None
     m = v.coucher(app, _voiture(), _borne("Charging"), {"id": "r2"}, datetime(2026, 12, 9, 22, 31))
     assert m.titre == "🌙 Avant de dormir" and "Fenêtre cuisine" in m.message and "PAS verrouillée" in m.message
-    assert [b["id"] for b in m.boutons] == ["android:r2", "voiture:verrouiller", "lumieres:eteindre:tout"]
+    assert [b["id"] for b in m.boutons] == ["lumieres:eteindre:tout"] and m.ouvrir == "alarme"
     calme = v.coucher([{"id": "alarm_control_panel.v", "nom": "A", "etat": "armed_away", "attr": {}}], _voiture("locked"), None, None, forcer=True)
     assert calme.titre == "🌙 Tout est en ordre pour la nuit" and not calme.boutons
 
@@ -242,10 +242,13 @@ def test_api_boutons_saisons_cameras(monkeypatch, tmp_path):
         # boutons des notifications
         assert "1 lumière allumée" in c.post("/v1/bouton", json={"id": "lumieres:allumer:jardin"}).json()["texte"]
         assert HA.services[-1] == ("light", "turn_on", {"entity_id": ["light.jardin"]})
-        assert c.post("/v1/bouton", json={"id": "voiture:verrouiller"}).json()["texte"].startswith("🔒")
-        assert HA.services[-1] == ("lock", "lock", {"entity_id": "lock.fordpass_doors"})
-        assert c.post("/v1/bouton", json={"id": "voiture:deverrouiller"}).status_code == 404  # jamais
-        assert c.post("/v1/bouton", json={"id": "android:inconnu"}).status_code == 403
+        # alarme et voiture : jamais par une notification (seulement la tablette de la maison)
+        for ident in ("voiture:verrouiller", "voiture:deverrouiller", "alarme:activer", "android:r2"):
+            r = c.post("/v1/bouton", json={"id": ident})
+            assert r.status_code == 403 and "tablette" in r.json()["detail"]
+        assert ("lock", "lock", {"entity_id": "lock.fordpass_doors"}) not in HA.services
+        assert "tablette" in c.post("/v1/texte", json={"texte": "active l'alarme", "personne": None, "confiance": 1.0}).json()["reponse"]
+        assert c.get("/v1/maison/etat").json()["applis"]["voiture"]["ios"] == "shortcuts://run-shortcut?name=Voiture"
         assert "1 h" in c.post("/v1/bouton", json={"id": "camera:taire:camera.jardin"}).json()["texte"]
         # caméra : quelqu'un au portail → message avec l'image et les boutons
         envoyes.clear()
@@ -261,3 +264,16 @@ def test_api_boutons_saisons_cameras(monkeypatch, tmp_path):
         assert "vacances" in c.post("/v1/texte", json={"texte": "mode vacances", "personne": None, "confiance": 1.0}).json()["reponse"].lower()
         assert c.get("/v1/modes").json()["vacances"] is True
         main._flux["vivant"] = False
+
+
+def test_ouvrir_l_appli_sur_le_telephone(monkeypatch):
+    import json as json_
+
+    from app import confiance, notifications
+    liens = confiance.liens_applis({"alarme": "Alarme maison", "voiture": ""}, {"alarme": "fr.verisure.mobile", "voiture": "pas un paquet; rm"})
+    assert liens["alarme"]["ios"] == "shortcuts://run-shortcut?name=Alarme%20maison"
+    assert liens["alarme"]["android"] == "intent://#Intent;package=fr.verisure.mobile;end"
+    assert liens["voiture"] == {"ios": "", "android": "", "android_app": "", "paquet": "", "raccourci": ""}
+    monkeypatch.setenv("HA_TOKEN", "x")
+    corps = json_.loads(notifications.requete("ha:mobile_app_iphone", "🚗", "Pas verrouillée", ouvrir=liens["alarme"]).data)
+    assert corps["data"] == {"url": "shortcuts://run-shortcut?name=Alarme%20maison", "clickAction": "app://fr.verisure.mobile"}
