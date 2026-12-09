@@ -117,6 +117,7 @@ class Veille:
         self.fichier_charges = fichier_charges
         self.abonnement_w = abonnement_kva * 1000
         self.courant_max, self.prix_kwh, self.mode_cameras = courant_max, prix_kwh, mode_cameras
+        self.tarif = None  # tarifs.Tarif : chaque kWh de la charge compté au prix de son heure (heures creuses)
         self.heure_rappel, self.heure_coucher = heure_rappel, heure_coucher
         self.seuil_batterie, self.trajet_min = seuil_batterie, trajet_min
         self._faits: set[str] = set()  # messages du jour déjà envoyés (clé + date)
@@ -197,9 +198,9 @@ class Veille:
         statut = borne["statut"].lower()
         if statut in ("charging", "suspendedev", "suspendedevse"):
             if self._session is None:
-                self._session = {"debut": maintenant, "kwh": 0.0, "batterie_debut": batterie, "pic_kw": 0.0}
+                self._session = {"debut": maintenant, "kwh": 0.0, "euros": 0.0, "kwh_hc": 0.0, "batterie_debut": batterie, "pic_kw": 0.0}
             s = self._session
-            s["kwh"] = max(s["kwh"], borne.get("session_kwh") or 0.0)
+            self._compter(s, borne.get("session_kwh") or 0.0, maintenant)
             s["pic_kw"] = max(s["pic_kw"], borne.get("kw") or 0.0)
             s["batterie_fin"] = batterie
             if statut == "charging":
@@ -208,11 +209,11 @@ class Veille:
         if self._session is None or statut not in ("finishing", "available", "preparing", "unavailable", "faulted"):
             return None
         s, self._session = self._session, None
-        s["kwh"] = max(s["kwh"], borne.get("session_kwh") or 0.0)
+        self._compter(s, borne.get("session_kwh") or 0.0, s.get("fin_charge", maintenant))
         if s["kwh"] < 0.1:
             return None
         fin = s.get("fin_charge", maintenant)
-        charge = {"debut": s["debut"], "fin": fin, "kwh": round(s["kwh"], 2), "euros": round(s["kwh"] * self.prix_kwh, 2),
+        charge = {"debut": s["debut"], "fin": fin, "kwh": round(s["kwh"], 2), "euros": round(s["euros"], 2),
                   "batterie_debut": s.get("batterie_debut"), "batterie_fin": s.get("batterie_fin"), "pic_kw": round(s["pic_kw"], 1)}
         self.charges.append(charge)
         del self.charges[:-200]
@@ -220,6 +221,10 @@ class Veille:
         mois = datetime.fromtimestamp(fin).strftime("%Y-%m")
         du_mois = [c for c in self.charges if datetime.fromtimestamp(c["fin"]).strftime("%Y-%m") == mois]
         lignes = [f"⚡ {kwh(charge['kwh'])} en {duree(fin - s['debut'])} · {euros(charge['euros'])}"]
+        if self.tarif and self.tarif.mode == "hphc":
+            charge["kwh_hc"] = round(s["kwh_hc"], 2)
+            part = s["kwh_hc"] / s["kwh"] * 100
+            lignes.append(f"🌙 {part:.0f} % en heures creuses")
         if charge["batterie_debut"] is not None and charge["batterie_fin"] is not None:
             lignes.append(f"🔋 {charge['batterie_debut']:.0f} % → {charge['batterie_fin']:.0f} %")
         if charge["pic_kw"]:
@@ -227,6 +232,18 @@ class Veille:
         lignes.append(f"📅 Ce mois-ci : {len(du_mois)} charge{'s' if len(du_mois) > 1 else ''}, {kwh(sum(c['kwh'] for c in du_mois))}, "
                       f"{euros(sum(c['euros'] for c in du_mois))}")
         return Message("fin_charge", "🔋 Charge terminée", "\n".join(lignes))
+
+    def _compter(self, s: dict, session_kwh: float, instant: float) -> None:
+        """Les kWh ajoutés depuis le dernier passage, comptés au prix de cette heure-là."""
+        ajout = max(0.0, session_kwh - s["kwh"])
+        if not ajout:
+            return
+        quand = datetime.fromtimestamp(instant)
+        prix = self.tarif.prix(quand) if self.tarif else self.prix_kwh
+        s["kwh"] += ajout
+        s["euros"] += ajout * prix
+        if self.tarif and self.tarif.creuse(quand):
+            s["kwh_hc"] += ajout
 
     def _sauver_charges(self) -> None:
         if not self.fichier_charges:

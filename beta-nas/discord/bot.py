@@ -6,6 +6,9 @@ Réglages (.env) :
   DISCORD_SALON         identifiant du salon où arrivent les notifications (clic droit sur le salon › Copier l'identifiant)
   DISCORD_SALON_IA      salon où l'on parle à Bêta Nova sans « / » (comme à la tablette) ; aussi en message privé.
                         Active « Message Content Intent » (Developer Portal › Bot) pour qu'il lise les messages.
+  DISCORD_MOT_DE_PASSE  mot de passe demandé avant de parler à Bêta Nova ou d'utiliser une commande (fenêtre, ou
+                        message effacé aussitôt) ; DISCORD_DEVERROUILLAGE : minutes avant de le redemander (10).
+                        Les boutons des notifications (accepter la charge…) n'en ont pas besoin.
   DISCORD_UTILISATEURS  qui peut utiliser le bot : « 123456789012345678=bastien,987…=julie » (identifiant Discord =
                         prénom dans Bêta, pour ses droits). Personne d'autre ne peut rien faire.
 Notifications : ajoute « discord-bot » dans NOTIFICATIONS. Bêta et Bêta Tool envoient à http://discord:8803/notifier.
@@ -21,6 +24,7 @@ from aiohttp import web
 from discord import app_commands
 
 import actions
+from verrou import Verrou
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("beta.discord")
@@ -28,6 +32,7 @@ TOKEN = os.environ.get("DISCORD_TOKEN", "")
 SALON = int(os.environ.get("DISCORD_SALON", "0") or 0)
 SALON_IA = int(os.environ.get("DISCORD_SALON_IA", "0") or 0)  # salon où l'on parle à Bêta Nova sans « / »
 BETA_TOKEN = os.environ.get("BETA_TOKEN", "")
+VERROU = Verrou(os.environ.get("DISCORD_MOT_DE_PASSE", ""), float(os.environ.get("DISCORD_DEVERROUILLAGE", "10") or 10))
 
 
 def utilisateurs(texte: str | None = None) -> dict[int, str]:
@@ -130,6 +135,31 @@ class Bot(discord.Client):
         if message.author.id not in AUTORISES:
             await message.reply(f"Tu n'as pas accès à Bêta. Ajoute `{message.author.id}=ton_prénom` dans DISCORD_UTILISATEURS.")
             return
+        qui = message.author.id
+        if not VERROU.ouvert(qui):
+            attendue = VERROU.en_attente(qui)
+            if attendue is not None or VERROU.correspond(message.content):
+                # c'est (peut-être) le mot de passe : jamais laissé dans le salon
+                ok = VERROU.ouvert(qui) or VERROU.essayer(qui, message.content)
+                efface = await effacer(message)
+                if not ok:
+                    await message.channel.send(f"❌ Mot de passe incorrect{'' if efface else ' (efface ton message)'} : "
+                                               + (f"encore {VERROU.restants(qui)} essai(s)." if not VERROU.bloque(qui) else "réessaie dans 10 minutes."),
+                                               delete_after=20)
+                    return
+                await message.channel.send(f"🔓 Ouvert pour {VERROU.duree / 60:.0f} min{'' if efface else ' (efface ton message : je ne peux pas en privé)'}.",
+                                           delete_after=20)
+                demande = VERROU.reprendre(qui)
+                if demande is not None:
+                    await self.traiter(demande)
+                return
+            VERROU.mettre_en_attente(qui, message)
+            await message.reply("🔒 Mot de passe ? Touche le bouton (rien ne s'écrit ici) ou tape-le : je l'efface aussitôt.",
+                                view=VueMotDePasse(lambda _i: self.traiter(message)), mention_author=False, delete_after=120)
+            return
+        await self.traiter(message)
+
+    async def traiter(self, message: discord.Message):
         async with message.channel.typing():
             try:
                 r = await actions.parler(message.content.strip()[:1000], AUTORISES.get(message.author.id))
@@ -174,6 +204,51 @@ def boutons(liste: list[dict]) -> discord.ui.View | None:
     return vue
 
 
+async def effacer(message: discord.Message) -> bool:
+    try:
+        await message.delete()
+        return True
+    except (discord.Forbidden, discord.HTTPException):  # message privé, ou pas la permission « Gérer les messages »
+        return False
+
+
+class FenetreMotDePasse(discord.ui.Modal, title="🔒 Mot de passe de Bêta"):
+    """La fenêtre où l'on tape le mot de passe : rien n'apparaît dans le salon."""
+    mot = discord.ui.TextInput(label="Mot de passe", max_length=100)
+
+    def __init__(self, suite):
+        super().__init__(timeout=300)
+        self.suite = suite
+
+    async def on_submit(self, inter: discord.Interaction):
+        qui = inter.user.id
+        if VERROU.bloque(qui):
+            await inter.response.send_message("Trop d'essais : réessaie dans 10 minutes.", ephemeral=True)
+            return
+        if not VERROU.essayer(qui, self.mot.value):
+            await inter.response.send_message(f"❌ Mot de passe incorrect (encore {VERROU.restants(qui)} essai(s)).", ephemeral=True)
+            return
+        VERROU.reprendre(qui)
+        await self.suite(inter)
+
+
+class VueMotDePasse(discord.ui.View):
+    def __init__(self, suite):
+        super().__init__(timeout=120)
+        self.suite = suite
+
+    @discord.ui.button(label="🔑 Entrer le mot de passe", style=discord.ButtonStyle.primary)
+    async def entrer(self, inter: discord.Interaction, _bouton: discord.ui.Button):
+        if not autorise(inter):
+            await inter.response.send_message("Tu n'as pas accès à Bêta.", ephemeral=True)
+            return
+
+        async def suite(i: discord.Interaction):
+            await i.response.send_message(f"🔓 Ouvert pour {VERROU.duree / 60:.0f} min.", ephemeral=True)
+            await self.suite(i)
+        await inter.response.send_modal(FenetreMotDePasse(suite))
+
+
 bot = Bot()
 
 
@@ -188,6 +263,13 @@ async def repondre(inter: discord.Interaction, travail, prive: bool = False):
             f"Tu n'as pas accès à Bêta. Pour l'autoriser, ajoute `{inter.user.id}=ton_prénom` dans DISCORD_UTILISATEURS (.env du NAS).",
             ephemeral=True)
         return
+    if not VERROU.ouvert(inter.user.id):  # la fenêtre du mot de passe, puis la commande
+        await inter.response.send_modal(FenetreMotDePasse(lambda i: executer(i, travail, prive)))
+        return
+    await executer(inter, travail, prive)
+
+
+async def executer(inter: discord.Interaction, travail, prive: bool = False):
     await inter.response.defer(thinking=True, ephemeral=prive)
     try:
         r = await travail()
@@ -257,7 +339,7 @@ async def c_services(inter: discord.Interaction):
 
 
 async def choix_cameras(inter: discord.Interaction, courant: str):
-    if not autorise(inter):
+    if not autorise(inter) or not VERROU.ouvert(inter.user.id):
         return []
     liste = await actions.cameras()
     return [app_commands.Choice(name=n[:100], value=i[:100]) for n, i in liste if courant.lower() in n.lower()][:25]
@@ -366,6 +448,12 @@ async def c_envoyer(inter: discord.Interaction, fichier: discord.Attachment, des
             raise actions.Erreur("Fichier trop gros pour Discord (50 Mo au plus).")
         return await actions.envoyer_fichier(fichier.filename, await fichier.read(), destination.value if destination else "auto")
     await repondre(inter, travail, prive=True)
+
+
+@bot.tree.command(name="verrouiller", description="Refermer Bêta tout de suite : le mot de passe sera redemandé")
+async def c_verrouiller(inter: discord.Interaction):
+    VERROU.fermer(inter.user.id)
+    await inter.response.send_message("🔒 Refermé." if VERROU.actif else "Pas de mot de passe réglé (DISCORD_MOT_DE_PASSE).", ephemeral=True)
 
 
 @bot.tree.command(name="aide", description="Tout ce que sait faire le bot de Bêta")

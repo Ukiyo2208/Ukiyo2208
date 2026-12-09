@@ -2,7 +2,8 @@
 d'après les capteurs d'énergie (kWh) et de puissance (W) de Home Assistant et ses statistiques longues.
 
 Le compteur général (Linky, compteur, total…) est montré à part pour ne pas compter deux fois la maison et
-ses prises. Prix du kWh : PRIX_KWH dans .env. Et l'historique des capteurs pour les graphiques des fiches.
+ses prises. Prix du kWh : tarif unique ou heures pleines / heures creuses (tarifs.py) ; avec les heures creuses,
+les statistiques sont lues heure par heure pour compter chaque kWh à son prix. Et l'historique des capteurs pour les graphiques des fiches.
 """
 
 from __future__ import annotations
@@ -39,58 +40,79 @@ def capteurs(appareils: list[dict]) -> tuple[list[dict], list[dict]]:
     return energie, puissance
 
 
+def _instant(debut) -> datetime:
+    """Heure locale du début d'une période de statistiques (millisecondes ou ISO)."""
+    if isinstance(debut, (int, float)):
+        return datetime.fromtimestamp(debut / 1000).astimezone()
+    return datetime.fromisoformat(str(debut).replace("Z", "+00:00")).astimezone()
+
+
 def _jour(debut) -> str:
     """Date locale (AAAA-MM-JJ) du début d'une période de statistiques (millisecondes ou ISO)."""
-    if isinstance(debut, (int, float)):
-        return datetime.fromtimestamp(debut / 1000).astimezone().date().isoformat()
-    return datetime.fromisoformat(str(debut).replace("Z", "+00:00")).astimezone().date().isoformat()
+    return _instant(debut).date().isoformat()
 
 
-def bilan(appareils: list[dict], stats: dict[str, list[dict]], prix_kwh: float, aujourdhui: str | None = None) -> dict:
-    """Ce qu'affiche la page Énergie. `stats` : statistiques journalières de Home Assistant ({id: [{start, change}]})."""
+def bilan(appareils: list[dict], stats: dict[str, list[dict]], tarif, aujourdhui: str | None = None) -> dict:
+    """Ce qu'affiche la page Énergie. `stats` : statistiques de Home Assistant ({id: [{start, change}]}), par jour,
+    ou par heure pour les heures creuses. `tarif` : un tarifs.Tarif, ou un prix unique du kWh."""
+    from .tarifs import Tarif
+    if not isinstance(tarif, Tarif):
+        tarif = Tarif(None, base=float(tarif))
+    hphc = tarif.mode == "hphc"
     aujourdhui = aujourdhui or datetime.now().astimezone().date().isoformat()
     hier = (datetime.fromisoformat(aujourdhui) - timedelta(days=1)).date().isoformat()
     mois = aujourdhui[:7]
     energie, puissance = capteurs(appareils)
 
     lignes, jours_total, jours_general = [], {}, {}
+    eur_total, eur_general, hc_total, hc_general = {}, {}, {}, {}
     for c in energie:
         par_jour: dict[str, float] = {}
+        eur_jour: dict[str, float] = {}
+        hc_jour: dict[str, float] = {}
         for point in stats.get(c["id"], []):
             change = _nombre(point.get("change"))
             if change is None or change < 0:
                 continue
-            j = _jour(point.get("start"))
-            par_jour[j] = par_jour.get(j, 0) + change * c["facteur"]
-        cible = jours_general if c["general"] else jours_total
-        for j, v in par_jour.items():
-            cible[j] = cible.get(j, 0) + v
+            instant = _instant(point.get("start"))
+            j, v = instant.date().isoformat(), change * c["facteur"]
+            par_jour[j] = par_jour.get(j, 0) + v
+            eur_jour[j] = eur_jour.get(j, 0) + v * (tarif.prix(instant) if hphc else tarif.base)
+            if hphc and tarif.creuse(instant):
+                hc_jour[j] = hc_jour.get(j, 0) + v
+        for source, cible in ((par_jour, jours_general if c["general"] else jours_total),
+                              (eur_jour, eur_general if c["general"] else eur_total),
+                              (hc_jour, hc_general if c["general"] else hc_total)):
+            for j, v in source.items():
+                cible[j] = cible.get(j, 0) + v
         lignes.append({
             "id": c["id"], "nom": c["nom"], "piece": c.get("piece", ""), "appareil": c.get("appareil"), "general": c["general"],
             "aujourdhui": round(par_jour.get(aujourdhui, 0), 3), "hier": round(par_jour.get(hier, 0), 3),
             "mois": round(sum(v for j, v in par_jour.items() if j.startswith(mois)), 3),
+            "euros_mois": round(sum(v for j, v in eur_jour.items() if j.startswith(mois)), 2),
             "total": _nombre(c.get("etat")) * c["facteur"] if _nombre(c.get("etat")) is not None else None,
         })
     lignes.sort(key=lambda l: (not l["general"], -l["mois"], -l["aujourdhui"]))
     jours = jours_general or jours_total  # le compteur général s'il existe, sinon la somme des appareils
+    eur = eur_general if jours_general else eur_total
+    hc = hc_general if jours_general else hc_total
     serie = []
     debut = datetime.fromisoformat(aujourdhui) - timedelta(days=29)
     for i in range(30):
         j = (debut + timedelta(days=i)).date().isoformat()
-        serie.append({"jour": j, "kwh": round(jours.get(j, 0), 3), "euros": round(jours.get(j, 0) * prix_kwh, 2)})
+        serie.append({"jour": j, "kwh": round(jours.get(j, 0), 3), "euros": round(eur.get(j, 0), 2), "kwh_hc": round(hc.get(j, 0), 3)})
 
     puissances = [{"id": p["id"], "nom": p["nom"], "piece": p.get("piece", ""), "general": p["general"],
                    "watts": round(_nombre(p["etat"]) * p["facteur"])} for p in puissance if _nombre(p["etat"]) is not None]
     puissances.sort(key=lambda p: (not p["general"], -p["watts"]))
     generale = next((p["watts"] for p in puissances if p["general"]), None)
 
-    def somme(cle):
-        if jours_general:
-            return sum(l[cle] for l in lignes if l["general"])
-        return sum(l[cle] for l in lignes if not l["general"])
+    def periode(carte: dict, cle: str) -> float:
+        return sum(v for j, v in carte.items() if (j.startswith(mois) if cle == "mois" else j == {"aujourdhui": aujourdhui, "hier": hier}[cle]))
 
-    resume = {cle: {"kwh": round(somme(cle), 2), "euros": round(somme(cle) * prix_kwh, 2)} for cle in ("aujourdhui", "hier", "mois")}
-    return {"prix_kwh": prix_kwh, "resume": resume, "jours": serie, "appareils": lignes,
+    resume = {cle: {"kwh": round(periode(jours, cle), 2), "euros": round(periode(eur, cle), 2),
+                    **({"kwh_hc": round(periode(hc, cle), 2)} if hphc else {})} for cle in ("aujourdhui", "hier", "mois")}
+    return {"prix_kwh": tarif.moyen(), "tarif": tarif.etat(), "resume": resume, "jours": serie, "appareils": lignes,
             "puissance": {"maintenant": generale if generale is not None else sum(p["watts"] for p in puissances if not p["general"]),
                           "source": "compteur général" if generale is not None else "somme des appareils", "detail": puissances[:30]},
             "compteur_general": bool(jours_general) or generale is not None}

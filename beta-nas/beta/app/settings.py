@@ -115,6 +115,10 @@ class Settings:
     voiture_trajet: int = 20  # minutes de route avant le premier rendez-vous (préchauffage)
     # Alarme et voiture hors de la tablette de la maison : ouvrir l'appli sur le téléphone. Nom du raccourci de l'app
     # Raccourcis (iPhone) et paquet de l'appli Android (vide : celui du bouton Android appris, s'il y en a un)
+    # Heures pleines / heures creuses (les deux prix remplis : tarif HP/HC ; réglable aussi dans Bêta home)
+    prix_kwh_hp: float = 0.0
+    prix_kwh_hc: float = 0.0
+    heures_creuses: str = "22:00-06:00"
     raccourci_ios_alarme: str = "Alarme"
     raccourci_ios_voiture: str = "Voiture"
     appli_android_alarme: str = ""
@@ -200,6 +204,9 @@ def charger(chemin_config: str | None = None) -> Settings:
         coucher_heure=_env("COUCHER_HEURE", "22:30"),
         voiture_trajet=int(_env("VOITURE_TRAJET", "20") or 20),
         saison=_env("SAISON", "auto").lower() or "auto",
+        prix_kwh_hp=float(_env("PRIX_KWH_HP", "0").replace(",", ".") or 0),
+        prix_kwh_hc=float(_env("PRIX_KWH_HC", "0").replace(",", ".") or 0),
+        heures_creuses=_env("HEURES_CREUSES", "22:00-06:00"),
         raccourci_ios_alarme=_env("RACCOURCI_IOS_ALARME", "Alarme"),
         raccourci_ios_voiture=_env("RACCOURCI_IOS_VOITURE", "Voiture"),
         appli_android_alarme=_env("APPLI_ANDROID_ALARME", ""),

@@ -293,6 +293,14 @@
   .vacances-bouton { border: 1px solid var(--bord); background: rgba(10, 18, 56, .5); border-radius: 999px; padding: 6px 14px; color: var(--doux); font-size: 13px; }
   .vacances-bouton.actif { background: linear-gradient(135deg, #22c1c3, #3ddc84); color: #fff; border-color: transparent; }
   .modes .regle { color: var(--doux); }
+  /* ---------- tarif de l'électricité ---------- */
+  .tarif-energie { margin: 14px 0 0; border: 1px solid var(--bord); border-radius: 14px; padding: 10px 14px; }
+  .tarif-energie summary { cursor: pointer; font-weight: 600; }
+  #form-tarif { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-top: 12px; align-items: center; }
+  #form-tarif .segment, #form-tarif .large { grid-column: 1 / -1; }
+  #form-tarif label { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+  #form-tarif input { flex: 1; min-width: 0; background: rgba(0,0,0,.35); border: 1px solid var(--bord); border-radius: 10px; padding: 8px 10px; color: inherit; }
+  #form-tarif .t-hphc { display: none; } #form-tarif.hphc .t-hphc { display: flex; } #form-tarif.hphc p.t-hphc { display: block; } #form-tarif.hphc .t-base { display: none; }
   /* ---------- code de la maison, tablettes approuvées ---------- */
   .modal-code { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: rgba(3,8,25,.72); backdrop-filter: blur(6px); }
   .modal-code form { display: grid; gap: 12px; justify-items: center; padding: 26px 30px; border-radius: 18px; background: var(--carte, #0e1a3d); border: 1px solid var(--bord); color: var(--texte); min-width: 260px; }
@@ -587,6 +595,18 @@
     <div class="titre-panneau"><h2><span class="pastille energie"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M7 2v11h3v9l7-12h-4l4-8z"/></svg></span>Énergie</h2>
       <span class="doux" id="info-energie"></span></div>
     <div class="chiffres-energie" id="chiffres-energie"><div class="doux">Chargement…</div></div>
+    <details class="tarif-energie" id="tarif-energie"><summary>⚙ Tarif de l'électricité <span class="doux" id="resume-tarif"></span></summary>
+      <form id="form-tarif">
+        <span class="segment" role="group" aria-label="Tarif"><button type="button" data-tarif="base">Tarif unique</button><button type="button" data-tarif="hphc">Heures pleines / creuses</button></span>
+        <label class="t-base">Prix du kWh <input id="tarif-base" inputmode="decimal" placeholder="0,2516"> €</label>
+        <label class="t-hphc">Heures pleines <input id="tarif-hp" inputmode="decimal" placeholder="0,2700"> €</label>
+        <label class="t-hphc">Heures creuses <input id="tarif-hc" inputmode="decimal" placeholder="0,2068"> €</label>
+        <label class="t-hphc large">Heures creuses <input id="tarif-plages" placeholder="22:00-06:00 ou 01:30-07:30, 12:30-14:30"></label>
+        <p class="doux t-hphc large" style="margin:0;font-size:12px">Les horaires sont sur ta facture ou ton espace client (8 h par jour). Chaque kWh est compté au prix de son heure,
+          les recharges de la voiture aussi.</p>
+        <p style="margin:0" class="large"><button class="bouton">Enregistrer</button> <span class="doux" id="etat-tarif"></span></p>
+      </form>
+    </details>
     <h3 class="sous-titre" style="margin-top:22px">30 derniers jours</h3>
     <div class="barres" id="barres-energie"></div><div class="axe-barres" id="axe-energie"></div>
     <h3 class="sous-titre" style="margin-top:22px">Recharges de la voiture</h3>
@@ -1911,12 +1931,45 @@
   // ---------------------------------------------------------------- Énergie
   const kwh = (v) => `${(Math.round(v * 10) / 10).toLocaleString("fr-FR")} kWh`;
   const euros = (v) => v.toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
+  let modeTarif = "base";
+  function afficherTarif(t) {
+    if (document.activeElement && document.activeElement.closest && document.activeElement.closest("#form-tarif")) return;
+    modeTarif = t.mode;
+    const fr = (p) => p != null ? String(p).replace(".", ",") : "";
+    $("tarif-base").value = fr(t.base); $("tarif-hp").value = fr(t.hp); $("tarif-hc").value = fr(t.hc); $("tarif-plages").value = t.heures_creuses || "";
+    $("resume-tarif").textContent = t.mode === "hphc" ? `· heures creuses ${t.heures_creuses}` : "· tarif unique";
+    basculerTarif();
+  }
+  function basculerTarif() {
+    $("form-tarif").classList.toggle("hphc", modeTarif === "hphc");
+    $("form-tarif").querySelectorAll("[data-tarif]").forEach((b) => b.classList.toggle("actif", b.dataset.tarif === modeTarif));
+  }
+  $("form-tarif").addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-tarif]");
+    if (b) { modeTarif = b.dataset.tarif; basculerTarif(); }
+  });
+  $("form-tarif").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    $("etat-tarif").textContent = "…";
+    try {
+      await api("/v1/energie/tarif", { method: "PUT", body: JSON.stringify({ mode: modeTarif, base: $("tarif-base").value || "0", hp: $("tarif-hp").value || "0",
+        hc: $("tarif-hc").value || "0", heures_creuses: $("tarif-plages").value }) });
+      $("etat-tarif").textContent = "Enregistré.";
+      document.activeElement.blur();
+      chargerEnergie();
+    } catch (err) { $("etat-tarif").textContent = err.message; }
+  });
   async function chargerEnergie() {
     let d;
     try { d = await api("/v1/energie"); } catch (err) { if (err.message !== "401") $("chiffres-energie").innerHTML = `<div class="doux">${e(err.message)}</div>`; return; }
-    const r = d.resume;
-    $("info-energie").textContent = d.avertissement || `${d.prix_kwh.toLocaleString("fr-FR")} € le kWh${d.compteur_general ? " · compteur général" : " · somme des appareils"}`;
-    const carte = (titre, x) => `<div class="chiffre-energie"><span>${titre}</span><b>${euros(x.euros)}</b><small>${kwh(x.kwh)}</small></div>`;
+    const r = d.resume, t = d.tarif || { mode: "base", base: d.prix_kwh };
+    const prixFr = (p) => `${Number(p).toLocaleString("fr-FR", { maximumFractionDigits: 4 })} €`;
+    const texteTarif = t.mode === "hphc" ? `HP ${prixFr(t.hp)} · HC ${prixFr(t.hc)} · ${t.creuse_maintenant ? "🌙 heures creuses en ce moment" : "heures pleines en ce moment"}`
+      : `${prixFr(t.base)} le kWh`;
+    $("info-energie").textContent = d.avertissement || `${texteTarif}${d.compteur_general ? " · compteur général" : " · somme des appareils"}`;
+    afficherTarif(t);
+    const carte = (titre, x) => `<div class="chiffre-energie"><span>${titre}</span><b>${euros(x.euros)}</b><small>${kwh(x.kwh)}${x.kwh_hc != null && x.kwh
+      ? ` · ${Math.round(x.kwh_hc / x.kwh * 100)} % en HC` : ""}</small></div>`;
     $("chiffres-energie").innerHTML = carte("Aujourd'hui", r.aujourdhui) + carte("Hier", r.hier) + carte("Ce mois-ci", r.mois)
       + `<div class="chiffre-energie"><span>En ce moment</span><b>${d.puissance.maintenant.toLocaleString("fr-FR")} W</b><small>${e(d.puissance.source)}</small></div>`;
     const max = Math.max(0.1, ...d.jours.map((j) => j.kwh));
@@ -1928,7 +1981,7 @@
     const maxMois = Math.max(0.001, ...lignes.map((l) => l.mois));
     $("appareils-energie").innerHTML = lignes.length ? `<table class="table-energie"><tr><th>Appareil</th><th class="n">Aujourd'hui</th><th class="n">Ce mois-ci</th><th class="n">Coût du mois</th></tr>
       ${lignes.map((l) => `<tr><td>${e(l.nom)}${l.piece ? ` <span class="doux">· ${e(l.piece)}</span>` : ""}<div class="jauge-energie" style="width:${l.mois / maxMois * 100}%"></div></td>
-        <td class="n">${e(kwh(l.aujourdhui))}</td><td class="n">${e(kwh(l.mois))}</td><td class="n">${e(euros(l.mois * d.prix_kwh))}</td></tr>`).join("")}</table>`
+        <td class="n">${e(kwh(l.aujourdhui))}</td><td class="n">${e(kwh(l.mois))}</td><td class="n">${e(euros(l.euros_mois ?? l.mois * d.prix_kwh))}</td></tr>`).join("")}</table>`
       : `<div class="doux">Aucun capteur d'énergie (kWh) dans Home Assistant. Les prises connectées et le Linky en donnent.</div>`;
     api("/v1/borne/charges").then((c) => {
       const date = (t) => new Date(t * 1000).toLocaleString("fr-FR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });

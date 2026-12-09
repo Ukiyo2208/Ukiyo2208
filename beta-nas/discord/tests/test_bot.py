@@ -133,3 +133,28 @@ def test_boutons_de_notification(reseau):
     assert liste[0][0] == "beta:charge:oui:0a1b2c3d" and liste[0][1] == bot.discord.ButtonStyle.success
     assert liste[1][1] == bot.discord.ButtonStyle.danger and all(len(c) <= 100 for c, _, _ in liste)
     assert asyncio.run(actions.bouton("charge:oui:0a1b2c3d", "bastien")) == "✅ Charge acceptée par bastien (charge:oui:0a1b2c3d)"
+
+
+def test_mot_de_passe():
+    from verrou import Verrou
+    t = [1000.0]
+    v = Verrou("Sésame 42", minutes=10, horloge=lambda: t[0])
+    assert v.actif and not v.ouvert(1)
+    assert v.correspond(" Sésame 42 ") and not v.correspond("allume le salon")
+    assert v.restants(1) == 5  # correspond ne compte pas d'erreur
+    assert not v.essayer(1, "sesame") and v.restants(1) == 4
+    assert v.essayer(1, "Sésame 42") and v.ouvert(1) and not v.ouvert(2)  # chacun le sien
+    t[0] += 601
+    assert not v.ouvert(1)  # redemandé après 10 minutes
+    for _ in range(5):
+        v.essayer(2, "faux")
+    assert v.bloque(2) and not v.essayer(2, "Sésame 42")  # même le bon attend la pause
+    t[0] += 601
+    assert v.essayer(2, "Sésame 42")
+    v.mettre_en_attente(3, "allume le salon")
+    assert v.en_attente(3) == "allume le salon"
+    t[0] += 121
+    assert v.en_attente(3) is None
+    v.fermer(2)
+    assert not v.ouvert(2)
+    assert Verrou("").ouvert(1) and not Verrou("").actif  # sans mot de passe réglé : ouvert

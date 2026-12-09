@@ -1,6 +1,7 @@
 """Veille de Bêta (borne, caméras, voiture, coucher, préchauffage) et modes de la maison (saisons, vacances)."""
 
 import random
+import pytest
 from datetime import datetime
 
 from app import commandes, modes, veille
@@ -277,3 +278,34 @@ def test_ouvrir_l_appli_sur_le_telephone(monkeypatch):
     monkeypatch.setenv("HA_TOKEN", "x")
     corps = json_.loads(notifications.requete("ha:mobile_app_iphone", "🚗", "Pas verrouillée", ouvrir=liens["alarme"]).data)
     assert corps["data"] == {"url": "shortcuts://run-shortcut?name=Alarme%20maison", "clickAction": "app://fr.verisure.mobile"}
+
+
+def test_heures_pleines_et_creuses(tmp_path):
+    from app import energie, tarifs
+    t = tarifs.Tarif(tmp_path / "tarif.json", base=0.25, hp=0.27, hc=0.20, heures_creuses="22:00-06:00, 12:30-14:30")
+    assert t.mode == "hphc"
+    assert t.prix(datetime(2026, 12, 9, 23, 0)) == 0.20 and t.prix(datetime(2026, 12, 9, 5, 59)) == 0.20
+    assert t.prix(datetime(2026, 12, 9, 6, 0)) == 0.27 and t.prix(datetime(2026, 12, 9, 13, 0)) == 0.20
+    assert round(t.moyen(), 4) == round(0.20 * 10 / 24 + 0.27 * 14 / 24, 4)
+    with pytest.raises(ValueError):
+        t.regler("hphc", 0.25, 0.27, 0.2, "25:00-06:00")
+    t.regler("hphc", "0,25", "0,2700", "0,2068", "01:30-07:30")
+    assert tarifs.Tarif(tmp_path / "tarif.json").etat()["heures_creuses"] == "01:30-07:30"  # gardé
+    # bilan heure par heure : 2 kWh à 3 h (creuse), 1 kWh à 18 h (pleine)
+    def ms(h):
+        return datetime(2026, 12, 9, h).timestamp() * 1000
+    app = [{"id": "sensor.linky", "nom": "Linky", "etat": "100", "attr": {"device_class": "energy", "unit_of_measurement": "kWh"}}]
+    b = energie.bilan(app, {"sensor.linky": [{"start": ms(3), "change": 2}, {"start": ms(18), "change": 1}]}, t, "2026-12-09")
+    assert b["resume"]["aujourdhui"] == {"kwh": 3, "euros": round(2 * 0.2068 + 0.27, 2), "kwh_hc": 2}
+    assert b["tarif"]["mode"] == "hphc"
+    assert energie.bilan(app, {}, 0.25, "2026-12-09")["prix_kwh"] == 0.25  # tarif unique, comme avant
+    # une charge de 22 h à minuit puis jusqu'à 7 h : comptée au prix de chaque heure
+    v = veille.Veille(prix_kwh=0.25)
+    v.tarif = tarifs.Tarif(None, hp=0.27, hc=0.20, heures_creuses="23:00-07:00")
+    debut = datetime(2026, 12, 9, 22, 0).timestamp()
+    v.suivre_charge(_borne("Charging", session=0), 50, debut)
+    v.suivre_charge(_borne("Charging", session=7), 60, debut + 3599)  # 7 kWh avant 23 h : heures pleines
+    v.suivre_charge(_borne("Charging", session=17), 80, debut + 3 * 3600)  # 10 kWh la nuit
+    m = v.suivre_charge(_borne("Finishing", session=17), 80, debut + 3 * 3600 + 60)
+    assert v.charges[-1]["euros"] == round(7 * 0.27 + 10 * 0.20, 2) and v.charges[-1]["kwh_hc"] == 10
+    assert "59 % en heures creuses" in m.message

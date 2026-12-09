@@ -328,10 +328,16 @@ couper »), alarme, voiture et borne, énergie.
 
 **Courbes** : dans la fiche d'un appareil (« ⋯ »), chaque capteur chiffré a sa courbe des 24 dernières heures.
 
-**Énergie** (onglet de Bêta home) : aujourd'hui, hier, ce mois-ci en kWh et en euros (`PRIX_KWH`), barres des 30
+**Énergie** (onglet de Bêta home) : aujourd'hui, hier, ce mois-ci en kWh et en euros, barres des 30
 derniers jours, consommation par appareil et puissance du moment. Les chiffres viennent des statistiques de Home
 Assistant (capteurs `energy` en kWh, `power` en W) ; un compteur général (Linky, « compteur », « total »…) est
 compté à part pour ne pas compter deux fois la maison et ses prises.
+
+**Tarif** (Énergie › ⚙ Tarif de l'électricité, ou `PRIX_KWH`, `PRIX_KWH_HP`, `PRIX_KWH_HC`, `HEURES_CREUSES`) :
+tarif unique ou heures pleines / heures creuses, avec une ou plusieurs plages (« 22:00-06:00 » ou « 01:30-07:30,
+12:30-14:30 »). En heures creuses, Bêta lit les statistiques heure par heure et compte chaque kWh au prix de son
+heure ; la part en heures creuses s'affiche sous chaque total, et les recharges de la voiture sont comptées de la
+même façon (« 🌙 72 % en heures creuses » dans le rapport de fin de charge).
 
 **Résumé du matin** (bouton ☀ en haut de Bêta home, ou « résumé », « quoi de neuf ? » à la voix) : météo, fête du
 jour, poubelles, colis (Bêta Tool), lumières restées allumées, fenêtres ouvertes, machine terminée, alertes de la
@@ -359,7 +365,7 @@ l'appli (raccourci iPhone ou appli Android, voir plus bas).
   de la borne (`number.*maximum_current` d'OCPP, jusqu'à 6 A) au lieu de faire sauter le disjoncteur ; il le
   remonte de 2 A en 2 A quand la maison redescend sous 75 % pendant 2 minutes. Il faut un compteur général
   (Linky, « compteur », « total »…).
-- **Rapport de fin de charge** : énergie, durée, coût (`PRIX_KWH`), batterie avant/après ; gardé dans
+- **Rapport de fin de charge** : énergie, durée, coût (au prix de chaque heure), batterie avant/après ; gardé dans
   `data/beta/charges.json`, la liste est dans l'onglet Énergie (« Recharges de la voiture »).
 - **Rappel du soir** (`RAPPEL_CHARGE_HEURE`) : batterie sous `RAPPEL_CHARGE_SEUIL` % et voiture pas branchée.
 - **Caméras** : sonnette (« 🔔 On sonne », la caméra s'affiche en grand sur la page et la tablette), livreur
@@ -461,6 +467,13 @@ font sur la tablette de la maison), `/vacances`, `/saison`, `/coucher` ; `/aide`
 **Parler à Bêta Nova sans « / »** : mets l'identifiant d'un salon dans `DISCORD_SALON_IA` et active « Message
 Content Intent » (developers › ton appli › Bot › Privileged Gateway Intents). Tout ce que tu écris dans ce salon
 (ou en message privé au bot) passe par Bêta comme à la tablette : « éteins le salon », « lance la charge »…
+
+**Mot de passe** (`DISCORD_MOT_DE_PASSE`) : demandé avant de parler à Bêta Nova et avant chaque commande, puis
+redemandé après `DISCORD_DEVERROUILLAGE` minutes (10 ; `/verrouiller` referme tout de suite). Il se tape dans une
+fenêtre (bouton « 🔑 Entrer le mot de passe » ; rien n'est écrit dans le salon), ou directement dans le salon de
+Bêta Nova : le bot efface le message aussitôt (donne-lui « Gérer les messages » dans ce salon ; en message privé,
+Discord ne le permet pas, utilise la fenêtre). 5 erreurs : 10 minutes de pause. Les boutons des notifications
+(accepter la charge, allumer les lumières…) n'en ont pas besoin.
 
 ## Photos : Immich (profil `photos`)
 

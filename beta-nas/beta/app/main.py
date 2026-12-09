@@ -30,6 +30,7 @@ from . import settings as cfg
 from . import cameras as cameras_
 from . import alertes as alertes_, android as android_, borne as borne_, commandes, confiance as confiance_, modes as modes_, veille as veille_, energie as energie_, maison, nas, notifications
 from . import resume as resume_
+from . import tarifs as tarifs_
 from . import plex as plex_
 from . import stats as st
 from .homeassistant import HomeAssistant, attributs_utiles
@@ -563,6 +564,7 @@ def _veille() -> veille_.Veille:
         etat["veille"] = veille_.Veille(Path(s.donnees) / "charges.json", s.abonnement_kva, s.borne_courant_max, s.prix_kwh,
                                         s.presence_cameras, s.rappel_charge_heure, s.coucher_heure or "99:99",
                                         s.rappel_charge_seuil, s.voiture_trajet)
+        etat["veille"].tarif = _tarif()
     return etat["veille"]
 
 
@@ -1785,19 +1787,52 @@ async def _energie(fraiche: bool = False) -> dict:
     """Bilan énergie, gardé 5 minutes (les statistiques de Home Assistant sont calculées toutes les 5 minutes)."""
     if not fraiche and _energie_cache["valeur"] and time.monotonic() - _energie_cache["instant"] < 300:
         return _energie_cache["valeur"]
-    s: cfg.Settings = etat["settings"]
     appareils = (await _maison_brute()).get("appareils", [])
     capteurs, _ = energie_.capteurs(appareils)
     debut = (datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=31)).isoformat()
     avertissement = ""
     try:
-        stats = await etat["routeur"].ha.statistiques([c["id"] for c in capteurs], debut)
+        stats = await etat["routeur"].ha.statistiques([c["id"] for c in capteurs], debut,
+                                                      "hour" if _tarif().mode == "hphc" else "day")
     except Exception as e:  # WebSocket refusé, ancienne version de Home Assistant…
         log.info("Statistiques d'énergie indisponibles : %s", e)
         stats, avertissement = {}, "Historique de consommation indisponible : seule la puissance actuelle est affichée."
-    valeur = energie_.bilan(appareils, stats, s.prix_kwh) | {"avertissement": avertissement}
+    valeur = energie_.bilan(appareils, stats, _tarif()) | {"avertissement": avertissement}
     _energie_cache.update(instant=time.monotonic(), valeur=valeur)
     return valeur
+
+
+def _tarif() -> tarifs_.Tarif:
+    if "tarif" not in etat:
+        s: cfg.Settings = etat["settings"]
+        etat["tarif"] = tarifs_.Tarif(Path(s.donnees) / "tarif.json", s.prix_kwh, s.prix_kwh_hp, s.prix_kwh_hc, s.heures_creuses)
+    return etat["tarif"]
+
+
+class ReglageTarif(BaseModel):
+    mode: str = "base"  # base, hphc
+    base: float | str = 0.2516
+    hp: float | str = 0
+    hc: float | str = 0
+    heures_creuses: str = ""
+
+
+@app.get("/v1/energie/tarif", dependencies=[Depends(verifier_jeton)])
+async def tarif_etat():
+    return _tarif().etat()
+
+
+@app.put("/v1/energie/tarif", dependencies=[Depends(verifier_jeton)])
+async def tarif_regler(r: ReglageTarif):
+    """Tarif unique ou heures pleines / heures creuses (prix en € le kWh, plages « 22:00-06:00, 12:30-14:30 »)."""
+    t = _tarif()
+    try:
+        t.regler(r.mode, r.base, r.hp if r.mode == "hphc" else (r.hp or t.hp), r.hc if r.mode == "hphc" else (r.hc or t.hc),
+                 r.heures_creuses or tarifs_.ecrire_plages(t.plages))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    _energie_cache["valeur"] = None
+    return t.etat()
 
 
 @app.get("/v1/energie", dependencies=[Depends(verifier_jeton)])
