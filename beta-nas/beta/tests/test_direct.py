@@ -333,6 +333,11 @@ def test_serveur_ocpp_avec_une_borne_simulee(tmp_path):
             recu["demarrage"] = id_tag
             return call_result.RemoteStartTransaction(status="Accepted")
 
+        @on(Action.change_configuration)
+        async def configuration(self, key, value):
+            recu.setdefault("config", {})[key] = value
+            return call_result.ChangeConfiguration(status="Accepted")
+
         @on(Action.set_charging_profile)
         async def profil(self, connector_id, cs_charging_profiles):
             recu["limite"] = cs_charging_profiles["charging_schedule"]["charging_schedule_period"][0]["limit"]
@@ -361,6 +366,7 @@ def test_serveur_ocpp_avec_une_borne_simulee(tmp_path):
                 assert a["modele"] == "Wallbox Pulsar"
                 await p.commander("ocpp", "garage", "limite", 10)
                 assert recu["limite"] == 10
+                assert recu["config"]["MeterValueSampleInterval"] == "30" and "Power.Active.Import" in recu["config"]["MeterValuesSampledData"]
                 with pytest.raises(direct.ErreurPilote):
                     await p.commander("ocpp", "garage", "limite", 40)  # au-delà du maximum de la borne
                 tache.cancel()

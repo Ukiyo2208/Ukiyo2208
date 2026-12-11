@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 import websockets
-from ocpp.routing import on
+from ocpp.routing import after, on
 from ocpp.v16 import ChargePoint, call, call_result
 from ocpp.v16.enums import (Action, AuthorizationStatus, AvailabilityType, ChargingProfileKindType, ChargingProfilePurposeType,
                             ChargingRateUnitType, DataTransferStatus, RegistrationStatus)
@@ -80,6 +80,21 @@ class Borne(ChargePoint):
                  serie=extra.get("charge_point_serial_number"))
         log.info("Borne %s connectée : %s %s", self.id, charge_point_vendor, charge_point_model)
         return call_result.BootNotification(current_time=_maintenant(), interval=INTERVALLE, status=RegistrationStatus.accepted)
+
+    @after(Action.boot_notification)
+    async def apres_boot(self, **_):
+        """Demande à la borne d'envoyer énergie, puissance et courant toutes les 30 s (par défaut,
+        beaucoup de bornes, dont les Schneider, n'envoient que l'énergie)."""
+        asyncio.ensure_future(self.regler_mesures())
+
+    async def regler_mesures(self) -> None:
+        for cle, valeur in (("MeterValuesSampledData", "Energy.Active.Import.Register,Power.Active.Import,Current.Import"),
+                            ("MeterValueSampleInterval", "30")):
+            try:
+                r = await asyncio.wait_for(self.call(call.ChangeConfiguration(key=cle, value=valeur)), 20)
+                self.etat.setdefault("reglages", {})[cle] = r.status
+            except Exception as e:  # noqa: BLE001 : réglage facultatif, la borne peut refuser
+                log.info("Borne %s : réglage %s non appliqué (%s)", self.id, cle, e)
 
     @on(Action.heartbeat)
     async def on_heartbeat(self):

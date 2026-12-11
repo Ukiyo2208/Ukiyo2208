@@ -509,6 +509,9 @@ Home Assistant, rien ne change. Pour basculer : dans la configuration de la born
 serveur OCPP par `ws://IP_DU_NAS:9100/borne`. Elle apparaît alors dans la page Dev (état, puissance, énergie
 de la charge, démarrer/arrêter, courant maximum). Seules les bornes du réseau de la maison sont acceptées.
 Pour revenir en arrière, remets l'adresse de Home Assistant dans la borne.
+**Schneider Charge** : le réglage se fait avec l'appli « eSetup for Electricians » (Bluetooth, à côté de la borne),
+là où l'adresse de Home Assistant (`ws://IP_DE_HA:9000/…`) avait été entrée. À la connexion, Bêta demande à la
+borne d'envoyer énergie, puissance et courant toutes les 30 s (comme le fait l'intégration OCPP de Home Assistant).
 Étape suivante : brancher la recharge pilotée (délestage, modes soleil / heures creuses, rapports) sur ce
 serveur à la place de Home Assistant.
 

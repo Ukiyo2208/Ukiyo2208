@@ -1188,8 +1188,9 @@ class BorneOCPP(Pilote):
     cle, nom = "ocpp", "Borne de recharge (OCPP direct)"
     champs = []
     etapes = ["Bêta a maintenant son propre serveur OCPP (port 9100). Il attend : la borne parle encore à Home Assistant.",
-              "Le jour où tu veux basculer : dans le réglage de la borne (appli ou page web du fabricant), champ « Serveur OCPP » / "
-              "« Central System URL », remplace l'adresse de Home Assistant par ws://IP_DU_NAS:9100/borne (garde OCPP 1.6J).",
+              "Le jour où tu veux basculer : là où l'adresse de Home Assistant (ws://IP_DE_HA:9000/…) a été entrée dans la borne, "
+              "mets ws://IP_DU_NAS:9100/borne à la place (garde OCPP 1.6J). Schneider Charge : appli « eSetup for Electricians » "
+              "(Bluetooth, près de la borne) › la borne › réglages de communication / OCPP › adresse du serveur.",
               "La borne apparaît ici : état, puissance, énergie, démarrer / arrêter, courant maximum.",
               "Pour revenir en arrière, remets l'adresse de Home Assistant dans la borne : rien d'autre à défaire."]
 
