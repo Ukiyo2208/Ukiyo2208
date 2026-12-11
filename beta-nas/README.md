@@ -458,6 +458,63 @@ hiver / auto / libre », « tour de la maison » ou « tout est fermé ? ».
 | `POST /v1/coucher?envoyer=1` | le tour de la maison (et l'envoyer en notification) |
 | `POST /v1/bouton` | `{"id": "…"}` : bouton d'une notification (Discord, Home Assistant, page) |
 
+## Marques en direct, sans Home Assistant : `http://IP_DU_NAS:8800/dev/`
+
+Pour te séparer de Home Assistant petit à petit, Bêta parle directement aux appareils. La page **Dev**
+(lien en haut de Bêta home) a trois onglets :
+
+- **Connexions** : pour chaque marque, les étapes, les champs à remplir (IP, clé, mot de passe) et les boutons
+  « Associer » (Hue, Philips TV) et « Tester ». Les mots de passe et les clés sont gardés sur le NAS
+  (`data/beta/connexions.json`, lisible seulement par Bêta) et ne reviennent jamais dans la page. Ces réglages
+  ne se changent que depuis le Wi-Fi de la maison.
+- **Explorateur** : tout ce que chaque marque renvoie (JSON brut à cocher) et les contrôles que Bêta en tire,
+  à essayer tout de suite (interrupteurs, curseurs, couleurs, choix).
+- **Le reste de Home Assistant** : ce qui n'a pas encore de pilote direct, et pourquoi.
+
+| Marque | Comment | Ce qui se commande |
+|---|---|---|
+| Philips Hue | pont, local (bouton du pont puis « Associer ») | lumières : marche, luminosité, blanc, couleur |
+| Elgato Light | local, sans clé | marche, luminosité, blanc |
+| Govee | « LAN Control » de l'appli, local (UDP) | marche, luminosité, couleur |
+| Reolink | NVR / Home Hub / caméra, local (utilisateur dédié) | projecteur, vision nocturne, image ; jamais la sirène |
+| Enphase Envoy | local, jeton Enphase (1 an) | lecture : production, consommation, réseau, micro-onduleurs |
+| Onkyo | local (port 60128) | marche, volume (plafonné), muet, source |
+| Philips TV | local, code à 4 chiffres affiché sur la TV | marche/veille, volume, muet, touches |
+| Matter (34 appareils) | via le Matter Server (port 5580) | marche, niveau, volets ; capteurs en lecture |
+| Somfy TaHoma | API locale (mode développeur + jeton) | volets, stores, lumières, prises |
+| SmartThings | cloud Samsung (jeton) | marche, niveau ; lave-linge, capteurs… en lecture |
+| Wake on LAN | local | allumer un PC |
+| Météo Met.no | web, sans compte | lecture |
+
+**Jamais commandés**, quelle que soit la marque : serrures, portes de garage, portails, alarmes et sirènes.
+Leurs contrôles sont en lecture seule (🔒) et Bêta refuse toute commande qui les vise. Une commande n'est
+acceptée que si la marque annonce ce contrôle, avec ses bornes (un volume au-delà du maximum est refusé).
+
+Pour Govee, le port UDP 4002 est ouvert vers Bêta dans `docker-compose.yml` (réponses des lampes).
+Wake on LAN : mets l'adresse de diffusion de ton réseau (ex : `192.168.1.255`).
+
+Pas encore en direct : la **borne OCPP** (Bêta peut devenir son serveur OCPP : à faire, la charge pilotée
+en dépend), Roborock, Music Assistant (existe en serveur autonome), MyLight, Home Connect, Navimow, PSN.
+Tant que ces morceaux ne sont pas faits, garde Home Assistant.
+
+## Mammouth AI (onglet de Bêta home)
+
+L'onglet **Mammouth AI** discute avec n'importe quel modèle de Mammouth (GPT, Claude, Gemini, Mistral,
+Grok, DeepSeek…) avec une seule clé : crée-la sur mammouth.ai › Paramètres › API, puis mets-la dans `.env`
+(`MAMMOUTH_API_KEY=`) ou colle-la dans l'onglet. La liste des modèles vient de Mammouth ; la discussion
+reste dans l'onglet jusqu'à « Nouvelle discussion ». Ce que tu écris part chez Mammouth et le fournisseur
+du modèle choisi.
+
+Mammouth peut aussi servir à Bêta : dans `config.yaml`, ajoute `mammouth` à une tâche, par exemple
+
+```yaml
+ia:
+  taches:
+    conversation: [mammouth, cloud, puissant, rapide]
+```
+
+(le modèle est `MAMMOUTH_MODELE`, `gpt-4.1-mini` par défaut).
+
 ## Papiers : Paperasse (Bêta Tool)
 
 L'ancien trieur de documents est supprimé : tout passe par Paperasse. Papiers rangés dans

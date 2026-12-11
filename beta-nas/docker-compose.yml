@@ -82,6 +82,7 @@ services:
       - OLLAMA_URL=http://ollama:11434
     ports:
       - "8800:8800" # la tablette appelle http://IP_DU_NAS:8800
+      - "4002:4002/udp" # réponses des lampes Govee (pilotage direct, page /dev)
     extra_hosts:
       - "host.docker.internal:host-gateway" # pour joindre Home Assistant (réseau host)
     volumes:

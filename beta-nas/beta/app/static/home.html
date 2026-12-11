@@ -204,6 +204,16 @@
   .courbe { height: auto; } .courbe svg { height: 52px; }
   .legende-courbe { display: flex; justify-content: space-between; color: var(--doux); font-size: 11px; margin-top: 3px; }
   .resume-bouton { gap: 6px; }
+  .mammouth-barre, .mammouth-cle { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+  .mammouth-cle input, .mammouth-barre select { flex: 1; min-width: 200px; background: rgba(0, 0, 0, .3); border: 1px solid var(--bord); border-radius: 10px; padding: 8px 10px; color: var(--texte); }
+  .mammouth-fil { display: flex; flex-direction: column; gap: 10px; min-height: 160px; max-height: 60vh; overflow-y: auto; padding: 4px; }
+  .bulle { max-width: 85%; padding: 10px 14px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .bulle.moi { align-self: flex-end; background: linear-gradient(135deg, rgba(47, 139, 255, .5), rgba(123, 91, 255, .5)); }
+  .bulle.ia { align-self: flex-start; background: rgba(0, 0, 0, .3); border: 1px solid var(--bord); }
+  .bulle.ia small { display: block; color: var(--doux); font-size: 11px; margin-top: 6px; }
+  .bulle.erreur { border-color: var(--rouge); color: var(--rouge); }
+  .mammouth-saisie { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 12px; }
+  .mammouth-saisie textarea { background: rgba(0, 0, 0, .3); border: 1px solid var(--bord); border-radius: 12px; padding: 10px; color: var(--texte); resize: vertical; font: inherit; }
   .demande-auto { display: grid; gap: 10px; }
   .demande-auto textarea, .yaml-auto { width: 100%; background: rgba(0, 0, 0, .3); border: 1px solid var(--bord); border-radius: 12px;
     padding: 12px; color: var(--texte); font-family: inherit; font-size: 15px; line-height: 1.5; resize: vertical; }
@@ -487,6 +497,8 @@
     <a href="#automatisations" data-vue="automatisations"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>Automatisations</a>
     <a href="#android" data-vue="android"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>Android</a>
     <a href="#energie" data-vue="energie"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 2v11h3v9l7-12h-4l4-8z"/></svg>Énergie</a>
+    <a href="#mammouth" data-vue="mammouth"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01"/></svg>Mammouth AI</a>
+    <a href="/dev/" title="Marques en direct, sans Home Assistant"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg>Dev</a>
   </nav>
 
   <section id="vue-maison">
@@ -648,6 +660,28 @@
     <div class="liste-autos" id="suggestions-autos"><div class="doux">Bêta regarde tes habitudes…</div></div>
     <h3 class="sous-titre" style="margin-top:22px">Tes automatisations</h3>
     <div class="liste-autos" id="liste-autos"><div class="doux">Chargement…</div></div>
+  </section>
+
+  <section class="panneau verre" id="vue-mammouth" hidden>
+    <div class="titre-panneau"><h2><span class="pastille autos"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg></span>Mammouth AI</h2>
+      <span class="doux" id="info-mammouth"></span></div>
+    <form class="mammouth-cle" id="form-mammouth-cle" hidden>
+      <p class="doux" style="margin:0">Une clé Mammouth donne accès à GPT, Claude, Gemini, Mistral, Grok, DeepSeek… Crée-la sur mammouth.ai › Paramètres › API, puis colle-la ici
+        (elle reste sur le NAS).</p>
+      <input id="mammouth-cle" type="password" autocomplete="off" placeholder="Clé API Mammouth">
+      <button class="bouton">Enregistrer</button>
+    </form>
+    <div class="mammouth-barre">
+      <select id="mammouth-modele" aria-label="Modèle"></select>
+      <button class="bouton secondaire" id="mammouth-nouveau" type="button">Nouvelle discussion</button>
+      <button class="bouton secondaire" id="mammouth-changer-cle" type="button">Clé</button>
+    </div>
+    <div class="mammouth-fil" id="mammouth-fil" aria-live="polite"></div>
+    <form class="mammouth-saisie" id="form-mammouth">
+      <textarea id="mammouth-texte" rows="2" placeholder="Écris à l'IA… (Entrée pour envoyer, Maj+Entrée pour aller à la ligne)"></textarea>
+      <button class="bouton" id="mammouth-envoyer">Envoyer</button>
+    </form>
+    <p class="doux" style="font-size:12px;margin:6px 0 0">Ce que tu écris ici part chez Mammouth AI et le fournisseur du modèle choisi.</p>
   </section>
 
   <section class="panneau verre" id="vue-plex" hidden>
@@ -1871,7 +1905,7 @@
   // ---------------------------------------------------------------- vues
   let vue = "maison";
   function ouvrirVue() {
-    const VUES = ["maison", "musique", "plex", "automatisations", "android", "energie"];
+    const VUES = ["maison", "musique", "plex", "automatisations", "android", "energie", "mammouth"];
     vue = VUES.includes(location.hash.slice(1)) ? location.hash.slice(1) : "maison";
     for (const v of VUES) $(`vue-${v}`).hidden = v !== vue;
     document.querySelectorAll("nav.vues a").forEach((a) => a.classList.toggle("actif", a.dataset.vue === vue));
@@ -1879,9 +1913,52 @@
     if (vue === "plex") chargerPlex();
     if (vue === "automatisations") chargerAutos();
     if (vue === "energie") chargerEnergie();
+    if (vue === "mammouth") chargerMammouth();
     if (vue === "android") ouvrirAndroid(); else fermerAndroid();
   }
   window.addEventListener("hashchange", ouvrirVue);
+
+  // ---------------------------------------------------------------- Mammouth AI
+  let mammouthFil = (() => { try { return JSON.parse(sessionStorage.getItem("mammouth_fil") || "[]"); } catch (_) { return []; } })();
+  const garderFil = () => { try { sessionStorage.setItem("mammouth_fil", JSON.stringify(mammouthFil.slice(-40))); } catch (_) {} };
+  function afficherFil() {
+    $("mammouth-fil").innerHTML = mammouthFil.length ? mammouthFil.map((m) => `<div class="bulle ${m.role === "user" ? "moi" : "ia"} ${m.erreur ? "erreur" : ""}">${e(m.content)}${m.modele ? `<small>${e(m.modele)}</small>` : ""}</div>`).join("")
+      : '<p class="doux">Choisis un modèle et pose ta question.</p>';
+    $("mammouth-fil").scrollTop = $("mammouth-fil").scrollHeight;
+  }
+  async function chargerMammouth() {
+    afficherFil();
+    try {
+      const m = await api("/v1/mammouth");
+      $("form-mammouth-cle").hidden = m.configure;
+      $("mammouth-changer-cle").hidden = m.dans_env || !m.configure;
+      $("info-mammouth").textContent = m.configure ? `${m.modeles.length} modèles` : "clé à renseigner";
+      const garde = memoire.lire("mammouth_modele") || "";
+      $("mammouth-modele").innerHTML = m.modeles.map((x) => `<option ${x === garde ? "selected" : ""}>${e(x)}</option>`).join("");
+    } catch (err) { $("info-mammouth").textContent = err.message; }
+  }
+  $("mammouth-modele").addEventListener("change", () => memoire.ecrire("mammouth_modele", $("mammouth-modele").value));
+  $("mammouth-nouveau").addEventListener("click", () => { mammouthFil = []; garderFil(); afficherFil(); });
+  $("mammouth-changer-cle").addEventListener("click", () => { $("form-mammouth-cle").hidden = !$("form-mammouth-cle").hidden; });
+  $("form-mammouth-cle").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try { await api("/v1/mammouth/cle", { method: "PUT", body: JSON.stringify({ cle: $("mammouth-cle").value }) }); $("mammouth-cle").value = ""; chargerMammouth(); }
+    catch (err) { $("info-mammouth").textContent = err.message; }
+  });
+  $("mammouth-texte").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); $("form-mammouth").requestSubmit(); } });
+  $("form-mammouth").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const texte = $("mammouth-texte").value.trim(), modele = $("mammouth-modele").value;
+    if (!texte || !modele) return;
+    mammouthFil.push({ role: "user", content: texte }); $("mammouth-texte").value = ""; afficherFil();
+    $("mammouth-envoyer").disabled = true;
+    try {
+      const r = await api("/v1/mammouth/chat", { method: "POST", body: JSON.stringify({ modele,
+        messages: mammouthFil.filter((m) => !m.erreur).map((m) => ({ role: m.role, content: m.content })) }) });
+      mammouthFil.push({ role: "assistant", content: r.texte || "(réponse vide)", modele: r.modele });
+    } catch (err) { mammouthFil.push({ role: "assistant", content: err.message, erreur: true }); }
+    $("mammouth-envoyer").disabled = false; garderFil(); afficherFil();
+  });
 
   // ---------------------------------------------------------------- Musique
   let radiosListe = [], radioIci = null;

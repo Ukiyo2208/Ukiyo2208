@@ -6,6 +6,7 @@ la première disponible répond. Tout se règle dans la section `ia` de config.y
     rapide    petit modèle Ollama du NAS : comprendre les demandes (local, quelques secondes)
     puissant  gros modèle Ollama, par exemple sur un PC avec carte graphique
     cloud     Claude (clé ANTHROPIC_API_KEY)
+    mammouth  n'importe quel modèle de Mammouth AI (clé MAMMOUTH_API_KEY, type « openai »)
 """
 
 from __future__ import annotations
@@ -40,7 +41,7 @@ class IndisponibleError(RuntimeError):
 @dataclass
 class Modele:
     nom: str  # rapide, puissant, cloud…
-    type: str  # ollama ou anthropic
+    type: str  # ollama, anthropic ou openai (API compatible OpenAI : Mammouth AI…)
     modele: str
     url: str = ""
     cle: str = ""
@@ -49,7 +50,8 @@ class Modele:
 
     @property
     def configure(self) -> bool:
-        return bool(self.modele) and (self.type != "anthropic" or bool(self.cle)) and (self.type != "ollama" or bool(self.url))
+        return (bool(self.modele) and (self.type not in ("anthropic", "openai") or bool(self.cle))
+                and (self.type not in ("ollama", "openai") or bool(self.url)))
 
     @property
     def local(self) -> bool:
@@ -109,6 +111,27 @@ class _Anthropic:
         await self._client.close()
 
 
+class _OpenAI:
+    """API compatible OpenAI (Mammouth AI, et d'autres)."""
+
+    def __init__(self, m: Modele):
+        self.m = m
+        self._client = httpx.AsyncClient(base_url=m.url.rstrip("/"), timeout=m.timeout, headers={"Authorization": f"Bearer {m.cle}"})
+
+    async def appeler(self, systeme: str, messages: list[dict], schema: dict | None, max_tokens: int) -> str:
+        corps: dict[str, Any] = {"model": self.m.modele, "max_tokens": max_tokens,
+                                 "messages": [{"role": "system", "content": systeme}, *messages]}
+        if schema:
+            corps["response_format"] = {"type": "json_schema", "json_schema": {"name": "reponse", "schema": schema}}
+        r = await self._client.post("/chat/completions", json=corps)
+        if r.status_code >= 400:
+            raise IndisponibleError(f"{self.m.nom} {r.status_code} : {r.text[:200]}")
+        return (r.json()["choices"][0]["message"].get("content") or "").strip()
+
+    async def fermer(self) -> None:
+        await self._client.aclose()
+
+
 @dataclass
 class Resultat:
     texte: str
@@ -130,7 +153,7 @@ class IA:
 
     def _client(self, m: Modele):
         if m.nom not in self._clients:
-            self._clients[m.nom] = _Anthropic(m) if m.type == "anthropic" else _Ollama(m)
+            self._clients[m.nom] = {"anthropic": _Anthropic, "openai": _OpenAI}.get(m.type, _Ollama)(m)
         return self._clients[m.nom]
 
     async def demander(

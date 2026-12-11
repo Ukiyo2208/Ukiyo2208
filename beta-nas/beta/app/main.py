@@ -32,6 +32,7 @@ from . import alertes as alertes_, android as android_, borne as borne_, command
 from . import resume as resume_
 from . import tarifs as tarifs_
 from . import pilotage as pilotage_
+from . import direct as direct_, mammouth as mammouth_
 from . import plex as plex_
 from . import stats as st
 from .homeassistant import HomeAssistant, attributs_utiles
@@ -80,6 +81,10 @@ async def lifespan(app: FastAPI):
     await llm.fermer()
     await localisation.fermer()
     await s.ia.fermer()
+    if "direct" in etat:
+        await etat["direct"].fermer()
+    if "mammouth" in etat:
+        await etat["mammouth"].fermer()
 
 
 STATIQUE = Path(__file__).parent / "static"
@@ -111,7 +116,7 @@ if _reglages_demarrage.cors_origines:
 statistiques = st.Statistiques()
 _PAS_SUIVIS = (
     "/static", "/favicon.ico", "/v1/stats", "/v1/nas", "/v1/appairage", "/v1/tri/etat", "/v1/papiers", "/v1/maison/appareils",
-    "/tableau", "/tri", "/home", "/v1/maison/etat", "/v1/maison/flux", "/v1/maison/image", "/v1/maison/camera", "/v1/cameras", "/v1/android", "/v1/automatisations", "/v1/plex", "/v1/ponts", "/docs", "/openapi.json",
+    "/tableau", "/tri", "/home", "/v1/maison/etat", "/v1/maison/flux", "/v1/maison/image", "/v1/maison/camera", "/v1/cameras", "/v1/android", "/v1/automatisations", "/v1/plex", "/v1/ponts", "/docs", "/openapi.json", "/dev", "/v1/direct",
 )
 
 
@@ -905,6 +910,158 @@ def _plex() -> plex_.Plex:
         s: cfg.Settings = etat["settings"]
         etat["plex"] = plex_.Plex(s.plex_url, s.plex_token)
     return etat["plex"]
+
+
+# ---------------------------------------------------------------- Marques en direct (sans Home Assistant)
+
+def _direct() -> direct_.Pilotes:
+    if "direct" not in etat:
+        etat["direct"] = direct_.Pilotes(Path(etat["settings"].donnees) / "connexions.json")
+    return etat["direct"]
+
+
+def _seulement_maison(request: Request) -> None:
+    """Les réglages (mots de passe, clés) ne se changent que depuis le réseau de la maison."""
+    if not reseau_local(request):
+        raise HTTPException(status_code=403, detail="Les connexions se règlent depuis le réseau de la maison")
+
+
+class ReglageMarque(BaseModel):
+    valeurs: dict[str, str | None] = {}
+
+
+class Association(BaseModel):
+    pin: str = ""
+
+
+class CommandeDirecte(BaseModel):
+    appareil: str
+    controle: str
+    valeur: bool | int | float | str | None = None
+
+
+def _marque(cle: str) -> None:
+    if cle not in direct_.PILOTES:
+        raise HTTPException(status_code=404, detail="Marque inconnue")
+
+
+@app.get("/dev", include_in_schema=False)
+async def page_dev_sans_barre():
+    return RedirectResponse("/dev/")
+
+
+@app.get("/dev/", include_in_schema=False)
+async def page_dev():
+    return HTMLResponse((STATIQUE / "dev.html").read_text(encoding="utf-8"))
+
+
+@app.get("/v1/direct", dependencies=[Depends(verifier_jeton)])
+async def direct_catalogue(request: Request):
+    """Les marques pilotables sans Home Assistant, leurs réglages (secrets masqués) et les étapes."""
+    return {**_direct().catalogue(), "modifiable": reseau_local(request)}
+
+
+@app.put("/v1/direct/{cle}", dependencies=[Depends(verifier_jeton)])
+async def direct_regler(cle: str, demande: ReglageMarque, request: Request):
+    _seulement_maison(request)
+    _marque(cle)
+    _direct().regler(cle, demande.valeurs)
+    return _direct().catalogue()
+
+
+@app.post("/v1/direct/{cle}/associer", dependencies=[Depends(verifier_jeton)])
+async def direct_associer(cle: str, demande: Association, request: Request):
+    _seulement_maison(request)
+    _marque(cle)
+    try:
+        await _direct().associer(cle, demande.model_dump())
+    except direct_.ErreurPilote as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except Exception as e:  # noqa: BLE001 : un appareil peut répondre n'importe quoi
+        raise HTTPException(status_code=502, detail=f"Association impossible : {type(e).__name__}") from e
+    return {"ok": True}
+
+
+@app.get("/v1/direct/{cle}/appareils", dependencies=[Depends(verifier_jeton)])
+async def direct_appareils(cle: str, brut: bool = False):
+    _marque(cle)
+    debut = time.monotonic()
+    try:
+        liste = await _direct().appareils(cle)
+        erreur = ""
+    except direct_.ErreurPilote as e:
+        liste, erreur = [], str(e)
+    except Exception as e:  # noqa: BLE001
+        log.exception("Pilote %s", cle)
+        liste, erreur = [], f"Réponse inattendue : {type(e).__name__}"
+    if not brut:
+        liste = [{k: v for k, v in a.items() if k != "brut"} for a in liste]
+    return {"appareils": liste, "erreur": erreur, "duree_ms": round((time.monotonic() - debut) * 1000)}
+
+
+@app.post("/v1/direct/{cle}/commande", dependencies=[Depends(verifier_jeton)])
+async def direct_commande(cle: str, demande: CommandeDirecte):
+    _marque(cle)
+    try:
+        await _direct().commander(cle, demande.appareil, demande.controle, demande.valeur)
+    except direct_.ErreurPilote as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except Exception as e:  # noqa: BLE001
+        log.exception("Commande %s", cle)
+        raise HTTPException(status_code=502, detail=f"Réponse inattendue : {type(e).__name__}") from e
+    return {"ok": True}
+
+
+@app.get("/v1/direct/{cle}/image/{appareil}", dependencies=[Depends(verifier_jeton)])
+async def direct_image(cle: str, appareil: str):
+    _marque(cle)
+    try:
+        return Response(await _direct().image(cle, appareil), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    except direct_.ErreurPilote as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+
+
+# ---------------------------------------------------------------- Mammouth AI
+
+def _mammouth() -> mammouth_.Mammouth:
+    cle = etat["settings"].mammouth_api_key or _direct().connexions.lire("mammouth").get("cle", "")
+    if "mammouth" not in etat or etat["mammouth"].cle != cle:
+        etat["mammouth"] = mammouth_.Mammouth(cle)
+    return etat["mammouth"]
+
+
+class CleMammouth(BaseModel):
+    cle: str = ""
+
+
+class DiscussionMammouth(BaseModel):
+    modele: str
+    messages: list[dict]
+    systeme: str = ""
+
+
+@app.get("/v1/mammouth", dependencies=[Depends(verifier_jeton)])
+async def mammouth_etat():
+    m = _mammouth()
+    return {"configure": m.configure, "dans_env": bool(etat["settings"].mammouth_api_key),
+            "modeles": await m.modeles() if m.configure else mammouth_.MODELES_CONNUS}
+
+
+@app.put("/v1/mammouth/cle", dependencies=[Depends(verifier_jeton)])
+async def mammouth_cle(demande: CleMammouth, request: Request):
+    _seulement_maison(request)
+    _direct().connexions.regler("mammouth", {"cle": demande.cle.strip() or "-"})
+    return await mammouth_etat()
+
+
+@app.post("/v1/mammouth/chat", dependencies=[Depends(verifier_jeton)])
+async def mammouth_chat(demande: DiscussionMammouth):
+    if not demande.messages or len(demande.messages) > 60:
+        raise HTTPException(status_code=400, detail="Entre 1 et 60 messages")
+    try:
+        return await _mammouth().discuter(demande.modele, demande.messages[-40:], demande.systeme)
+    except mammouth_.ErreurMammouth as e:
+        raise HTTPException(status_code=502, detail=str(e)) from e
 
 
 @app.get("/home", include_in_schema=False)

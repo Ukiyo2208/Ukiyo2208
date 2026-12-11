@@ -73,6 +73,7 @@ class Settings:
 
     # IA web (optionnelle)
     anthropic_api_key: str = ""
+    mammouth_api_key: str = ""  # Mammouth AI (onglet de Bêta home) ; sinon la clé collée dans la page
     claude_model: str = "claude-opus-5-5"
 
     langue: str = "fr"
@@ -185,6 +186,7 @@ def charger(chemin_config: str | None = None) -> Settings:
         ollama_url=_env("OLLAMA_URL", Settings.ollama_url).rstrip("/"),
         ollama_model=_env("OLLAMA_MODEL", Settings.ollama_model),
         anthropic_api_key=_env("ANTHROPIC_API_KEY"),
+        mammouth_api_key=_env("MAMMOUTH_API_KEY"),
         claude_model=_env("CLAUDE_MODEL", Settings.claude_model),
         presence_url=_env("PRESENCE_URL", Settings.presence_url).rstrip("/"),
         lecture_token=_env("BETA_LECTURE_TOKEN"),
@@ -286,6 +288,9 @@ def _charger_ia(s: Settings, section: dict) -> IA:
         ),
         # Le modèle du tri des documents, déjà installé sur le NAS : assez bon pour écrire une automatisation
         "local": Modele("local", "ollama", _env("TRI_MODELE", "qwen3.5:9b"), url=s.ollama_url, contexte=8192, timeout=420),
+        # Mammouth AI (facultatif) : à mettre dans une liste de `taches` de config.yaml pour l'utiliser
+        "mammouth": Modele("mammouth", "openai", _env("MAMMOUTH_MODELE", "gpt-4.1-mini"), url="https://api.mammouth.ai/v1",
+                           cle=_env("MAMMOUTH_API_KEY")),
     }
     for nom, infos in (section.get("modeles") or {}).items():
         infos = infos or {}
