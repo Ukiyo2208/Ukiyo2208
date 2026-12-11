@@ -184,3 +184,198 @@ def test_mammouth_discussion():
     assert asyncio.run(m.modeles()) == ["claude-sonnet-4-5", "gpt-4.1"]
     r = asyncio.run(m.discuter("gpt-4.1", [{"role": "user", "content": "salut"}, {"role": "system", "content": "ignoré"}], "court"))
     assert r == {"texte": "Bonjour", "modele": "gpt-4.1", "jetons": 9}
+
+
+def test_mylight_comme_home_assistant(tmp_path):
+    vu = []
+
+    def gestion(req):
+        vu.append(req.url.path)
+        q = dict(req.url.params)
+        if req.url.path == "/api/auth":
+            return httpx.Response(200, json={"status": "ok", "authToken": "T"} if q["password"] == "bon" else {"status": "error", "error": "invalid.credentials"})
+        assert q["authToken"] == "T"
+        reponses = {
+            "/api/profile": {"status": "ok", "id": "1", "gridType": "1 phase"},
+            "/api/devices": {"status": "ok", "devices": [{"id": "v1", "type": "vrt"}, {"id": "c1", "type": "cmp", "deviceTypeId": "asoka_electric_counter"},
+                                                         {"id": "s1", "type": "sw"}]},
+            "/api/states": {"status": "ok", "deviceStates": [{"deviceId": "c1", "state": "on", "sensorStates": [
+                {"sensorId": "c1-p", "measure": {"type": "electric_power", "value": -850, "unit": "watt"}}]},
+                {"deviceId": "s1", "state": "off", "sensorStates": []}]},
+            "/api/rooms": {"status": "ok", "rooms": [{"id": "r", "name": "Garage", "type": "x", "devices": [{"device_id": "s1", "name": "Ballon", "ecnType": "", "type_id": ""}]}]},
+            "/api/measures/total": {"status": "ok", "measure": {"values": [{"type": "produced_energy", "value": 36_000_000, "unit": "watt_second"}]}},
+            "/api/device/switch": {"status": "ok", "state": "on"},
+        }
+        return httpx.Response(200, json=reponses[req.url.path])
+
+    p = _pilotes(tmp_path, gestion)
+    p.regler("mylight", {"email": "a@b.fr", "mot_de_passe": "faux"})
+    with pytest.raises(direct.ErreurPilote, match="refuse"):
+        asyncio.run(p.appareils("mylight"))
+    p.regler("mylight", {"mot_de_passe": "bon"})
+    install, compteur, ballon = asyncio.run(p.appareils("mylight"))
+    assert install["controles"][0] == {**install["controles"][0], "id": "produced_energy", "valeur": 10.0, "unite": "kWh"}
+    assert compteur["nom"].startswith("Compteur du réseau") and compteur["controles"][0]["valeur"] == -850
+    assert ballon["nom"] == "Ballon" and ballon["controles"][0]["type"] == "bascule"
+    asyncio.run(p.commander("mylight", "s1", "on", True))
+    assert vu[-1] == "/api/device/switch"
+
+
+def test_navimow_connexion_et_commande(tmp_path):
+    envois = []
+
+    def gestion(req):
+        if req.url.path.endswith("/oauth/getAccessToken"):
+            corps = dict(x.split("=") for x in req.content.decode().split("&"))
+            envois.append(corps["grant_type"])
+            return httpx.Response(200, json={"access_token": "A", "refresh_token": "R2", "expires_in": 3600})
+        assert req.headers["authorization"] == "Bearer A"
+        if req.url.path.endswith("/authList"):
+            return httpx.Response(200, json={"code": 1, "data": {"payload": {"devices": [{"id": "m1", "name": "Tondeuse"}]}}})
+        if req.url.path.endswith("/getVehicleStatus"):
+            return httpx.Response(200, json={"code": 1, "data": {"payload": {"devices": [{"id": "m1", "vehicleState": "isDocked",
+                                                                                           "capacityRemaining": [{"rawValue": 87}]}]}}})
+        envois.append(json.loads(req.content)["commands"][0]["execution"])
+        return httpx.Response(200, json={"code": 1, "data": {"payload": {"commands": [{"status": "SUCCESS"}]}}})
+
+    p = _pilotes(tmp_path, gestion)
+    lien = p.connexion("navimow", "http://192.168.1.10:8800/v1/direct/navimow/retour")
+    etat = lien.split("state=")[1]
+    assert "redirect_uri=http%3A%2F%2F192.168.1.10" in lien
+    with pytest.raises(direct.ErreurPilote):
+        asyncio.run(p.retour("navimow", "C", "mauvais"))
+    p.connexion("navimow", "http://192.168.1.10:8800/v1/direct/navimow/retour")
+    etat = p._caches["navimow"]["oauth"]["etat"]
+    asyncio.run(p.retour("navimow", "C", etat))
+    assert p.connexions.lire("navimow")["rafraichir"] == "R2" and envois == ["authorization_code"]
+    (t,) = asyncio.run(p.appareils("navimow"))
+    assert {c["id"]: c["valeur"] for c in t["controles"]}["batterie"] == 87
+    asyncio.run(p.commander("navimow", "m1", "action", "Retour à la base"))
+    assert envois[-1] == {"command": "action.devices.commands.Dock", "params": None}
+
+
+def test_smartthings_jeton_renouvele_et_clim(tmp_path):
+    jetons = []
+
+    def gestion(req):
+        if req.url.path == "/oauth/token":
+            jetons.append(req.content.decode())
+            return httpx.Response(200, json={"access_token": "neuf", "refresh_token": "R2", "expires_in": 86400})
+        assert req.headers["authorization"] == "Bearer neuf"
+        if req.url.path == "/v1/devices":
+            return httpx.Response(200, json={"items": [{"deviceId": "c", "label": "Clim salon", "components": [{"id": "main", "capabilities": [
+                {"id": "switch"}, {"id": "airConditionerMode"}, {"id": "thermostatCoolingSetpoint"}]}]}]})
+        if req.url.path.endswith("/status"):
+            return httpx.Response(200, json={"components": {"main": {"switch": {"switch": {"value": "off"}},
+                                                                     "airConditionerMode": {"airConditionerMode": {"value": "cool"}, "supportedAcModes": {"value": ["cool", "heat"]}},
+                                                                     "thermostatCoolingSetpoint": {"coolingSetpoint": {"value": 24}}}}})
+        jetons.append(json.loads(req.content))
+        return httpx.Response(200, json={})
+
+    p = _pilotes(tmp_path, gestion)
+    p.connexions.regler("smartthings", {"client_id": "id", "client_secret": "SECRET-XYZ", "rafraichir": "R1", "acces": "vieux", "expire": "0"})
+    (clim,) = asyncio.run(p.appareils("smartthings"))
+    assert "refresh_token=R1" in jetons[0] and p.connexions.lire("smartthings")["rafraichir"] == "R2"
+    ctl = {c["id"]: c for c in clim["controles"]}
+    assert ctl["mode_clim"]["options"] == ["cool", "heat"] and ctl["consigne"]["valeur"] == 24
+    asyncio.run(p.commander("smartthings", "c", "consigne", 22))
+    assert jetons[-1] == {"commands": [{"component": "main", "capability": "thermostatCoolingSetpoint", "command": "setCoolingSetpoint", "arguments": [22.0]}]}
+    cat = json.dumps(p.catalogue())
+    assert "SECRET-XYZ" not in cat and "neuf" not in cat and "R2" not in cat  # secret et jetons jamais renvoyés
+
+
+def test_roborock_envoie_le_code(tmp_path, monkeypatch):
+    from roborock.web_api import RoborockApiClient
+
+    appels = []
+
+    async def request_code_v4(self):
+        appels.append(("code", self._username))
+
+    class Donnees:
+        def as_dict(self):
+            return {"rriot": {"u": "x"}}
+
+    async def code_login_v4(self, code, *a, **k):
+        appels.append(("login", code))
+        return Donnees()
+
+    monkeypatch.setattr(RoborockApiClient, "request_code_v4", request_code_v4)
+    monkeypatch.setattr(RoborockApiClient, "code_login_v4", code_login_v4)
+    monkeypatch.setattr(RoborockApiClient, "base_url", property(lambda self: _valeur("https://euiot.roborock.com")))
+    p = direct.Pilotes(tmp_path / "c.json")
+    p.regler("roborock", {"email": "a@b.fr"})
+    with pytest.raises(direct.ErreurPilote, match="Code envoyé"):
+        asyncio.run(p.associer("roborock", {}))
+    asyncio.run(p.associer("roborock", {"pin": "123456"}))
+    session = json.loads(p.connexions.lire("roborock")["session"])
+    assert appels == [("code", "a@b.fr"), ("login", "123456")] and session["url"] == "https://euiot.roborock.com"
+    assert "rriot" not in json.dumps(p.catalogue())
+
+
+async def _valeur(v):
+    return v
+
+
+def test_serveur_ocpp_avec_une_borne_simulee(tmp_path):
+    import websockets
+    from ocpp.routing import on
+    from ocpp.v16 import ChargePoint, call, call_result
+    from ocpp.v16.enums import Action
+
+    from app import ocpp_serveur
+
+    recu = {}
+
+    class BorneSimulee(ChargePoint):
+        @on(Action.remote_start_transaction)
+        async def demarrage(self, id_tag, **k):
+            recu["demarrage"] = id_tag
+            return call_result.RemoteStartTransaction(status="Accepted")
+
+        @on(Action.set_charging_profile)
+        async def profil(self, connector_id, cs_charging_profiles):
+            recu["limite"] = cs_charging_profiles["charging_schedule"]["charging_schedule_period"][0]["limit"]
+            return call_result.SetChargingProfile(status="Accepted")
+
+    async def scenario():
+        serveur = ocpp_serveur.ServeurOCPP(0, tmp_path / "ocpp.json", 16)
+        serveur._serveur = await websockets.serve(serveur._accueillir, "127.0.0.1", 0, subprotocols=["ocpp1.6"])
+        port = serveur._serveur.sockets[0].getsockname()[1]
+        direct.SERVEUR_OCPP = serveur
+        try:
+            async with websockets.connect(f"ws://127.0.0.1:{port}/garage", subprotocols=["ocpp1.6"]) as ws:
+                borne = BorneSimulee("garage", ws)
+                tache = asyncio.create_task(borne.start())
+                r = await borne.call(call.BootNotification(charge_point_vendor="Wallbox", charge_point_model="Pulsar"))
+                assert r.status == "Accepted" and r.interval == 60
+                await borne.call(call.StatusNotification(connector_id=1, error_code="NoError", status="Charging"))
+                tx = await borne.call(call.StartTransaction(connector_id=1, id_tag="beta", meter_start=1000, timestamp="2026-12-11T20:00:00Z"))
+                await borne.call(call.MeterValues(connector_id=1, transaction_id=tx.transaction_id, meter_value=[{"timestamp": "2026-12-11T20:30:00Z", "sampledValue": [
+                    {"value": "4.6", "measurand": "Energy.Active.Import.Register", "unit": "kWh"},
+                    {"value": "7200", "measurand": "Power.Active.Import", "unit": "W"}]}]))
+                p = direct.Pilotes(tmp_path / "c.json")
+                (a,) = await p.appareils("ocpp")
+                ctl = {c["id"]: c["valeur"] for c in a["controles"]}
+                assert ctl["statut"] == "Charging" and ctl["puissance"] == 7200 and ctl["session"] == 3.6 and ctl["charge"] is True
+                assert a["modele"] == "Wallbox Pulsar"
+                await p.commander("ocpp", "garage", "limite", 10)
+                assert recu["limite"] == 10
+                with pytest.raises(direct.ErreurPilote):
+                    await p.commander("ocpp", "garage", "limite", 40)  # au-delà du maximum de la borne
+                tache.cancel()
+            assert json.loads((tmp_path / "ocpp.json").read_text())["transaction"] == tx.transaction_id
+        finally:
+            direct.SERVEUR_OCPP = None
+            await serveur.arreter()
+
+    asyncio.run(scenario())
+
+
+def test_mesures_ocpp():
+    from app.ocpp_serveur import lire_mesures
+
+    m = lire_mesures([{"sampled_value": [{"value": "16.2", "measurand": "Current.Import", "phase": "L1"},
+                                         {"value": "15.8", "measurand": "Current.Import", "phase": "L2"},
+                                         {"value": "1234", "unit": "Wh"}, {"value": "x", "measurand": "Voltage"}]}])
+    assert m == {"courant_a": 16.2, "energie_wh": 1234.0}

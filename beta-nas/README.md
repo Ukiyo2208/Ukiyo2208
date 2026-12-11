@@ -478,11 +478,15 @@ Pour te séparer de Home Assistant petit à petit, Bêta parle directement aux a
 | Govee | « LAN Control » de l'appli, local (UDP) | marche, luminosité, couleur |
 | Reolink | NVR / Home Hub / caméra, local (utilisateur dédié) | projecteur, vision nocturne, image ; jamais la sirène |
 | Enphase Envoy | local, jeton Enphase (1 an) | lecture : production, consommation, réseau, micro-onduleurs |
+| MyLight Systems | cloud MyLight (mêmes identifiants que l'appli), comme dans Home Assistant | lecture : totaux solaires, compteur réseau, batterie virtuelle ; relais (ballon) |
 | Onkyo | local (port 60128) | marche, volume (plafonné), muet, source |
 | Philips TV | local, code à 4 chiffres affiché sur la TV | marche/veille, volume, muet, touches |
 | Matter (34 appareils) | via le Matter Server (port 5580) | marche, niveau, volets ; capteurs en lecture |
 | Somfy TaHoma | API locale (mode développeur + jeton) | volets, stores, lumières, prises |
-| SmartThings | cloud Samsung (jeton) | marche, niveau ; lave-linge, capteurs… en lecture |
+| Roborock | code reçu par e-mail, puis local si possible | nettoyer, pause, retour à la base, aspiration |
+| Segway Navimow | « Se connecter » (compte Navimow), cloud Segway | tondre, pause, reprendre, retour à la base |
+| SmartThings | appli OAuth gratuite (« Se connecter »), cloud Samsung | marche, niveau, clim (mode, consigne, ventilation) ; capteurs en lecture |
+| Borne de recharge | serveur OCPP de Bêta (port 9100) | état, puissance, énergie, démarrer/arrêter, courant maximum |
 | Wake on LAN | local | allumer un PC |
 | Météo Met.no | web, sans compte | lecture |
 
@@ -493,13 +497,26 @@ acceptée que si la marque annonce ce contrôle, avec ses bornes (un volume au-d
 Pour Govee, le port UDP 4002 est ouvert vers Bêta dans `docker-compose.yml` (réponses des lampes).
 Wake on LAN : mets l'adresse de diffusion de ton réseau (ex : `192.168.1.255`).
 
-Pas encore en direct : la **borne OCPP** (Bêta peut devenir son serveur OCPP : à faire, la charge pilotée
-en dépend), Roborock, Music Assistant (existe en serveur autonome), MyLight, Home Connect, Navimow, PSN.
-Tant que ces morceaux ne sont pas faits, garde Home Assistant.
+**SmartThings sans jeton de 24 h** : crée une fois une appli OAuth (gratuit, avec un compte Samsung) :
+`npm install -g @smartthings/cli`, puis `smartthings apps:create` › OAuth-In App, scopes `r:devices:*`,
+`x:devices:*`, `r:locations:*`, adresse de retour `http://IP_DU_NAS:8800/v1/direct/smartthings/retour`.
+Colle le Client ID et le secret dans la page Dev, puis « Se connecter ». Bêta renouvelle ensuite l'accès seul.
 
-## Mammouth AI (onglet de Bêta home)
+### Borne : serveur OCPP de Bêta (prêt, en attente)
 
-L'onglet **Mammouth AI** discute avec n'importe quel modèle de Mammouth (GPT, Claude, Gemini, Mistral,
+Bêta écoute en OCPP 1.6J sur le port 9100 (`OCPP_PORT`, 0 pour l'arrêter). Tant que la borne est réglée sur
+Home Assistant, rien ne change. Pour basculer : dans la configuration de la borne, remplace l'adresse du
+serveur OCPP par `ws://IP_DU_NAS:9100/borne`. Elle apparaît alors dans la page Dev (état, puissance, énergie
+de la charge, démarrer/arrêter, courant maximum). Seules les bornes du réseau de la maison sont acceptées.
+Pour revenir en arrière, remets l'adresse de Home Assistant dans la borne.
+Étape suivante : brancher la recharge pilotée (délestage, modes soleil / heures creuses, rapports) sur ce
+serveur à la place de Home Assistant.
+
+Pas encore en direct : Music Assistant (existe en serveur autonome), Home Connect, PlayStation.
+
+## Mammouth AI (onglet de la page Bêta IA)
+
+L'onglet **Mammouth AI** de la page Bêta IA (`http://IP_DU_NAS:8800/#mammouth`) discute avec n'importe quel modèle de Mammouth (GPT, Claude, Gemini, Mistral,
 Grok, DeepSeek…) avec une seule clé : crée-la sur mammouth.ai › Paramètres › API, puis mets-la dans `.env`
 (`MAMMOUTH_API_KEY=`) ou colle-la dans l'onglet. La liste des modèles vient de Mammouth ; la discussion
 reste dans l'onglet jusqu'à « Nouvelle discussion ». Ce que tu écris part chez Mammouth et le fournisseur

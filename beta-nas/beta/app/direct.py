@@ -33,7 +33,7 @@ log = logging.getLogger("beta.direct")
 INTERDIT = re.compile(r"lock|serrure|verrou|garage|gate|portail|alarm|alarme|security|s[ée]curit|siren|sir[èe]ne|doorcontrol", re.I)
 
 # Types sûrs : pour eux, seul le type compte (une « caméra du garage » garde son projecteur)
-_SUR = re.compile(r"light|lumi[èe]re|cam[ée]ra|t[ée]l[ée]|ampli|ordinateur|m[ée]t[ée]o|solaire|onduleur|RollerShutter|Screen|Awning|Blind|Curtain|Pergola", re.I)
+_SUR = re.compile(r"light|lumi[èe]re|borne|tondeuse|aspirateur|cam[ée]ra|t[ée]l[ée]|ampli|ordinateur|m[ée]t[ée]o|solaire|onduleur|RollerShutter|Screen|Awning|Blind|Curtain|Pergola", re.I)
 
 
 def bloque(type_: str, nom: str) -> bool:
@@ -122,9 +122,17 @@ class Pilote:
     champs: list[dict] = []  # {id, nom, aide, secret, requis}
     etapes: list[str] = []
     associer_aide = ""  # vide : pas d'association
+    oauth = False  # True : bouton « Se connecter » (page de connexion de la marque, retour vers Bêta)
 
     def __init__(self, conf: dict, http: httpx.AsyncClient, web: httpx.AsyncClient, cache: dict):
         self.conf, self.http, self.web, self.cache = conf, http, web, cache
+        self.sauver = lambda valeurs: None  # remplacé par Pilotes : enregistre des jetons renouvelés
+
+    def lien_connexion(self, retour: str, etat: str) -> str:
+        raise ErreurPilote("Pas de connexion par la page de la marque")
+
+    async def echanger_code(self, code: str, retour: str) -> dict:
+        raise ErreurPilote("Pas de connexion par la page de la marque")
 
     @classmethod
     def secrets(cls) -> set[str]:
@@ -759,29 +767,74 @@ _ST_LECTURES = {"temperatureMeasurement": ("temperature", "Température"), "rela
                 "powerMeter": ("power", "Puissance"), "energyMeter": ("energy", "Énergie"), "battery": ("battery", "Batterie"),
                 "contactSensor": ("contact", "Contact"), "motionSensor": ("motion", "Mouvement"),
                 "washerOperatingState": ("machineState", "Lave-linge"), "dryerOperatingState": ("machineState", "Sèche-linge"),
-                "dishwasherOperatingState": ("machineState", "Lave-vaisselle"), "thermostatCoolingSetpoint": ("coolingSetpoint", "Consigne froid"),
-                "airConditionerMode": ("airConditionerMode", "Mode clim"), "lock": ("lock", "Serrure")}
+                "dishwasherOperatingState": ("machineState", "Lave-vaisselle"), "lock": ("lock", "Serrure")}
 
 
 class SmartThings(Pilote):
-    cle, nom, local = "smartthings", "Samsung SmartThings", False
-    champs = [{"id": "jeton", "nom": "Jeton d'accès SmartThings", "secret": True, "requis": True}]
-    etapes = ["Va sur account.smartthings.com/tokens (compte Samsung) › « Generate new token ».",
-              "Coche Devices (list, see, control) et Locations (see), puis copie le jeton et colle-le ici.",
-              "Attention : depuis fin 2024, ces jetons expirent après 24 h. Pour un accès durable, il faut créer une "
-              "application OAuth avec le « SmartThings CLI » (smartthings apps:create) : dis-le-moi et je l'ajoute.",
-              "Ça passe par le cloud de Samsung (pas de local possible pour SmartThings)."]
+    cle, nom, local, oauth = "smartthings", "Samsung SmartThings", False, True
+    champs = [{"id": "client_id", "nom": "Client ID (appli OAuth)", "aide": "donné par « smartthings apps:create »"},
+              {"id": "client_secret", "nom": "Client secret", "secret": True},
+              {"id": "redirect", "nom": "Adresse de retour déclarée", "aide": "laisse vide pour l'adresse de Bêta (http://IP_DU_NAS:8800/v1/direct/smartthings/retour)"},
+              {"id": "jeton", "nom": "Ou : jeton personnel (24 h)", "secret": True}]
+    etapes = ["Gratuit : il faut seulement un compte Samsung et Node.js sur un PC (npm install -g @smartthings/cli).",
+              "Sur le PC : « smartthings apps:create » › OAuth-In App › nom « Bêta » › scopes r:devices:*, x:devices:*, r:locations:* › "
+              "adresse de retour : http://IP_DU_NAS:8800/v1/direct/smartthings/retour (si Samsung exige https, mets https://httpbin.org/get).",
+              "Copie le Client ID et le Client secret ici, enregistre, puis clique « Se connecter » et accepte sur la page Samsung.",
+              "Si tu as mis https://httpbin.org/get : copie l'adresse de la page affichée après l'acceptation, colle-la dans « Code » et clique « Associer ».",
+              "Ensuite Bêta renouvelle l'accès tout seul (tant qu'il s'en sert au moins une fois par mois). Ça passe par le cloud de Samsung."]
+    associer_aide = "Colle ici l'adresse de retour (…?code=…) si besoin"
 
     @property
-    def _entetes(self) -> dict:
+    def configure(self) -> bool:
+        return bool(self.conf.get("jeton") or self.conf.get("rafraichir"))
+
+    def _retour(self, retour: str) -> str:
+        return self.conf.get("redirect") or retour
+
+    def lien_connexion(self, retour, etat):
+        if not self.conf.get("client_id"):
+            raise ErreurPilote("Remplis d'abord le Client ID et le Client secret, puis enregistre")
+        from urllib.parse import urlencode
+        return "https://api.smartthings.com/oauth/authorize?" + urlencode({
+            "client_id": self.conf["client_id"], "response_type": "code", "redirect_uri": self._retour(retour),
+            "scope": "r:devices:* x:devices:* r:locations:*", "state": etat})
+
+    async def _jetons(self, donnees: dict) -> dict:
+        r = await self.web.post("https://api.smartthings.com/oauth/token", data={**donnees, "client_id": self.conf.get("client_id", "")},
+                                auth=(self.conf.get("client_id", ""), self.conf.get("client_secret", "")))
+        if r.status_code >= 400:
+            raise ErreurPilote(f"Samsung refuse : {r.text[:150]} (refais « Se connecter »)")
+        j = r.json()
+        return {"acces": j["access_token"], "rafraichir": j.get("refresh_token") or self.conf.get("rafraichir", ""),
+                "expire": str(int(time.time() + int(j.get("expires_in", 86400))))}
+
+    async def echanger_code(self, code, retour):
+        return await self._jetons({"grant_type": "authorization_code", "code": code, "redirect_uri": self._retour(retour)})
+
+    async def associer(self, valeurs):
+        brut = str(valeurs.get("pin") or "")
+        m = re.search(r"[?&]code=([^&\s]+)", brut)
+        code = m.group(1) if m else brut.strip()
+        if not code:
+            raise ErreurPilote("Clique « Se connecter », ou colle l'adresse de retour qui contient « code= »")
+        return await self.echanger_code(code, self.conf.get("redirect") or "")
+
+    async def _entetes(self) -> dict:
+        if self.conf.get("rafraichir"):
+            if not self.conf.get("acces") or float(self.conf.get("expire") or 0) < time.time() + 300:
+                neufs = await self._jetons({"grant_type": "refresh_token", "refresh_token": self.conf["rafraichir"]})
+                self.conf.update(neufs)
+                self.sauver(neufs)
+            return {"Authorization": f"Bearer {self.conf['acces']}"}
         return {"Authorization": f"Bearer {self.conf['jeton']}"}
 
     async def appareils(self) -> list[dict]:
-        liste = _ok(await self.web.get("https://api.smartthings.com/v1/devices", headers=self._entetes), "SmartThings").json().get("items", [])
+        entetes = await self._entetes()
+        liste = _ok(await self.web.get("https://api.smartthings.com/v1/devices", headers=entetes), "SmartThings").json().get("items", [])
 
         async def statut(d: dict) -> dict:
             try:
-                r = await self.web.get(f"https://api.smartthings.com/v1/devices/{d['deviceId']}/status", headers=self._entetes)
+                r = await self.web.get(f"https://api.smartthings.com/v1/devices/{d['deviceId']}/status", headers=entetes)
                 return r.json().get("components", {}).get("main", {}) if r.status_code == 200 else {}
             except httpx.HTTPError:
                 return {}
@@ -796,6 +849,14 @@ class SmartThings(Pilote):
                 ctl.append(controle("on", "Allumé", "bascule", val("switch", "switch") == "on"))
             if "switchLevel" in caps:
                 ctl.append(controle("niveau", "Niveau", "niveau", val("switchLevel", "level"), min=0, max=100, unite="%"))
+            if "airConditionerMode" in caps:
+                ctl.append(controle("mode_clim", "Mode", "choix", val("airConditionerMode", "airConditionerMode"),
+                                    options=val("airConditionerMode", "supportedAcModes") or ["auto", "cool", "dry", "wind", "heat"]))
+            if "thermostatCoolingSetpoint" in caps:
+                ctl.append(controle("consigne", "Consigne", "niveau", val("thermostatCoolingSetpoint", "coolingSetpoint"), min=16, max=30, unite="°C"))
+            if "airConditionerFanMode" in caps:
+                ctl.append(controle("ventilation", "Ventilation", "choix", val("airConditionerFanMode", "fanMode"),
+                                    options=val("airConditionerFanMode", "supportedAcFanModes") or ["auto", "low", "medium", "high"]))
             for cap, (attr, nom) in _ST_LECTURES.items():
                 if cap in caps:
                     ctl.append(lecture(cap, nom, val(cap, attr), (st.get(cap, {}).get(attr) or {}).get("unit", "")))
@@ -804,12 +865,13 @@ class SmartThings(Pilote):
         return sortie
 
     async def commander(self, appareil_id, controle_id, valeur):
-        if controle_id == "on":
-            cmd = {"component": "main", "capability": "switch", "command": "on" if valeur else "off"}
-        else:
-            cmd = {"component": "main", "capability": "switchLevel", "command": "setLevel", "arguments": [int(valeur)]}
+        cmd = {"on": ("switch", "on" if valeur else "off", None), "niveau": ("switchLevel", "setLevel", [int(valeur)]),
+               "mode_clim": ("airConditionerMode", "setAirConditionerMode", [valeur]),
+               "consigne": ("thermostatCoolingSetpoint", "setCoolingSetpoint", [valeur]),
+               "ventilation": ("airConditionerFanMode", "setFanMode", [valeur])}[controle_id]
+        corps = {"component": "main", "capability": cmd[0], "command": cmd[1], **({"arguments": cmd[2]} if cmd[2] else {})}
         _ok(await self.web.post(f"https://api.smartthings.com/v1/devices/{appareil_id}/commands",
-                                json={"commands": [cmd]}, headers=self._entetes), "SmartThings")
+                                json={"commands": [corps]}, headers=await self._entetes()), "SmartThings")
 
 
 # ---------------------------------------------------------------- Wake on LAN
@@ -867,24 +929,323 @@ class MetNo(Pilote):
         ], t)]
 
 
+# ---------------------------------------------------------------- MyLight Systems (cloud, comme dans Home Assistant)
+
+_MYLIGHT = "https://myhome.mylight-systems.com"
+_MYLIGHT_TOTAUX = {"produced_energy": "Produit (total)", "green_energy": "Autoconsommé (total)", "grid_energy": "Acheté au réseau (total)",
+                   "grid_sans_msb_energy": "Facturé, batterie virtuelle déduite (total)", "msb_charge": "Mis dans la batterie virtuelle",
+                   "msb_discharge": "Repris de la batterie virtuelle"}
+
+
+class MyLight(Pilote):
+    cle, nom, local = "mylight", "MyLight Systems", False
+    champs = [{"id": "email", "nom": "E-mail du compte MyLight", "requis": True},
+              {"id": "mot_de_passe", "nom": "Mot de passe MyLight", "secret": True, "requis": True}]
+    etapes = ["Ce sont les mêmes identifiants que dans l'appli MyLight (et que dans Home Assistant).",
+              "Comme dans Home Assistant, ça passe par le cloud MyLight (leur boîtier n'a pas d'accès local) : mêmes données, "
+              "même fréquence (leurs compteurs se mettent à jour toutes les quelques minutes).",
+              "Si ton installation a le compteur MyLight du réseau, la puissance achetée / revendue apparaît en direct : "
+              "elle peut alors remplacer la pince derrière le disjoncteur pour la charge au soleil."]
+
+    async def _appel(self, chemin: str, **params) -> dict:
+        for essai in (0, 1):
+            jeton = self.cache.get("jeton")
+            if not jeton:
+                r = _ok(await self.web.get(f"{_MYLIGHT}/api/auth", params={"email": self.conf["email"], "password": self.conf["mot_de_passe"]}), "MyLight")
+                rep = r.json()
+                if rep.get("status") == "error" or "authToken" not in rep:
+                    raise ErreurPilote("MyLight refuse l'e-mail ou le mot de passe")
+                jeton = self.cache["jeton"] = rep["authToken"]
+            rep = _ok(await self.web.get(f"{_MYLIGHT}{chemin}", params={"authToken": jeton, **params}), "MyLight").json()
+            if rep.get("status") == "error" and rep.get("error") == "not.authorized" and not essai:
+                self.cache.pop("jeton", None)
+                continue
+            if rep.get("status") == "error":
+                raise ErreurPilote(f"MyLight : {rep.get('error')}")
+            return rep
+        return {}
+
+    async def appareils(self) -> list[dict]:
+        profil, appareils_, etats = await asyncio.gather(self._appel("/api/profile"), self._appel("/api/devices"), self._appel("/api/states"))
+        try:
+            pieces = await self._appel("/api/rooms")
+        except ErreurPilote:
+            pieces = {}
+        noms = {d["device_id"]: d["name"] for r in pieces.get("rooms", []) for d in r.get("devices", [])}
+        phase = "three_phases" if profil.get("gridType") == "3 phases" else "one_phase"
+        liste = appareils_.get("devices", [])
+        virtuel = next((d["id"] for d in liste if d["type"] == "vrt"), None)
+        sortie = []
+        if virtuel:
+            totaux = (await self._appel("/api/measures/total", measureType=phase, deviceId=virtuel)).get("measure", {}).get("values", [])
+            ctl = [lecture(m["type"], _MYLIGHT_TOTAUX.get(m["type"], m["type"]),
+                           round(m["value"] / 3_600_000, 2) if m.get("unit") == "watt_second" else m["value"],
+                           "kWh" if m.get("unit") == "watt_second" else m.get("unit", "")) for m in totaux]
+            sortie.append(appareil("installation", "Installation solaire", "solaire", ctl, totaux))
+        par_id = {e["deviceId"]: e for e in etats.get("deviceStates", [])}
+        for d in liste:
+            if d["type"] == "vrt":
+                continue
+            e = par_id.get(d["id"], {})
+            ctl = []
+            if d["type"] == "sw":  # relais (ballon d'eau chaude…)
+                ctl.append(controle("on", "Relais", "bascule", e.get("state") == "on"))
+            for capteur in e.get("sensorStates") or []:
+                m = capteur.get("measure") or {}
+                nom = {"electric_power": "Puissance", "soc": "Charge", "state_of_charge": "Charge"}.get(m.get("type"), m.get("type"))
+                ctl.append(lecture(capteur.get("sensorId", nom), nom, m.get("value"), {"watt": "W", "percent": "%"}.get(m.get("unit"), m.get("unit", ""))))
+            nom = noms.get(d["id"]) or {"bat": "Batterie virtuelle", "mst": "Boîtier MyLight", "sw": "Relais",
+                                        "cmp": "Compteur", "gmd": "Compteur"}.get(d["type"], d["type"])
+            if d["type"] == "cmp" and d.get("deviceTypeId") == "asoka_electric_counter":
+                nom = "Compteur du réseau (+ achat / − revente)"
+            sortie.append(appareil(d["id"], nom, f"solaire {d['type']}", ctl, {"appareil": d, "etat": e}))
+        return sortie
+
+    async def commander(self, appareil_id, controle_id, valeur):
+        await self._appel("/api/device/switch", id=appareil_id, on="true" if valeur else "false")
+
+
+# ---------------------------------------------------------------- Segway Navimow (cloud Segway, comme l'intégration non officielle)
+
+_NAVIMOW_ID, _NAVIMOW_SECRET = "homeassistant", "57056e15-722e-42be-bbaa-b0cbfb208a52"  # publiés par l'intégration open source
+_NAVIMOW_API = "https://navimow-fra.ninebot.com/openapi"
+_NAVIMOW_ACTIONS = {"Tondre": ("action.devices.commands.StartStop", {"on": True}),
+                    "Pause": ("action.devices.commands.PauseUnpause", {"on": False}),
+                    "Reprendre": ("action.devices.commands.PauseUnpause", {"on": True}),
+                    "Retour à la base": ("action.devices.commands.Dock", None)}
+
+
+class Navimow(Pilote):
+    cle, nom, local, oauth = "navimow", "Segway Navimow", False, True
+    champs = []
+    etapes = ["Clique « Se connecter » : la page de connexion Navimow s'ouvre (compte de l'appli Navimow).",
+              "Après la connexion, tu reviens sur Bêta : la tondeuse apparaît dans l'explorateur.",
+              "Ça utilise la même porte d'entrée que l'intégration « Navimow (Unofficial) » de Home Assistant (le cloud Segway).",
+              "Fais-le depuis un ordinateur ou un téléphone du Wi-Fi de la maison (le retour arrive sur Bêta)."]
+
+    @property
+    def configure(self) -> bool:
+        return bool(self.conf.get("rafraichir"))
+
+    def lien_connexion(self, retour, etat):
+        from urllib.parse import urlencode
+        return "https://navimow-h5-fra.willand.com/smartHome/login?" + urlencode({
+            "channel": "homeassistant", "client_id": _NAVIMOW_ID, "response_type": "code", "redirect_uri": retour, "state": etat})
+
+    async def _jetons(self, donnees: dict) -> dict:
+        r = await self.web.post(f"{_NAVIMOW_API}/oauth/getAccessToken", data={**donnees, "client_id": _NAVIMOW_ID, "client_secret": _NAVIMOW_SECRET})
+        j = r.json() if r.status_code < 500 else {}
+        if "access_token" not in j:
+            raise ErreurPilote("Navimow refuse la connexion : refais « Se connecter »")
+        return {"acces": j["access_token"], "rafraichir": j.get("refresh_token") or self.conf.get("rafraichir", ""),
+                "expire": str(int(time.time() + int(j.get("expires_in") or 3600)))}
+
+    async def echanger_code(self, code, retour):
+        return await self._jetons({"grant_type": "authorization_code", "code": code, "redirect_uri": retour})
+
+    async def _appel(self, methode: str, chemin: str, corps: dict | None = None) -> dict:
+        for essai in (0, 1):
+            if essai or float(self.conf.get("expire") or 0) < time.time() + 60:
+                neufs = await self._jetons({"grant_type": "refresh_token", "refresh_token": self.conf["rafraichir"]})
+                self.conf.update(neufs)
+                self.sauver(neufs)
+            r = await self.web.request(methode, f"{_NAVIMOW_API}{chemin}", json=corps,
+                                       headers={"Authorization": f"Bearer {self.conf['acces']}", "requestId": secrets.token_hex(16)})
+            rep = r.json() if r.status_code != 401 else {}
+            if (r.status_code == 401 or rep.get("code") == 4005 or rep.get("desc") in ("TOKEN_EXPIRED", "CODE_OAUTH_INFO_ILLEGAL")) and not essai:
+                continue
+            if rep.get("code") != 1:
+                raise ErreurPilote(f"Navimow : {rep.get('desc') or r.status_code}")
+            return rep.get("data") or {}
+        return {}
+
+    async def appareils(self) -> list[dict]:
+        tondeuses = (await self._appel("GET", "/smarthome/authList")).get("payload", {}).get("devices", [])
+        etats = {}
+        if tondeuses:
+            rep = await self._appel("POST", "/smarthome/getVehicleStatus", {"devices": [{"id": t["id"]} for t in tondeuses]})
+            etats = {d["id"]: d for d in rep.get("payload", {}).get("devices", []) if "id" in d}
+        sortie = []
+        for t in tondeuses:
+            e = etats.get(t["id"], {})
+            cap = e.get("capacityRemaining")
+            batterie = cap[0].get("rawValue") if isinstance(cap, list) and cap and isinstance(cap[0], dict) else e.get("battery")
+            sortie.append(appareil(t["id"], t.get("name") or "Navimow", "tondeuse", [
+                controle("action", "Action", "choix", None, options=list(_NAVIMOW_ACTIONS), action=True),
+                lecture("etat", "État", e.get("vehicleState")),
+                lecture("batterie", "Batterie", batterie, "%"),
+                lecture("en_ligne", "En ligne", e.get("online")),
+            ], {"tondeuse": t, "etat": e}, modele=t.get("model")))
+        return sortie
+
+    async def commander(self, appareil_id, controle_id, valeur):
+        commande, params = _NAVIMOW_ACTIONS[valeur]
+        rep = await self._appel("POST", "/smarthome/sendCommands",
+                                {"commands": [{"devices": [{"id": appareil_id}], "execution": {"command": commande, "params": params}}]})
+        for r in rep.get("payload", {}).get("commands", []):
+            if r.get("status") not in (None, "SUCCESS"):
+                raise ErreurPilote(f"Navimow refuse : {r.get('status')} ({r.get('errorCode')})")
+
+
+# ---------------------------------------------------------------- Roborock (python-roborock : local si possible, sinon cloud)
+
+_ROBOROCK_ACTIONS = {"Nettoyer": "app_start", "Pause": "app_pause", "Arrêter": "app_stop", "Retour à la base": "app_charge", "Me trouver": "find_me"}
+
+
+class Roborock(Pilote):
+    cle, nom = "roborock", "Roborock"
+    champs = [{"id": "email", "nom": "E-mail du compte Roborock", "requis": True},
+              {"id": "session", "nom": "Session", "secret": True, "requis": True, "aide": "remplie par « Associer »"}]
+    etapes = ["Écris l'e-mail de ton compte Roborock (appli Roborock, pas Mi Home) et enregistre.",
+              "Clique « Associer » : Roborock t'envoie un code par e-mail.",
+              "Tape le code dans la case et clique de nouveau « Associer ».",
+              "Bêta récupère une fois la clé de chaque robot, puis lui parle en local sur ton Wi-Fi quand c'est possible "
+              "(sinon par le cloud Roborock). Nettoyer, pause, retour à la base, puissance d'aspiration."]
+    associer_aide = "1er clic : code envoyé par e-mail ; 2e clic avec le code"
+
+    async def associer(self, valeurs):
+        from roborock.web_api import RoborockApiClient
+        from roborock.exceptions import RoborockException
+
+        client = RoborockApiClient(username=self.conf["email"])
+        code = str(valeurs.get("pin") or "").strip()
+        try:
+            if not code:
+                try:
+                    await client.request_code_v4()
+                except RoborockException:
+                    await client.request_code()
+                raise ErreurPilote("Code envoyé par e-mail : tape-le puis clique de nouveau « Associer »")
+            try:
+                donnees = await client.code_login_v4(code)
+            except RoborockException:
+                donnees = await client.code_login(code)
+            return {"session": json.dumps({"utilisateur": donnees.as_dict(), "url": await client.base_url})}
+        except RoborockException as e:
+            raise ErreurPilote(f"Roborock : {e}") from e
+
+    async def _gestionnaire(self):
+        if "gestionnaire" not in self.cache:
+            from roborock.data import UserData
+            from roborock.devices.device_manager import UserParams, create_device_manager
+
+            s = json.loads(self.conf["session"])
+            self.cache["gestionnaire"] = await create_device_manager(
+                UserParams(username=self.conf["email"], user_data=UserData.from_dict(s["utilisateur"]), base_url=s.get("url")))
+        return self.cache["gestionnaire"]
+
+    async def _robots(self) -> list:
+        from roborock.exceptions import RoborockException
+
+        try:
+            return await (await self._gestionnaire()).discover_devices()
+        except RoborockException as e:
+            self.cache.pop("gestionnaire", None)
+            raise ErreurPilote(f"Roborock : {e} (refais « Associer » si ça dure)") from e
+
+    async def appareils(self) -> list[dict]:
+        sortie = []
+        for robot in await self._robots():
+            v1 = robot.v1_properties
+            if v1 is None:  # lave-linge, aspirateurs balais… : nom seulement pour l'instant
+                sortie.append(appareil(robot.duid, robot.name, "roborock", [lecture("connecte", "Connecté", robot.is_connected)]))
+                continue
+            st = v1.status
+            try:
+                await st.refresh()
+            except Exception:  # noqa: BLE001 : robot endormi ou hors ligne
+                pass
+            vitesses = getattr(st, "fan_speed_mapping", {}) or {}
+            sortie.append(appareil(robot.duid, robot.name, "aspirateur", [
+                controle("action", "Action", "choix", None, options=list(_ROBOROCK_ACTIONS), action=True),
+                controle("aspiration", "Aspiration", "choix", st.fan_speed_name, options=list(vitesses.values())),
+                lecture("etat", "État", st.state_name),
+                lecture("batterie", "Batterie", st.battery, "%"),
+                lecture("surface", "Surface nettoyée", st.square_meter_clean_area, "m²"),
+                lecture("erreur", "Erreur", st.error_code_name),
+                lecture("local", "En local", robot.is_local_connected),
+            ], {"etat": st.as_dict() if hasattr(st, "as_dict") else None}))
+        return sortie
+
+    async def commander(self, appareil_id, controle_id, valeur):
+        robot = next((r for r in await self._robots() if r.duid == appareil_id), None)
+        if robot is None or robot.v1_properties is None:
+            raise ErreurPilote("Robot introuvable")
+        v1 = robot.v1_properties
+        if controle_id == "action":
+            await v1.command.send(_ROBOROCK_ACTIONS[valeur])
+        else:
+            code = next(k for k, v in v1.status.fan_speed_mapping.items() if v == valeur)
+            await v1.command.send("set_custom_mode", [code])
+
+
+# ---------------------------------------------------------------- Borne de recharge (serveur OCPP de Bêta)
+
+SERVEUR_OCPP = None  # ocpp_serveur.ServeurOCPP, créé au démarrage de Bêta
+
+
+class BorneOCPP(Pilote):
+    cle, nom = "ocpp", "Borne de recharge (OCPP direct)"
+    champs = []
+    etapes = ["Bêta a maintenant son propre serveur OCPP (port 9100). Il attend : la borne parle encore à Home Assistant.",
+              "Le jour où tu veux basculer : dans le réglage de la borne (appli ou page web du fabricant), champ « Serveur OCPP » / "
+              "« Central System URL », remplace l'adresse de Home Assistant par ws://IP_DU_NAS:9100/borne (garde OCPP 1.6J).",
+              "La borne apparaît ici : état, puissance, énergie, démarrer / arrêter, courant maximum.",
+              "Pour revenir en arrière, remets l'adresse de Home Assistant dans la borne : rien d'autre à défaire."]
+
+    @property
+    def configure(self) -> bool:
+        return True
+
+    async def appareils(self) -> list[dict]:
+        if SERVEUR_OCPP is None:
+            raise ErreurPilote("Serveur OCPP arrêté (OCPP_PORT=0 dans .env)")
+        if not SERVEUR_OCPP.bornes:
+            raise ErreurPilote(f"Aucune borne connectée à Bêta : elle parle encore à Home Assistant (adresse à mettre dans la borne : "
+                               f"ws://IP_DU_NAS:{SERVEUR_OCPP.port}/borne)")
+        sortie = []
+        for e in SERVEUR_OCPP.etat():
+            session = round((e["energie_wh"] - e["energie_debut_wh"]) / 1000, 2) if e.get("transaction") and e.get("energie_debut_wh") is not None and e.get("energie_wh") is not None else None
+            ctl = [lecture("connectee", "Connectée à Bêta", e.get("connectee")),
+                   lecture("statut", "État", e.get("statut")),
+                   lecture("puissance", "Puissance", e.get("puissance_w"), "W"),
+                   lecture("session", "Énergie de la charge", session, "kWh"),
+                   lecture("courant", "Courant", e.get("courant_a"), "A"),
+                   lecture("erreur", "Erreur", e.get("erreur"))]
+            if e.get("connectee"):
+                ctl[1:1] = [controle("charge", "Charge en cours", "bascule", e.get("transaction") is not None),
+                            controle("limite", "Courant maximum", "niveau", e.get("limite_a"), min=6, max=SERVEUR_OCPP.courant_max, unite="A"),
+                            controle("disponible", "Borne disponible", "bascule", e.get("statut") not in ("Unavailable",))]
+            sortie.append(appareil(e["id"], f"Borne {e['id']}", "borne", ctl, e, modele=" ".join(x for x in (e.get("fabricant"), e.get("modele")) if x)))
+        return sortie
+
+    async def commander(self, appareil_id, controle_id, valeur):
+        from .ocpp_serveur import attendre
+
+        b = SERVEUR_OCPP.borne(appareil_id) if SERVEUR_OCPP else None
+        if b is None:
+            raise ErreurPilote("Borne déconnectée")
+        if controle_id == "charge":
+            r = await attendre(b.demarrer() if valeur else b.arreter())
+        elif controle_id == "limite":
+            r = await attendre(b.limiter(int(valeur)))
+        else:
+            r = await attendre(b.disponible(bool(valeur)))
+        if r not in ("Accepted", "Scheduled"):
+            raise ErreurPilote(f"La borne répond : {r}")
+
+
 # ---------------------------------------------------------------- catalogue
 
-PILOTES: dict[str, type[Pilote]] = {p.cle: p for p in (Hue, Elgato, Govee, Reolink, Enphase, Onkyo, PhilipsTV, Matter, Somfy,
-                                                       SmartThings, WakeOnLan, MetNo)}
+PILOTES: dict[str, type[Pilote]] = {p.cle: p for p in (BorneOCPP, Hue, Elgato, Govee, Reolink, Enphase, MyLight, Onkyo, PhilipsTV,
+                                                       Matter, Somfy, Roborock, Navimow, SmartThings, WakeOnLan, MetNo)}
 
 # Ce qu'on voit dans Home Assistant et qui n'a pas (encore) de pilote direct : pourquoi, et la suite
 AUTRES = [
-    {"nom": "OCPP (la borne)", "statut": "à faire", "detail": "Bêta peut devenir lui-même le serveur OCPP de la borne (la borne se connecte "
-     "à Bêta au lieu de Home Assistant). C'est le plus gros morceau : dis-moi quand tu veux le faire, la charge pilotée en dépend."},
-    {"nom": "Roborock", "statut": "possible", "detail": "Pilotage local possible, mais il faut une fois la « clé locale » donnée par le cloud "
-     "Roborock (bibliothèque python-roborock). À ajouter si tu veux."},
     {"nom": "Music Assistant", "statut": "déjà séparable", "detail": "Music Assistant existe en serveur autonome (Docker) avec sa propre "
      "API : il suffit de le sortir de Home Assistant, Bêta le pilotera ensuite."},
-    {"nom": "MyLight Systems", "statut": "cloud", "detail": "Pas d'API locale : seulement leur cloud (relevés toutes les 15 min). "
-     "L'Envoy Enphase donne la même production en direct et en local : préfère-le."},
     {"nom": "Home Connect (Bosch/Siemens)", "statut": "cloud", "detail": "API officielle mais cloud, avec un compte développeur "
      "Home Connect (OAuth). Possible plus tard."},
-    {"nom": "Navimow", "statut": "cloud", "detail": "Intégration non officielle, cloud Segway uniquement : à garder dans Home Assistant pour l'instant."},
     {"nom": "PlayStation Network", "statut": "cloud", "detail": "Lecture seule (qui joue, à quoi), cloud Sony : peu utile sans Home Assistant."},
     {"nom": "Electricity Maps", "statut": "cloud", "detail": "Intensité carbone du réseau : simple API web avec clé, ajoutable si tu t'en sers."},
     {"nom": "UPnP/IGD (la box)", "statut": "inutile", "detail": "Débit de la box seulement ; Bêta n'en a pas besoin."},
@@ -906,7 +1267,28 @@ class Pilotes:
     def pilote(self, cle: str) -> Pilote:
         if cle not in PILOTES:
             raise KeyError(cle)
-        return PILOTES[cle](self.connexions.lire(cle), self.http, self.web, self._caches.setdefault(cle, {}))
+        p = PILOTES[cle](self.connexions.lire(cle), self.http, self.web, self._caches.setdefault(cle, {}))
+        p.sauver = lambda valeurs: self.connexions.regler(cle, valeurs)
+        return p
+
+    def connexion(self, cle: str, retour: str) -> str:
+        """Adresse de la page de connexion de la marque ; elle renverra vers `retour` avec un code."""
+        p = self.pilote(cle)
+        etat = secrets.token_urlsafe(16)
+        lien = p.lien_connexion(retour, etat)
+        p.cache["oauth"] = {"etat": etat, "retour": retour, "quand": time.time()}
+        return lien
+
+    async def retour(self, cle: str, code: str, etat: str) -> None:
+        p = self.pilote(cle)
+        attente = p.cache.get("oauth")
+        if not attente or time.time() - attente["quand"] > 900:
+            raise ErreurPilote("Connexion expirée : reclique « Se connecter »")
+        # Certaines pages ne renvoient pas l'état : on accepte alors la seule connexion en attente
+        if etat and etat != "null" and not secrets.compare_digest(etat, attente["etat"]):
+            raise ErreurPilote("Retour de connexion inattendu : reclique « Se connecter »")
+        p.cache.pop("oauth", None)
+        self.connexions.regler(cle, await p.echanger_code(code, attente["retour"]))
 
     def catalogue(self) -> dict:
         marques = []
@@ -914,7 +1296,7 @@ class Pilotes:
             conf = self.connexions.lire(cle)
             p = self.pilote(cle)
             marques.append({
-                "cle": cle, "nom": P.nom, "local": P.local, "etapes": P.etapes, "associer": P.associer_aide, "configure": p.configure,
+                "cle": cle, "nom": P.nom, "local": P.local, "etapes": P.etapes, "associer": P.associer_aide, "oauth": P.oauth, "configure": p.configure,
                 "champs": [{**c, "valeur": "" if c.get("secret") else conf.get(c["id"], ""), "rempli": bool(conf.get(c["id"]))} for c in P.champs],
             })
         return {"marques": marques, "autres": AUTRES}
@@ -923,11 +1305,13 @@ class Pilotes:
         P = PILOTES[cle]
         connus = {c["id"] for c in P.champs}
         self.connexions.regler(cle, {k: v for k, v in valeurs.items() if k in connus}, P.secrets())
-        self._caches.pop(cle, None)
+        ancien = self._caches.pop(cle, {})
+        if ancien.get("gestionnaire"):  # Roborock : ferme l'ancienne session
+            asyncio.ensure_future(ancien["gestionnaire"].close())
 
     async def associer(self, cle: str, valeurs: dict) -> None:
         p = self.pilote(cle)
-        if not p.conf.get(p.champs[0]["id"]):
+        if p.champs and p.champs[0].get("requis") and not p.conf.get(p.champs[0]["id"]):
             raise ErreurPilote(f"Remplis d'abord « {p.champs[0]['nom']} » et enregistre")
         self.connexions.regler(cle, await p.associer(valeurs))
 

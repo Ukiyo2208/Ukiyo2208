@@ -101,6 +101,11 @@
   .saisie .voix[aria-pressed=true] { color: var(--cyan); }
   .vide { margin: auto; text-align: center; color: var(--doux); max-width: 360px; }
   .vide img { width: 72px; opacity: .9; margin-bottom: 8px; }
+  .mammouth-barre, .mammouth-cle { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  .mammouth-barre select, .mammouth-cle input { flex: 1; min-width: 180px; background: rgba(255,255,255,.06); border: 1px solid var(--bord);
+                                                border-radius: 12px; padding: 9px 12px; color: var(--texte); font: inherit; }
+  .mammouth-barre select option { background: #10155a; }
+  .bulle.erreur { border-color: var(--ko); color: var(--ko); }
   .suggestions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
   .suggestion { border: 1px solid var(--bord); background: rgba(255,255,255,.04); border-radius: 999px; padding: 6px 12px;
                 cursor: pointer; font-size: 13px; color: var(--texte); }
@@ -157,6 +162,8 @@
       <svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Accueil</button>
     <button role="tab" aria-selected="false" data-vue="discussion">
       <svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Discussion</button>
+    <button role="tab" aria-selected="false" data-vue="mammouth">
+      <svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l2.5 5.5L20 9l-4 4 1 6-5-3-5 3 1-6-4-4 5.5-.5z"/></svg>Mammouth AI</button>
   </nav>
 
   <!-- Accueil -->
@@ -197,6 +204,30 @@
       </form>
     </div>
   </section>
+
+  <!-- Mammouth AI : GPT, Claude, Gemini, Mistral… avec une seule clé -->
+  <section class="vue" id="vue-mammouth">
+    <div class="carte chat">
+      <div class="mammouth-barre">
+        <select id="mammouth-modele" aria-label="Modèle"></select>
+        <button class="bouton secondaire" id="mammouth-nouveau" type="button">Nouvelle discussion</button>
+        <button class="bouton secondaire" id="mammouth-changer-cle" type="button" hidden>Clé</button>
+      </div>
+      <form class="mammouth-cle" id="form-mammouth-cle" hidden>
+        <p class="doux" style="margin:0;flex-basis:100%">Une clé Mammouth donne accès à GPT, Claude, Gemini, Mistral, Grok, DeepSeek…
+          Crée-la sur mammouth.ai › Paramètres › API et colle-la ici (elle reste sur le NAS).</p>
+        <input id="mammouth-cle" type="password" autocomplete="off" placeholder="Clé API Mammouth">
+        <button class="bouton principal">Enregistrer</button>
+      </form>
+      <div class="messages" id="messages-mammouth"></div>
+      <form class="saisie" id="form-mammouth">
+        <input id="mammouth-texte" placeholder="Écris à l'IA choisie…" autocomplete="off" aria-label="Message à Mammouth AI">
+        <button class="envoyer" id="mammouth-envoyer" title="Envoyer">
+          <svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+      </form>
+      <p class="doux" style="margin:8px 0 0;font-size:12px">Ce que tu écris ici part chez Mammouth AI et le fournisseur du modèle choisi.</p>
+    </div>
+  </section>
 </div>
 
 <script>
@@ -231,7 +262,8 @@
   // ---------------------------------------------------------------- Onglets
   document.querySelectorAll("nav.onglets button").forEach((b) => b.addEventListener("click", () => ouvrir(b.dataset.vue)));
   function ouvrir(vue) {
-    if (!["accueil", "discussion"].includes(vue)) vue = "accueil";
+    if (!["accueil", "discussion", "mammouth"].includes(vue)) vue = "accueil";
+    if (vue === "mammouth") chargerMammouth();
     document.querySelectorAll("nav.onglets button").forEach((b) => b.setAttribute("aria-selected", b.dataset.vue === vue));
     document.querySelectorAll("section.vue").forEach((s) => s.classList.toggle("active", s.id === `vue-${vue}`));
     try { history.replaceState(null, "", `#${vue}`); } catch (_) {}
@@ -359,7 +391,7 @@
     try { sessionStorage.setItem("beta_historique", JSON.stringify(historique)); } catch (_) {}
   }
 
-  document.querySelectorAll("form.saisie").forEach((f) => {
+  document.querySelectorAll("form.saisie[data-mode]").forEach((f) => {
     f.addEventListener("submit", (ev) => {
       ev.preventDefault();
       const champ = f.querySelector("input");
@@ -370,6 +402,47 @@
       const b = ev.currentTarget;
       b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") !== "true");
     });
+  });
+
+  // ---------------------------------------------------------------- Mammouth AI
+  let mammouthFil = (() => { try { return JSON.parse(sessionStorage.getItem("mammouth_fil") || "[]"); } catch (_) { return []; } })();
+  const garderFil = () => { try { sessionStorage.setItem("mammouth_fil", JSON.stringify(mammouthFil.slice(-40))); } catch (_) {} };
+  function afficherFil() {
+    const zone = $("messages-mammouth");
+    zone.innerHTML = mammouthFil.length ? mammouthFil.map((m) => `<div class="bulle ${m.role === "user" ? "moi" : "beta"} ${m.erreur ? "erreur" : ""}">${e(m.content)}${m.modele ? `<span class="qui">${e(m.modele)}</span>` : ""}</div>`).join("")
+      : '<div class="vide"><p>Choisis un modèle et pose ta question.</p></div>';
+    zone.scrollTop = zone.scrollHeight;
+  }
+  async function chargerMammouth() {
+    afficherFil();
+    try {
+      const m = await api("/v1/mammouth");
+      $("form-mammouth-cle").hidden = m.configure;
+      $("mammouth-changer-cle").hidden = m.dans_env || !m.configure;
+      const garde = memoire.lire("mammouth_modele") || "";
+      $("mammouth-modele").innerHTML = m.modeles.map((x) => `<option ${x === garde ? "selected" : ""}>${e(x)}</option>`).join("");
+    } catch (_) {}
+  }
+  $("mammouth-modele").addEventListener("change", () => memoire.ecrire("mammouth_modele", $("mammouth-modele").value, true));
+  $("mammouth-nouveau").addEventListener("click", () => { mammouthFil = []; garderFil(); afficherFil(); });
+  $("mammouth-changer-cle").addEventListener("click", () => { $("form-mammouth-cle").hidden = !$("form-mammouth-cle").hidden; });
+  $("form-mammouth-cle").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try { await api("/v1/mammouth/cle", { method: "PUT", body: JSON.stringify({ cle: $("mammouth-cle").value }) }); $("mammouth-cle").value = ""; chargerMammouth(); }
+    catch (err) { mammouthFil.push({ role: "assistant", content: err.message, erreur: true }); afficherFil(); }
+  });
+  $("form-mammouth").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const texte = $("mammouth-texte").value.trim(), modele = $("mammouth-modele").value;
+    if (!texte || !modele) return;
+    mammouthFil.push({ role: "user", content: texte }); $("mammouth-texte").value = ""; afficherFil();
+    $("mammouth-envoyer").disabled = true;
+    try {
+      const r = await api("/v1/mammouth/chat", { method: "POST", body: JSON.stringify({ modele,
+        messages: mammouthFil.filter((m) => !m.erreur).map((m) => ({ role: m.role, content: m.content })) }) });
+      mammouthFil.push({ role: "assistant", content: r.texte || "(réponse vide)", modele: r.modele });
+    } catch (err) { if (err.message !== "401") mammouthFil.push({ role: "assistant", content: err.message, erreur: true }); }
+    $("mammouth-envoyer").disabled = false; garderFil(); afficherFil();
   });
 
   // ---------------------------------------------------------------- Démarrage

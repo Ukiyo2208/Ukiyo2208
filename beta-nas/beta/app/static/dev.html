@@ -135,10 +135,11 @@
     const assoc = m.associer ? `<label>Code (si demandé) <input name="__pin" inputmode="numeric" autocomplete="off" placeholder="${e(m.associer)}"></label>` : "";
     return `<form class="carte" data-marque="${e(m.cle)}">
       <h3 style="margin:0 0 4px">${e(m.nom)} ${lieu}${statut}</h3>
-      <details ${m.configure ? "" : "open"}><summary class="doux">Étapes</summary><ol>${m.etapes.map((x) => `<li>${e(x)}</li>`).join("")}</ol></details>
+      <details ${m.configure && m.champs.length ? "" : "open"}><summary class="doux">Étapes</summary><ol>${m.etapes.map((x) => `<li>${e(x)}</li>`).join("")}</ol></details>
       ${champs}${assoc}
       <p style="margin:10px 0 0">
-        <button class="bouton" ${catalogue.modifiable ? "" : "disabled"}>Enregistrer</button>
+        ${m.champs.length ? `<button class="bouton" ${catalogue.modifiable ? "" : "disabled"}>Enregistrer</button>` : ""}
+        ${m.oauth ? `<button type="button" class="bouton" data-oauth ${catalogue.modifiable ? "" : "disabled"}>Se connecter</button>` : ""}
         ${m.associer ? `<button type="button" class="bouton secondaire" data-associer ${catalogue.modifiable ? "" : "disabled"}>Associer</button>` : ""}
         <button type="button" class="bouton secondaire" data-tester ${m.configure ? "" : "disabled"}>Tester</button>
         <span class="message"></span></p>
@@ -169,6 +170,10 @@
       message(form, "Association…", true);
       try { await api(`/v1/direct/${cle}/associer`, { method: "POST", body: JSON.stringify({ pin: form.querySelector("[name=__pin]")?.value || "" }) });
             await charger(); message(document.querySelector(`form[data-marque="${cle}"]`), "Associé ✓", true); }
+      catch (err) { message(form, err.message); }
+    }
+    if (ev.target.matches("[data-oauth]")) {
+      try { const r = await api(`/v1/direct/${cle}/connexion`); location.href = r.url; }
       catch (err) { message(form, err.message); }
     }
     if (ev.target.matches("[data-tester]")) {
@@ -246,6 +251,9 @@
   async function charger() {
     try { catalogue = await api("/v1/direct"); afficherMarques(); } catch (err) { $("info-connexions").textContent = err.message; }
   }
+  const retour = new URLSearchParams(location.search).get("message");
+  if (retour) { $("info-connexions").insertAdjacentHTML("afterbegin", `<b class="message ${/✓/.test(retour) ? "bien" : "erreur"}" style="margin:0 0 8px;display:block">${e(retour)}</b>`);
+                history.replaceState(null, "", location.pathname + location.hash); }
   charger().then(() => { const h = location.hash.slice(1); if (["explorateur", "autres"].includes(h)) onglet(h); });
 })();
 </script>

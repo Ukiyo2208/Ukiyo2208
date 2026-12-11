@@ -7,3 +7,5 @@ qrcode==8.2
 uvicorn==0.38.0
 websockets==17.3
 wyoming==1.10.2
+ocpp==2.2.0
+python-roborock==7.40.0

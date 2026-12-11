@@ -32,7 +32,7 @@ from . import alertes as alertes_, android as android_, borne as borne_, command
 from . import resume as resume_
 from . import tarifs as tarifs_
 from . import pilotage as pilotage_
-from . import direct as direct_, mammouth as mammouth_
+from . import direct as direct_, mammouth as mammouth_, ocpp_serveur
 from . import plex as plex_
 from . import stats as st
 from .homeassistant import HomeAssistant, attributs_utiles
@@ -65,6 +65,13 @@ async def lifespan(app: FastAPI):
     surveillance = asyncio.create_task(_surveiller_en_boucle()) if s.alertes else None
     flux = asyncio.create_task(_flux_en_boucle()) if s.ha_token else None
     veille_tache = asyncio.create_task(_veille_en_boucle()) if s.ha_token else None
+    if s.ocpp_port:
+        try:
+            direct_.SERVEUR_OCPP = ocpp_serveur.ServeurOCPP(s.ocpp_port, Path(s.donnees) / "ocpp.json", s.borne_courant_max)
+            await direct_.SERVEUR_OCPP.demarrer()
+        except OSError as e:
+            log.warning("Serveur OCPP non démarré (port %s) : %s", s.ocpp_port, e)
+            direct_.SERVEUR_OCPP = None
     for tache, modeles in s.ia.resume().items():
         log.info("IA pour « %s » : %s", tache, " → ".join(modeles) or "aucune")
     yield
@@ -81,6 +88,9 @@ async def lifespan(app: FastAPI):
     await llm.fermer()
     await localisation.fermer()
     await s.ia.fermer()
+    if direct_.SERVEUR_OCPP:
+        await direct_.SERVEUR_OCPP.arreter()
+        direct_.SERVEUR_OCPP = None
     if "direct" in etat:
         await etat["direct"].fermer()
     if "mammouth" in etat:
@@ -980,6 +990,37 @@ async def direct_associer(cle: str, demande: Association, request: Request):
     except Exception as e:  # noqa: BLE001 : un appareil peut répondre n'importe quoi
         raise HTTPException(status_code=502, detail=f"Association impossible : {type(e).__name__}") from e
     return {"ok": True}
+
+
+@app.get("/v1/direct/{cle}/connexion", dependencies=[Depends(verifier_jeton)])
+async def direct_connexion(cle: str, request: Request):
+    """Adresse de la page de connexion de la marque (Navimow, SmartThings) : elle revient sur /retour."""
+    _seulement_maison(request)
+    _marque(cle)
+    retour = str(request.url_for("direct_retour", cle=cle))
+    try:
+        return {"url": _direct().connexion(cle, retour)}
+    except direct_.ErreurPilote as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+
+
+@app.get("/v1/direct/{cle}/retour", include_in_schema=False)
+async def direct_retour(cle: str, request: Request, code: str = "", state: str = ""):
+    """La page de connexion de la marque renvoie ici le navigateur avec un code (vérifié par l'état aléatoire)."""
+    _seulement_maison(request)
+    _marque(cle)
+    try:
+        if not code:
+            raise direct_.ErreurPilote("La marque n'a pas renvoyé de code")
+        await _direct().retour(cle, code, state)
+        message = "Connecté ✓"
+    except direct_.ErreurPilote as e:
+        message = str(e)
+    except Exception as e:  # noqa: BLE001
+        log.exception("Retour de connexion %s", cle)
+        message = f"Connexion impossible : {type(e).__name__}"
+    from urllib.parse import quote
+    return RedirectResponse(f"/dev/?message={quote(message)}#connexions")
 
 
 @app.get("/v1/direct/{cle}/appareils", dependencies=[Depends(verifier_jeton)])

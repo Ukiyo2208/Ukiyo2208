@@ -73,6 +73,7 @@ class Settings:
 
     # IA web (optionnelle)
     anthropic_api_key: str = ""
+    ocpp_port: int = 9100  # serveur OCPP de Bêta pour la borne (0 = arrêté)
     mammouth_api_key: str = ""  # Mammouth AI (onglet de Bêta home) ; sinon la clé collée dans la page
     claude_model: str = "claude-opus-5-5"
 
@@ -187,6 +188,7 @@ def charger(chemin_config: str | None = None) -> Settings:
         ollama_model=_env("OLLAMA_MODEL", Settings.ollama_model),
         anthropic_api_key=_env("ANTHROPIC_API_KEY"),
         mammouth_api_key=_env("MAMMOUTH_API_KEY"),
+        ocpp_port=int(_env("OCPP_PORT", "9100") or 0),
         claude_model=_env("CLAUDE_MODEL", Settings.claude_model),
         presence_url=_env("PRESENCE_URL", Settings.presence_url).rstrip("/"),
         lecture_token=_env("BETA_LECTURE_TOKEN"),

@@ -83,6 +83,7 @@ services:
     ports:
       - "8800:8800" # la tablette appelle http://IP_DU_NAS:8800
       - "4002:4002/udp" # réponses des lampes Govee (pilotage direct, page /dev)
+      - "9100:9100" # serveur OCPP de Bêta : la borne s'y connecte quand tu la bascules (ws://IP_DU_NAS:9100/borne)
     extra_hosts:
       - "host.docker.internal:host-gateway" # pour joindre Home Assistant (réseau host)
     volumes:
