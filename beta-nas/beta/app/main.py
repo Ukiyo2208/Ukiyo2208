@@ -1477,8 +1477,11 @@ async def _changer_modes(saison: str | None = None, vacances: bool | None = None
 
 @app.get("/v1/borne/charges", dependencies=[Depends(verifier_jeton)])
 async def charges_borne():
-    """Les dernières recharges (kWh, coût, batterie) et le total du mois."""
-    return _veille().bilan_charges()
+    """Les dernières recharges (kWh, coût heures creuses / pleines, % chargés, % utilisés entre deux) et le mois."""
+    donnees = await _maison_brute()
+    v = maison.voiture(donnees.get("voiture", []), etat["settings"].voiture_nom)
+    batterie = veille_._nombre(((v or {}).get("champs", {}).get("batterie") or {}).get("etat"))
+    return _veille().bilan_charges(batterie=batterie) | {"tarif": _tarif().etat()}
 
 
 @app.post("/v1/coucher", dependencies=[Depends(verifier_jeton)])
@@ -2385,7 +2388,8 @@ async def tarif_regler(r: ReglageTarif):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     _energie_cache["valeur"] = None
-    return t.etat()
+    revues = _veille().recalculer_charges(t)  # les recharges déjà notées, au nouveau prix
+    return t.etat() | {"recharges_recalculees": revues}
 
 
 class ReglageAbonnement(BaseModel):
@@ -2487,8 +2491,11 @@ async def _commande_nouvelle(intention: commandes.Intention) -> Resultat:
             if not bilan["dernieres"]:
                 return Resultat("Je n'ai encore noté aucune recharge.", "borne")
             c, mois = bilan["dernieres"][0], bilan["mois"]
-            return Resultat(f"La dernière recharge : {_fr(c['kwh'])} kilowattheures, soit {_fr(c['euros'], 2)} euros. Ce mois-ci : "
-                            f"{mois['nombre']} recharge{'s' if mois['nombre'] > 1 else ''}, {_fr(mois['euros'], 2)} euros.", "borne")
+            batterie = f", de {c['batterie_debut']:.0f} à {c['batterie_fin']:.0f} % (+{c['gain']:.0f} %)" if c.get("gain") is not None else ""
+            avant = f" Tu avais utilisé {c['utilise_avant']:.0f} % de batterie depuis la précédente." if c.get("utilise_avant") else ""
+            return Resultat(f"La dernière recharge : {_fr(c['kwh'])} kilowattheures{batterie}, soit {_fr(c['euros'], 2)} euros.{avant} Ce mois-ci : "
+                            f"{mois['nombre']} recharge{'s' if mois['nombre'] > 1 else ''}, {_fr(mois['euros'], 2)} euros"
+                            + (f", dont {_fr(mois['economie'], 2)} euros économisés en heures creuses." if mois.get("economie", 0) > 0.05 else "."), "borne")
         if t == "borne":
             await _maison_brute()
             d = _charges.actuelle()

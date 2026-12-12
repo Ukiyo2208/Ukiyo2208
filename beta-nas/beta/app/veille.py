@@ -236,7 +236,7 @@ class Veille:
         statut = borne["statut"].lower()
         if statut in ("charging", "suspendedev", "suspendedevse"):
             if self._session is None:
-                self._session = {"debut": maintenant, "kwh": 0.0, "euros": 0.0, "kwh_hc": 0.0, "batterie_debut": batterie, "pic_kw": 0.0}
+                self._session = {"debut": maintenant, "kwh": 0.0, "euros": 0.0, "kwh_hc": 0.0, "euros_hc": 0.0, "batterie_debut": batterie, "pic_kw": 0.0}
             s = self._session
             self._compter(s, borne.get("session_kwh") or 0.0, maintenant)
             s["pic_kw"] = max(s["pic_kw"], borne.get("kw") or 0.0)
@@ -262,10 +262,17 @@ class Veille:
         lignes = [f"⚡ {kwh(charge['kwh'])} en {duree(fin - s['debut'])} · {euros(charge['euros'])}"]
         if self.tarif and self.tarif.mode == "hphc":
             charge["kwh_hc"] = round(s["kwh_hc"], 2)
+            charge["euros_hc"] = round(s.get("euros_hc", 0.0), 2)
+            charge["tout_hp"] = round(s["kwh"] * self.tarif.hp, 2)  # ce qu'elle aurait coûté tout en heures pleines
             part = s["kwh_hc"] / s["kwh"] * 100
-            lignes.append(f"🌙 {part:.0f} % en heures creuses")
+            hp_kwh, hp_euros = s["kwh"] - s["kwh_hc"], charge["euros"] - charge["euros_hc"]
+            lignes.append(f"🌙 HC {kwh(s['kwh_hc'])} · {euros(charge['euros_hc'])}  ☀️ HP {kwh(hp_kwh)} · {euros(hp_euros)} ({part:.0f} % en creuses)")
+            if charge["tout_hp"] - charge["euros"] >= 0.05:
+                lignes.append(f"💰 {euros(charge['tout_hp'] - charge['euros'])} économisés grâce aux heures creuses")
         if charge["batterie_debut"] is not None and charge["batterie_fin"] is not None:
-            lignes.append(f"🔋 {charge['batterie_debut']:.0f} % → {charge['batterie_fin']:.0f} %")
+            gain = charge["batterie_fin"] - charge["batterie_debut"]
+            lignes.append(f"🔋 {charge['batterie_debut']:.0f} % → {charge['batterie_fin']:.0f} % (+{gain:.0f} %)"
+                          + (f" · {euros(charge['euros'] / gain)} les 1 %" if gain >= 5 else ""))
         if charge["pic_kw"]:
             lignes.append(f"📈 jusqu'à {charge['pic_kw']:.1f} kW".replace(".", ","))
         lignes.append(f"📅 Ce mois-ci : {len(du_mois)} charge{'s' if len(du_mois) > 1 else ''}, {kwh(sum(c['kwh'] for c in du_mois))}, "
@@ -283,6 +290,33 @@ class Veille:
         s["euros"] += ajout * prix
         if self.tarif and self.tarif.creuse(quand):
             s["kwh_hc"] += ajout
+            s["euros_hc"] = s.get("euros_hc", 0.0) + ajout * prix
+
+    def recalculer_charges(self, tarif) -> int:
+        """Recompte le coût des recharges notées avec le tarif actuel (après un changement de prix dans la page).
+        La part en heures creuses vient de la charge elle-même quand elle a été mesurée ; sinon elle est estimée
+        d'après les heures de début et de fin (puissance supposée constante). Renvoie le nombre de recharges revues."""
+        from datetime import timedelta
+        for c in self.charges:
+            hphc = tarif.mode == "hphc"
+            if hphc:
+                if c.get("kwh_hc") is None or c.get("estime"):
+                    debut, fin = datetime.fromtimestamp(c["debut"]), datetime.fromtimestamp(max(c["fin"], c["debut"] + 60))
+                    pas, n, creuses, t = timedelta(minutes=5), 0, 0, debut
+                    while t < fin and n < 2000:
+                        creuses += tarif.creuse(t)
+                        n += 1
+                        t += pas
+                    c["kwh_hc"], c["estime"] = round(c["kwh"] * creuses / max(1, n), 2), True
+                c["euros_hc"] = round(c["kwh_hc"] * tarif.hc, 2)
+                c["euros"] = round(c["euros_hc"] + (c["kwh"] - c["kwh_hc"]) * tarif.hp, 2)
+                c["tout_hp"] = round(c["kwh"] * tarif.hp, 2)
+            else:
+                c["euros"] = round(c["kwh"] * tarif.base, 2)
+                for k in ("euros_hc", "tout_hp"):
+                    c.pop(k, None)
+        self._sauver_charges()
+        return len(self.charges)
 
     def _sauver_charges(self) -> None:
         if not self.fichier_charges:
@@ -292,11 +326,46 @@ class Veille:
         tmp.write_text(json.dumps(self.charges, ensure_ascii=False), encoding="utf-8")
         tmp.replace(self.fichier_charges)
 
-    def bilan_charges(self, maintenant: float | None = None) -> dict:
-        mois = datetime.fromtimestamp(time.time() if maintenant is None else maintenant).strftime("%Y-%m")
-        du_mois = [c for c in self.charges if datetime.fromtimestamp(c["fin"]).strftime("%Y-%m") == mois]
-        return {"dernieres": self.charges[-10:][::-1], "mois": {"nombre": len(du_mois), "kwh": round(sum(c["kwh"] for c in du_mois), 2),
-                                                               "euros": round(sum(c["euros"] for c in du_mois), 2)}}
+    def bilan_charges(self, maintenant: float | None = None, batterie: float | None = None) -> dict:
+        """Recharges : coût (heures creuses / pleines), % chargés, et % déchargés entre deux recharges (les trajets).
+        `batterie` : le niveau actuel de la voiture, pour ce qui a été utilisé depuis la dernière recharge."""
+        maintenant = time.time() if maintenant is None else maintenant
+        mois = datetime.fromtimestamp(maintenant).strftime("%Y-%m")
+        enrichies = []
+        for i, c in enumerate(self.charges):
+            c = dict(c)
+            if c.get("batterie_debut") is not None and c.get("batterie_fin") is not None:
+                c["gain"] = round(c["batterie_fin"] - c["batterie_debut"], 1)
+                if c["gain"] >= 5:
+                    c["euros_par_pct"] = round(c["euros"] / c["gain"], 4)
+                    c["kwh_par_pct"] = round(c["kwh"] / c["gain"], 3)
+            avant = self.charges[i - 1] if i else None
+            if avant and avant.get("batterie_fin") is not None and c.get("batterie_debut") is not None:
+                utilise = avant["batterie_fin"] - c["batterie_debut"]
+                if utilise > 0:
+                    c["utilise_avant"] = round(utilise, 1)  # % consommés en roulant depuis la recharge précédente
+                    if avant.get("euros") and (avant.get("batterie_fin", 0) - (avant.get("batterie_debut") or 0)) >= 5:
+                        c["euros_utilise_avant"] = round(utilise * avant["euros"] / (avant["batterie_fin"] - avant["batterie_debut"]), 2)
+            enrichies.append(c)
+        du_mois = [c for c in enrichies if datetime.fromtimestamp(c["fin"]).strftime("%Y-%m") == mois]
+        bilan_mois = {"nombre": len(du_mois), "kwh": round(sum(c["kwh"] for c in du_mois), 2), "euros": round(sum(c["euros"] for c in du_mois), 2),
+                      "pct_charges": round(sum(c.get("gain", 0) for c in du_mois), 1),
+                      "pct_utilises": round(sum(c.get("utilise_avant", 0) for c in du_mois), 1)}
+        if self.tarif and self.tarif.mode == "hphc" and any("kwh_hc" in c for c in du_mois):
+            bilan_mois |= {"kwh_hc": round(sum(c.get("kwh_hc", 0) for c in du_mois), 2), "euros_hc": round(sum(c.get("euros_hc", 0) for c in du_mois), 2),
+                           "economie": round(sum(c.get("tout_hp", c["euros"]) - c["euros"] for c in du_mois), 2)}
+        out = {"dernieres": enrichies[-10:][::-1], "mois": bilan_mois, "en_cours": None, "depuis": None}
+        if self._session:
+            s = self._session
+            out["en_cours"] = {"debut": s["debut"], "kwh": round(s["kwh"], 2), "euros": round(s["euros"], 2), "kwh_hc": round(s["kwh_hc"], 2),
+                               "batterie_debut": s.get("batterie_debut"), "batterie": s.get("batterie_fin")}
+        elif self.charges and batterie is not None and self.charges[-1].get("batterie_fin") is not None:
+            derniere = enrichies[-1]
+            utilise = derniere["batterie_fin"] - batterie
+            out["depuis"] = {"fin": derniere["fin"], "batterie_fin": derniere["batterie_fin"], "batterie": batterie,
+                             "utilise": round(max(0.0, utilise), 1),
+                             "euros": round(max(0.0, utilise) * derniere["euros_par_pct"], 2) if derniere.get("euros_par_pct") else None}
+        return out
 
     # ------------------------------------------------------------ caméras, sonnette, livreur
     def detection(self, capteur: dict, camera: dict | None, personnes: list[dict], colis_attendus: int = 0,

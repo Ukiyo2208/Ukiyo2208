@@ -309,6 +309,12 @@
   .abo-ligne select { background: rgba(0, 0, 0, .35); border: 1px solid var(--bord); border-radius: 10px; padding: 6px 8px; color: inherit; font: inherit; }
   .abo-ligne select option { background: #10155a; }
   .abo-ligne .lien-linky { border: 0; background: none; color: var(--cyan, #4fd1ff); cursor: pointer; font: inherit; font-size: 13px; padding: 0; text-decoration: underline; }
+  .recharges { display: grid; gap: 8px; }
+  .recharge { border: 1px solid var(--bord); border-radius: 12px; padding: 10px 12px; background: rgba(10, 18, 56, .4); }
+  .recharge .r-haut { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; } .recharge .r-haut b { font-size: 16px; }
+  .recharge .r-detail { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; font-size: 13px; color: var(--doux); }
+  .recharge .r-gain { color: var(--vert); } .recharge .r-avant { margin-top: 4px; font-size: 12.5px; color: var(--doux); }
+  .lien-tarif { border: 0; background: none; color: var(--cyan, #4fd1ff); cursor: pointer; font: inherit; padding: 0; text-decoration: underline; }
   .abo-journal { margin-top: 8px; font-size: 13px; } .abo-journal summary { cursor: pointer; color: var(--doux); }
   /* ---------- tarif de l'électricité ---------- */
   .tarif-energie { margin: 14px 0 0; border: 1px solid var(--bord); border-radius: 14px; padding: 10px 14px; }
@@ -715,7 +721,7 @@
       </div>
       <details class="abo-journal"><summary>Derniers délestages</summary><div id="abo-journal"></div></details>
     </section>
-    <details class="tarif-energie" id="tarif-energie"><summary>⚙ Tarif de l'électricité <span class="doux" id="resume-tarif"></span></summary>
+    <details class="tarif-energie" id="tarif-energie"><summary>⚙ Tarif de l'électricité : heures pleines / creuses <span class="doux" id="resume-tarif"></span></summary>
       <form id="form-tarif">
         <span class="segment" role="group" aria-label="Tarif"><button type="button" data-tarif="base">Tarif unique</button><button type="button" data-tarif="hphc">Heures pleines / creuses</button></span>
         <label class="t-base">Prix du kWh <input id="tarif-base" inputmode="decimal" placeholder="0,2516"> €</label>
@@ -2317,9 +2323,9 @@
     ev.preventDefault();
     $("etat-tarif").textContent = "…";
     try {
-      await api("/v1/energie/tarif", { method: "PUT", body: JSON.stringify({ mode: modeTarif, base: $("tarif-base").value || "0", hp: $("tarif-hp").value || "0",
+      const rep = await api("/v1/energie/tarif", { method: "PUT", body: JSON.stringify({ mode: modeTarif, base: $("tarif-base").value || "0", hp: $("tarif-hp").value || "0",
         hc: $("tarif-hc").value || "0", heures_creuses: $("tarif-plages").value }) });
-      $("etat-tarif").textContent = "Enregistré.";
+      $("etat-tarif").textContent = rep.recharges_recalculees ? `Enregistré · ${rep.recharges_recalculees} recharge(s) recomptée(s) à ces prix.` : "Enregistré.";
       document.activeElement.blur();
       chargerEnergie();
     } catch (err) { $("etat-tarif").textContent = err.message; }
@@ -2378,6 +2384,53 @@
     reglerAbonnement({ [cle]: !abo.reglages[cle] });
   });
   setInterval(() => { if (!document.hidden && !$("vue-energie").hidden) chargerAbonnement(); }, 30000);
+
+  // ---------------------------------------------------------------- Recharges : coût HC / HP, batterie chargée et utilisée
+  const pct = (v) => `${Math.round(v)} %`;
+  function afficherRecharges(c) {
+    const t = c.tarif || {}, hphc = t.mode === "hphc", m = c.mois;
+    const prix = (p) => `${Number(p).toLocaleString("fr-FR", { maximumFractionDigits: 4 })} €`;
+    const date = (x) => new Date(x * 1000).toLocaleString("fr-FR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    const cartes = [];
+    if (c.en_cours) {
+      const g = c.en_cours.batterie != null && c.en_cours.batterie_debut != null ? c.en_cours.batterie - c.en_cours.batterie_debut : null;
+      cartes.push(`<div class="chiffre-energie" style="border-color:rgba(61,220,132,.5)"><span>⚡ Recharge en cours</span><b>${euros(c.en_cours.euros)}</b>
+        <small>${kwh(c.en_cours.kwh)}${c.en_cours.batterie_debut != null ? ` · 🔋 ${pct(c.en_cours.batterie_debut)} → ${c.en_cours.batterie != null ? pct(c.en_cours.batterie) : "?"}${g != null ? ` (+${pct(g)})` : ""}` : ""}
+        ${hphc && c.en_cours.kwh ? ` · ${Math.round(c.en_cours.kwh_hc / c.en_cours.kwh * 100)} % en creuses` : ""}</small></div>`);
+    }
+    if (c.depuis) cartes.push(`<div class="chiffre-energie"><span>🚗 Utilisé depuis la dernière recharge</span><b>−${pct(c.depuis.utilise)}</b>
+      <small>${pct(c.depuis.batterie_fin)} → ${pct(c.depuis.batterie)} aujourd'hui${c.depuis.euros != null ? ` · ≈ ${euros(c.depuis.euros)} d'électricité` : ""}</small></div>`);
+    if (m.nombre) {
+      cartes.push(`<div class="chiffre-energie"><span>Recharges ce mois-ci</span><b>${euros(m.euros)}</b><small>${m.nombre} recharge${m.nombre > 1 ? "s" : ""} · ${kwh(m.kwh)}
+        ${m.kwh_hc != null && m.kwh ? ` · 🌙 ${Math.round(m.kwh_hc / m.kwh * 100)} % en creuses` : ""}</small></div>`);
+      if (m.pct_charges) cartes.push(`<div class="chiffre-energie"><span>🔋 Batterie ce mois-ci</span><b>+${pct(m.pct_charges)}</b>
+        <small>chargés${m.pct_utilises ? ` · −${pct(m.pct_utilises)} utilisés entre deux recharges` : ""}</small></div>`);
+      if (m.economie > 0.05) cartes.push(`<div class="chiffre-energie solaire"><span>💰 Grâce aux heures creuses</span><b>${euros(m.economie)}</b>
+        <small>économisés ce mois-ci (par rapport à tout en heures pleines)</small></div>`);
+    }
+    const tarifTexte = hphc ? `Heures creuses ${prix(t.hc)} · heures pleines ${prix(t.hp)} (${e(t.heures_creuses)})` : `Tarif unique ${prix(t.base)} le kWh`;
+    const lignes = c.dernieres.map((x) => {
+      const hp = hphc && x.kwh_hc != null ? x.euros - (x.euros_hc || 0) : null;
+      return `<div class="recharge">
+        <div class="r-haut"><span>${e(date(x.fin))}</span><b>${e(euros(x.euros))}</b></div>
+        <div class="r-detail">
+          ${x.batterie_debut != null && x.batterie_fin != null ? `<span>🔋 ${pct(x.batterie_debut)} → ${pct(x.batterie_fin)} <b class="r-gain">+${pct(x.gain)}</b></span>` : ""}
+          <span>⚡ ${e(kwh(x.kwh))}</span>
+          ${hp != null ? `<span>🌙 ${e(euros(x.euros_hc || 0))} · ☀️ ${e(euros(hp))}${x.estime ? " (estimé)" : ""}</span>` : ""}
+          ${x.euros_par_pct ? `<span>≈ ${e(euros(x.euros_par_pct * 100))} le plein (${(x.kwh_par_pct * 100).toLocaleString("fr-FR", { maximumFractionDigits: 0 })} kWh)</span>` : ""}
+        </div>
+        ${x.utilise_avant ? `<div class="r-avant">🚗 −${pct(x.utilise_avant)} utilisés depuis la recharge précédente${x.euros_utilise_avant != null ? ` (≈ ${e(euros(x.euros_utilise_avant))})` : ""}</div>` : ""}
+      </div>`;
+    }).join("");
+    $("charges-energie").innerHTML = (cartes.length ? `<div class="chiffres-energie" style="margin-bottom:8px">${cartes.join("")}</div>` : "")
+      + `<p class="doux" style="margin:4px 0 8px;font-size:13px">${tarifTexte} · <button type="button" class="lien-tarif" data-ouvrir-tarif>modifier les prix</button></p>`
+      + (lignes ? `<div class="recharges">${lignes}</div>`
+        : `<div class="doux">Aucune recharge notée pour l'instant (borne OCPP dans Home Assistant).</div>`);
+  }
+  document.addEventListener("click", (ev) => {
+    if (!ev.target.closest("[data-ouvrir-tarif]")) return;
+    $("tarif-energie").open = true; $("tarif-energie").scrollIntoView({ behavior: "smooth", block: "center" });
+  });
   async function chargerEnergie() {
     chargerAbonnement();
     let d;
@@ -2406,15 +2459,7 @@
       ${lignes.map((l) => `<tr><td>${e(l.nom)}${l.piece ? ` <span class="doux">· ${e(l.piece)}</span>` : ""}<div class="jauge-energie" style="width:${l.mois / maxMois * 100}%"></div></td>
         <td class="n">${e(kwh(l.aujourdhui))}</td><td class="n">${e(kwh(l.mois))}</td><td class="n">${e(euros(l.euros_mois ?? l.mois * d.prix_kwh))}</td></tr>`).join("")}</table>`
       : `<div class="doux">Aucun capteur d'énergie (kWh) dans Home Assistant. Les prises connectées et le Linky en donnent.</div>`;
-    api("/v1/borne/charges").then((c) => {
-      const date = (t) => new Date(t * 1000).toLocaleString("fr-FR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-      $("charges-energie").innerHTML = c.dernieres.length ? `<div class="chiffres-energie" style="margin-bottom:8px"><div class="chiffre-energie"><span>Ce mois-ci</span>
-        <b>${euros(c.mois.euros)}</b><small>${c.mois.nombre} recharge${c.mois.nombre > 1 ? "s" : ""} · ${kwh(c.mois.kwh)}</small></div></div>
-        <table class="table-energie"><tr><th>Fin</th><th class="n">Énergie</th><th class="n">Coût</th><th class="n">Batterie</th></tr>
-        ${c.dernieres.map((x) => `<tr><td>${e(date(x.fin))}</td><td class="n">${e(kwh(x.kwh))}</td><td class="n">${e(euros(x.euros))}</td>
-          <td class="n">${x.batterie_debut != null && x.batterie_fin != null ? `${Math.round(x.batterie_debut)} → ${Math.round(x.batterie_fin)} %` : "—"}</td></tr>`).join("")}</table>`
-        : `<div class="doux">Aucune recharge notée pour l'instant (borne OCPP dans Home Assistant).</div>`;
-    }).catch(() => { $("charges-energie").innerHTML = ""; });
+    api("/v1/borne/charges").then(afficherRecharges).catch(() => { $("charges-energie").innerHTML = ""; });
     $("puissance-energie").innerHTML = d.puissance.detail.length ? `<table class="table-energie">${d.puissance.detail.map((p) =>
       `<tr><td>${e(p.nom)}${p.piece ? ` <span class="doux">· ${e(p.piece)}</span>` : ""}</td><td class="n">${p.watts.toLocaleString("fr-FR")} W</td></tr>`).join("")}</table>`
       : `<div class="doux">Aucun capteur de puissance (W).</div>`;

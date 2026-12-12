@@ -397,8 +397,13 @@ l'appli (raccourci iPhone ou appli Android, voir plus bas).
   maison en direct : module TIC sur le Linky, ou pince (Shelly Pro EM, Shelly EM…) derrière le disjoncteur
   principal, posée par un électricien ; indique son capteur en W dans `COMPTEUR_GENERAL`. Avec des panneaux
   solaires, la pince mesure ce que tu tires du réseau (négatif quand tu en rends : compté 0).
-- **Rapport de fin de charge** : énergie, durée, coût (au prix de chaque heure), batterie avant/après ; gardé dans
-  `data/beta/charges.json`, la liste est dans le panneau Énergie (« Recharges de la voiture »).
+- **Rapport de fin de charge** : énergie, durée, coût (au prix de chaque heure : détail heures creuses / pleines et
+  économie par rapport à tout en heures pleines), batterie avant/après et % chargés, prix du 1 % ; gardé dans
+  `data/beta/charges.json`. Panneau Énergie › « Recharges de la voiture » : recharge en cours en direct, % utilisés
+  depuis la dernière recharge (et leur coût estimé), % chargés et utilisés dans le mois, économie des heures creuses,
+  et chaque recharge (batterie +X %, kWh, 🌙 / ☀️, prix du plein, % utilisés depuis la précédente). Les prix se
+  règlent dans « ⚙ Tarif de l'électricité » (lien « modifier les prix ») ; en les enregistrant, les recharges déjà
+  notées sont recomptées (part en heures creuses estimée d'après leurs horaires quand elle n'avait pas été mesurée).
 - **Rappel du soir** (`RAPPEL_CHARGE_HEURE`) : batterie sous `RAPPEL_CHARGE_SEUIL` % et voiture pas branchée.
 - **Caméras** : sonnette (« 🔔 On sonne », la caméra s'affiche en grand sur la page et la tablette), livreur
   (« 📦 Livreur à la porte » si un colis est attendu dans Bêta Tool), personne dehors ou maison vide
@@ -478,7 +483,7 @@ hiver / auto / libre », « tour de la maison » ou « tout est fermé ? ».
 | `GET /v1/alertes`, `POST /v1/alertes/test` | dernières alertes, destinations ; notification d'essai |
 | `GET /v1/sauvegarde` | état de la sauvegarde de la nuit |
 | `GET/PUT /v1/modes` | saison (`auto`, `ete`, `hiver`, `libre`) et vacances (`{"vacances": true}`) |
-| `GET /v1/borne/charges` | dernières recharges et total du mois |
+| `GET /v1/borne/charges` | dernières recharges (coût HC / HP, % chargés, % utilisés entre deux), en cours, total du mois |
 | `POST /v1/coucher?envoyer=1` | le tour de la maison (et l'envoyer en notification) |
 | `POST /v1/bouton` | `{"id": "…"}` : bouton d'une notification (Discord, Home Assistant, page) |
 

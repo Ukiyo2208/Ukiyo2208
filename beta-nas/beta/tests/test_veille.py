@@ -48,10 +48,10 @@ def test_rapport_de_fin_de_charge(tmp_path):
     assert v.suivre_charge(_borne("Charging", kw=7.4, session=18.0), 70, debut + 7200) is None
     assert v.suivre_charge(_borne("SuspendedEV", session=20.0), 80, debut + 9000) is None
     m = v.suivre_charge(_borne("Available", session=0.0), 80, debut + 9300)  # compteur remis à zéro au débranchement
-    assert m.titre == "🔋 Charge terminée" and "20,0 kWh en 2 h 00 · 5,00 €" in m.message and "30 % → 80 %" in m.message
+    assert m.titre == "🔋 Charge terminée" and "20,0 kWh en 2 h 00 · 5,00 €" in m.message and "30 % → 80 % (+50 %)" in m.message and "0,10 € les 1 %" in m.message
     assert "Ce mois-ci : 1 charge, 20,0 kWh, 5,00 €" in m.message
     relu = veille.Veille(tmp_path / "charges.json").bilan_charges(debut)
-    assert relu["mois"] == {"nombre": 1, "kwh": 20.0, "euros": 5.0}
+    assert relu["mois"] == {"nombre": 1, "kwh": 20.0, "euros": 5.0, "pct_charges": 50.0, "pct_utilises": 0}
     assert v.suivre_charge(_borne("Available"), None, debut + 9400) is None
 
 
@@ -314,7 +314,31 @@ def test_heures_pleines_et_creuses(tmp_path):
     v.suivre_charge(_borne("Charging", session=17), 80, debut + 3 * 3600)  # 10 kWh la nuit
     m = v.suivre_charge(_borne("Finishing", session=17), 80, debut + 3 * 3600 + 60)
     assert v.charges[-1]["euros"] == round(7 * 0.27 + 10 * 0.20, 2) and v.charges[-1]["kwh_hc"] == 10
-    assert "59 % en heures creuses" in m.message
+    assert "(59 % en creuses)" in m.message and "HC 10,0 kWh · 2,00 €" in m.message and "HP 7,0 kWh · 1,89 €" in m.message
+    assert "0,70 € économisés" in m.message  # 17 kWh tout en HP : 4,59 €
+    assert v.charges[-1]["euros_hc"] == 2.0 and v.charges[-1]["tout_hp"] == 4.59
+
+
+def test_batterie_chargee_et_dechargee(tmp_path):
+    v = veille.Veille(tmp_path / "charges.json", prix_kwh=0.25)
+    j1 = datetime(2026, 12, 3, 22, 0).timestamp()
+    # 1re recharge : 20 -> 80 % pour 30 kWh (7,50 €, soit 0,125 € le 1 %)
+    v.suivre_charge(_borne("Charging", session=0.5), 20, j1)
+    v.suivre_charge(_borne("Charging", session=30), 80, j1 + 3600)
+    v.suivre_charge(_borne("Available"), 80, j1 + 3700)
+    # on roule : 80 -> 45 %, 2e recharge 45 -> 90 %
+    j2 = j1 + 3 * 86400
+    v.suivre_charge(_borne("Charging", session=0.5), 45, j2)
+    en_cours = v.bilan_charges(j2 + 60)["en_cours"]
+    assert en_cours["batterie_debut"] == 45 and en_cours["kwh"] == 0.5
+    v.suivre_charge(_borne("Charging", session=22.5), 90, j2 + 3600)
+    v.suivre_charge(_borne("Available"), 90, j2 + 3700)
+    b = v.bilan_charges(j2 + 7200, batterie=72)
+    derniere = b["dernieres"][0]
+    assert derniere["gain"] == 45 and derniere["utilise_avant"] == 35 and derniere["euros_utilise_avant"] == round(35 * 7.5 / 60, 2)
+    assert b["mois"]["pct_charges"] == 105 and b["mois"]["pct_utilises"] == 35
+    assert b["depuis"] == {"fin": derniere["fin"], "batterie_fin": 90, "batterie": 72, "utilise": 18, "euros": round(18 * derniere["euros_par_pct"], 2)}
+    assert b["en_cours"] is None
 
 
 def test_mylight_solaire_et_reinjection():
@@ -388,3 +412,22 @@ def test_charge_maligne_soleil_et_heures_creuses():
     # voix
     assert commandes.reconnaitre("charge la voiture au soleil").action == "charge:solaire"
     assert commandes.reconnaitre("lance la charge").type == "borne"
+
+
+def test_recalcul_des_recharges_apres_changement_de_prix(tmp_path):
+    from app import tarifs
+    v = veille.Veille(tmp_path / "charges.json", prix_kwh=0.25)
+    debut = datetime(2026, 12, 3, 21, 0).timestamp()  # 21 h -> 1 h : moitié avant 23 h, moitié après
+    v.suivre_charge(_borne("Charging", session=0.5), 20, debut)
+    v.suivre_charge(_borne("Charging", session=20), 80, debut + 4 * 3600)
+    v.suivre_charge(_borne("Available"), 80, debut + 4 * 3600 + 60)
+    assert v.charges[-1]["euros"] == 5.0
+    t = tarifs.Tarif(None, hp=0.30, hc=0.20, heures_creuses="23:00-07:00")
+    v.tarif = t
+    assert v.recalculer_charges(t) == 1
+    c = v.charges[-1]
+    assert c["estime"] and c["kwh_hc"] == 10 and c["euros"] == 10 * 0.2 + 10 * 0.3 and c["tout_hp"] == 6.0
+    assert v.bilan_charges(debut + 5 * 3600)["mois"]["economie"] == 1.0
+    t.regler("base", 0.25, 0.30, 0.20, "23:00-07:00")
+    v.recalculer_charges(t)
+    assert v.charges[-1]["euros"] == 5.0 and "kwh_hc" not in v.bilan_charges(debut + 5 * 3600)["mois"]
