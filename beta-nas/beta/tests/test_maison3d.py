@@ -1,4 +1,4 @@
-"""Accueil de Bêta home : images 3D de la maison (gardées sur le NAS) et points posés dessus."""
+"""Bêta home : images 3D de la maison (cour, jardin), gardées sur le NAS, en illustration."""
 
 from fastapi.testclient import TestClient
 
@@ -20,17 +20,15 @@ def test_images_et_points_depuis_la_maison(monkeypatch, tmp_path):
     main = _app(monkeypatch, tmp_path)
     with TestClient(main.app, client=("192.168.68.20", 50000)) as c:
         r = c.get("/v1/maison/plan3d").json()
-        assert r["modifiable"] and r["vues"]["cour"]["image"] is False and r["points"] == {"cour": [], "jardin": []}
+        assert r["modifiable"] and r["vues"]["cour"]["image"] is False
         assert c.get("/v1/maison/plan3d/cour/image").status_code == 404
         assert c.put("/v1/maison/plan3d/cour/image", files={"image": ("x.txt", b"pas une image")}).status_code == 415
         assert c.put("/v1/maison/plan3d/salon/image", files={"image": ("m.png", PNG)}).status_code == 404
         assert c.put("/v1/maison/plan3d/cour/image", files={"image": ("m.png", PNG)}).status_code == 200
         assert c.get("/v1/maison/plan3d/cour/image").content == PNG
         assert (tmp_path / "donnees" / "plan3d" / "cour.png").exists()
-        r = c.put("/v1/maison/plan3d/points", json={"cour": [{"id": "a", "entite": "light.salon", "x": 120, "y": 40.123}]})
-        assert r.status_code == 200
         r = c.get("/v1/maison/plan3d").json()
-        assert r["vues"]["cour"]["image"] and r["points"]["cour"] == [{"id": "a", "entite": "light.salon", "x": 100, "y": 40.12}]
+        assert r["vues"]["cour"]["image"] and not r["vues"]["jardin"]["image"]
 
 
 def test_de_dehors_on_regarde_sans_rien_changer(monkeypatch, tmp_path):
@@ -41,4 +39,3 @@ def test_de_dehors_on_regarde_sans_rien_changer(monkeypatch, tmp_path):
         r = c.get("/v1/maison/plan3d", headers=jeton).json()
         assert r["modifiable"] is False
         assert c.put("/v1/maison/plan3d/cour/image", files={"image": ("m.png", PNG)}, headers=jeton).status_code == 403
-        assert c.put("/v1/maison/plan3d/points", json={"cour": []}, headers=jeton).status_code == 403

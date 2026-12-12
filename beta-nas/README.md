@@ -222,14 +222,11 @@ calendrier : seulement la domotique, la musique et Plex. Tuiles **Voiture** (ent
 `fordpass` par défaut : elles sont retirées des pièces) et **Famille** (positions des `person.*`, carte Leaflet
 incluse dans `static/home/leaflet`). La barre du bas est Bêta IA (`/v1/texte`).
 
-**Accueil en 3D** (onglet Maison) : les pièces à gauche (température, humidité, lumières allumées, télé), les chiffres
-en haut (solaire, consommation, énergie du jour, dedans, dehors, lumières, personnes), l'image 3D de la maison au
-centre (vues **Cour** et **Jardin**), les lumières du dehors dessous et les volets (▲ ■ ▼ et position) en bas.
-- L'image se dépose depuis la page (Wi-Fi de la maison) : PNG à fond transparent de préférence. Elle reste sur le NAS
-  (`data/beta/plan3d/`), jamais dans le code (le dépôt est public).
-- « Placer les points » : choisis un appareil, touche l'image à son emplacement, glisse pour déplacer, ✕ pour enlever.
-  Une lumière brille quand elle est allumée et s'allume ou s'éteint au toucher. Garage, portail, serrure et alarme :
-  état seulement (🔒), jamais commandés d'ici.
+**Cour et Jardin** : dans « Ma maison », le dehors est rangé en deux niveaux. Une pièce du dehors (étage « Extérieur »
+ou nom comme Jardin, Terrasse, Parking, Allée…) va dans le **Jardin** si son nom parle de jardin, terrasse, piscine,
+potager ou pelouse, sinon dans la **Cour**. Chaque niveau montre en illustration l'image 3D de la maison de ce côté,
+puis ses appareils. L'image se dépose depuis la page (Wi-Fi de la maison, PNG à fond transparent de préférence) et
+reste sur le NAS (`data/beta/plan3d/`), jamais dans le code : le dépôt est public.
 
 | API | Rôle |
 |---|---|

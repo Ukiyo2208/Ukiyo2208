@@ -1362,7 +1362,7 @@ async def image_maison(entite: str):
     return Response(contenu, media_type=type_, headers={"Cache-Control": "max-age=300"})
 
 
-# ---------------------------------------------------------------- Maison en 3D (accueil de Bêta home)
+# ---------------------------------------------------------------- Maison en 3D (illustrations Cour et Jardin de Bêta home)
 # Les images de la maison restent sur le NAS (data/plan3d/), jamais dans le code : le dépôt est public.
 
 VUES_3D = ("cour", "jardin")
@@ -1384,30 +1384,14 @@ def _vue_3d(vue: str) -> None:
         raise HTTPException(status_code=404, detail="Vue inconnue (cour ou jardin)")
 
 
-class Point3D(BaseModel):
-    id: str
-    entite: str
-    x: float
-    y: float
-
-
-class Points3D(BaseModel):
-    cour: list[Point3D] = []
-    jardin: list[Point3D] = []
-
-
 @app.get("/v1/maison/plan3d", dependencies=[Depends(verifier_jeton)])
 async def plan3d(request: Request):
-    """Les vues 3D de la maison (image déposée ou pas) et les points posés sur chacune."""
-    try:
-        points = json.loads((_dossier_3d() / "points.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        points = {}
+    """Les images 3D de la maison (cour, jardin) : déposées ou pas, et si on peut les changer d'ici."""
     vues = {}
     for v in VUES_3D:
         f = _image_3d(v)
         vues[v] = {"image": bool(f), "version": int(f.stat().st_mtime) if f else 0}
-    return {"vues": vues, "points": {v: points.get(v, []) for v in VUES_3D}, "modifiable": reseau_local(request)}
+    return {"vues": vues, "modifiable": reseau_local(request)}
 
 
 @app.get("/v1/maison/plan3d/{vue}/image", dependencies=[Depends(verifier_jeton)], include_in_schema=False)
@@ -1435,22 +1419,6 @@ async def plan3d_deposer(vue: str, request: Request, image: UploadFile = File(..
     if ancienne:
         ancienne.unlink()
     (_dossier_3d() / f"{vue}.{sorte[0]}").write_bytes(contenu)
-    return {"ok": True}
-
-
-@app.put("/v1/maison/plan3d/points", dependencies=[Depends(verifier_jeton)])
-async def plan3d_points(demande: Points3D, request: Request):
-    """Enregistre les points posés sur les images (position en % de l'image, appareil de Home Assistant)."""
-    if not reseau_local(request):
-        raise HTTPException(status_code=403, detail="Les points se placent depuis le réseau de la maison")
-    propre = {}
-    for v in VUES_3D:
-        liste = getattr(demande, v)
-        if len(liste) > 150:
-            raise HTTPException(status_code=422, detail="150 points au plus par vue")
-        propre[v] = [{"id": p.id[:40], "entite": p.entite[:200], "x": round(min(100, max(0, p.x)), 2), "y": round(min(100, max(0, p.y)), 2)}
-                     for p in liste]
-    (_dossier_3d() / "points.json").write_text(json.dumps(propre, ensure_ascii=False), encoding="utf-8")
     return {"ok": True}
 
 
