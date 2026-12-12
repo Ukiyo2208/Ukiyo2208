@@ -461,7 +461,7 @@ hiver / auto / libre », « tour de la maison » ou « tout est fermé ? ».
 ## Marques en direct, sans Home Assistant : `http://IP_DU_NAS:8800/dev/`
 
 Pour te séparer de Home Assistant petit à petit, Bêta parle directement aux appareils. La page **Dev**
-(lien en haut de Bêta home) a quatre onglets :
+(menu « Plus » de la barre de Bêta) a quatre onglets :
 
 - **Mes appareils** : tous les appareils de toutes les marques réglées, lus en même temps et rangés par marque,
   avec leurs vraies commandes (interrupteur, curseurs, couleur, boutons « Démarrer », « Retour base »…).

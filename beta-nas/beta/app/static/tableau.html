@@ -5,13 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bêta · Tableau de bord</title>
 <link rel="icon" href="/static/favicon.png">
+<link rel="stylesheet" href="/static/beta.css">
 <style>
-  :root {
-    --fond: #0d1141; --carte: rgba(20, 26, 80, .66); --bord: #262c6b; --texte: #eceeff;
-    --doux: #a0a8d7; --accent: #56c8ff; --ok: #4ade80; --ko: #f87171; --violet: #b38cff;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--fond); color: var(--texte); font: 15px/1.45 system-ui, sans-serif; }
+  /* Couleurs, verre et police : static/beta.css (style commun). Ici, seulement les noms propres à cette page. */
+  :root { --carte: var(--verre); --accent: var(--cyan); --ok: var(--vert); --ko: var(--rouge); --violet: #b38cff; }
   main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 40px; }
   header { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
   header img { width: 52px; height: 52px; border-radius: 50%; }
@@ -19,7 +16,7 @@
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--doux); margin: 26px 0 10px; }
   .etat { color: var(--doux); font-size: 13px; }
   .grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
-  .carte { backdrop-filter: blur(14px) saturate(140%); -webkit-backdrop-filter: blur(14px) saturate(140%); background: var(--carte); border: 1px solid var(--bord); border-radius: 12px; padding: 12px 14px; }
+  .carte { backdrop-filter: var(--flou); -webkit-backdrop-filter: var(--flou); background: var(--verre); border: 1px solid var(--bord); border-radius: var(--rayon); padding: 12px 14px; box-shadow: var(--ombre); }
   .carte b { display: block; }
   .carte small { color: var(--doux); }
   .point { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; }
@@ -36,9 +33,11 @@
   .route { color: var(--violet); }
   .badge { display: inline-block; background: var(--bord); border-radius: 999px; padding: 3px 10px; margin: 0 6px 6px 0; }
   form { display: flex; gap: 8px; flex-wrap: wrap; }
-  input { flex: 1; min-width: 220px; background: var(--carte); color: var(--texte); border: 1px solid var(--bord);
-          border-radius: 8px; padding: 10px; font: inherit; }
-  button { background: var(--accent); color: var(--fond); border: 0; border-radius: 8px; padding: 10px 16px; font-weight: 700; cursor: pointer; }
+  input { flex: 1; min-width: 220px; background: rgba(0, 0, 0, .28); color: var(--texte); border: 1px solid var(--bord);
+          border-radius: var(--rayon-petit); padding: 10px; }
+  input:focus { border-color: var(--bleu); outline: none; box-shadow: 0 0 0 3px rgba(47, 139, 255, .25); }
+  button { background: var(--degrade); color: #fff; border: 1px solid rgba(80, 160, 255, .6); border-radius: var(--rayon-petit); padding: 10px 16px; font-weight: 600; }
+  button:hover { box-shadow: var(--lueur); }
   [hidden] { display: none !important; }
 </style>
 </head>

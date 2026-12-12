@@ -3,41 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0a1030">
+<meta name="theme-color" content="#030816">
 <title>Bêta dev</title>
 <link rel="icon" href="/static/home/favicon.png" type="image/png">
+<link rel="stylesheet" href="/static/beta.css">
 <style>
-  :root { --fond: #070b24; --carte: rgba(16, 26, 74, .7); --bord: rgba(110, 160, 255, .22); --texte: #eef3ff; --doux: #9fb0e0;
-          --bleu: #2f8bff; --vert: #42e2a0; --rouge: #ff6b7a; --jaune: #ffd34d; }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--fond); color: var(--texte); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  button, input, select, textarea { font: inherit; color: inherit; }
+  /* Couleurs, verre, boutons, onglets : static/beta.css (style commun). Ici, seulement ce qui est propre à cette page. */
+  :root { --carte: var(--verre); }
   main { max-width: 1200px; margin: 0 auto; padding: 16px 16px 80px; }
-  [hidden] { display: none !important; }
   header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
   header h1 { margin: 0; font-size: 26px; font-weight: 400; flex: 1; }
   header h1 small { color: var(--doux); font-size: 14px; margin-left: 6px; }
+  @media (max-width: 500px) { header h1 small { display: block; margin: 4px 0 0; } }
   a { color: #7fb4ff; }
-  .onglets { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
-  .onglets button { background: var(--carte); border: 1px solid var(--bord); border-radius: 999px; padding: 7px 16px; cursor: pointer; }
-  .onglets button.actif { background: var(--bleu); border-color: var(--bleu); }
-  .carte { background: var(--carte); border: 1px solid var(--bord); border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; }
+  .carte { margin-bottom: 12px; }
   .grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; }
   .doux { color: var(--doux); }
-  .pastille { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--bord); margin-left: 6px; }
-  .ok { color: var(--vert); border-color: var(--vert); } .ko { color: var(--doux); } .nuage { color: var(--jaune); border-color: var(--jaune); }
+  .pastille { margin-left: 6px; }
   details > summary { cursor: pointer; }
   ol { padding-left: 20px; margin: 8px 0; } ol li { margin-bottom: 4px; }
   label { display: block; margin: 8px 0; font-size: 13px; color: var(--doux); }
-  label input, label textarea { display: block; width: 100%; margin-top: 3px; background: rgba(0, 0, 0, .3); border: 1px solid var(--bord);
-                                border-radius: 8px; padding: 7px 9px; color: var(--texte); }
-  .bouton { background: var(--bleu); border: 0; border-radius: 9px; padding: 7px 14px; cursor: pointer; }
-  .bouton.secondaire { background: transparent; border: 1px solid var(--bord); }
-  .bouton:disabled { opacity: .5; cursor: default; }
+  label .b-champ { margin-top: 4px; }
   .message { font-size: 13px; margin-left: 8px; }
   .message.erreur { color: var(--rouge); } .message.bien { color: var(--vert); }
   .barre { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
-  .barre select { background: var(--carte); border: 1px solid var(--bord); border-radius: 9px; padding: 7px 10px; }
+  .barre select, .barre input[type=search] { width: auto; }
   .appareil h3 { margin: 0 0 2px; font-size: 16px; }
   .ctl { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid rgba(110, 160, 255, .1); }
   .ctl .nom { font-size: 14px; } .ctl .nom code { color: var(--doux); font-size: 11px; margin-left: 4px; }
@@ -52,7 +42,7 @@
   .filtres { display: flex; gap: 6px; flex-wrap: wrap; }
   .filtres button { background: transparent; border: 1px solid var(--bord); border-radius: 999px; padding: 4px 12px; cursor: pointer; font-size: 13px; }
   .filtres button.actif { background: rgba(47, 139, 255, .25); border-color: var(--bleu); }
-  .barre input[type=search] { background: rgba(0, 0, 0, .3); border: 1px solid var(--bord); border-radius: 9px; padding: 7px 10px; min-width: 180px; }
+  .barre input[type=search] { min-width: 200px; flex: 1; max-width: 360px; }
   .marque-titre { display: flex; align-items: baseline; gap: 10px; margin: 18px 0 8px; }
   .marque-titre h2 { margin: 0; font-size: 18px; font-weight: 500; }
   .tuile { display: flex; flex-direction: column; }
@@ -62,7 +52,7 @@
   .tuile.hors-ligne { opacity: .55; }
   .tuile .titre { flex: 1; min-width: 0; } .tuile .titre h3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tuile .boutons { display: flex; gap: 6px; flex-wrap: wrap; padding-top: 8px; }
-  .tuile .boutons .bouton { padding: 6px 12px; font-size: 14px; }
+  .tuile .boutons .b-bouton { padding: 6px 12px; font-size: 14px; }
   .tuile .ctl .nom code { display: none; }
   .vide { padding: 30px; text-align: center; }
   #connexion { position: fixed; inset: 0; background: rgba(0, 0, 0, .7); display: grid; place-items: center; }
@@ -73,9 +63,8 @@
 <main>
   <header>
     <h1>🔧 Bêta dev <small>marques en direct, sans Home Assistant</small></h1>
-    <a href="/home/">← Bêta home</a>
   </header>
-  <nav class="onglets" id="onglets">
+  <nav class="b-onglets" id="onglets">
     <button data-onglet="appareils" class="actif">Mes appareils</button>
     <button data-onglet="connexions">Connexions</button>
     <button data-onglet="explorateur">Explorateur</button>
@@ -84,8 +73,8 @@
 
   <section id="o-appareils">
     <div class="barre">
-      <input type="search" id="cherche" placeholder="Chercher un appareil…" aria-label="Chercher un appareil">
-      <button class="bouton" id="tout-actualiser">Actualiser</button>
+      <input type="search" id="cherche" class="b-champ" placeholder="Chercher un appareil…" aria-label="Chercher un appareil">
+      <button class="b-bouton" id="tout-actualiser">Actualiser</button>
       <span class="message" id="etat-tout"></span>
     </div>
     <div class="filtres" id="filtres"></div>
@@ -100,8 +89,8 @@
 
   <section id="o-explorateur" hidden>
     <div class="barre">
-      <select id="choix-marque" aria-label="Marque"></select>
-      <button class="bouton" id="actualiser">Actualiser</button>
+      <select id="choix-marque" class="b-champ" aria-label="Marque"></select>
+      <button class="b-bouton" id="actualiser">Actualiser</button>
       <label style="margin:0;display:flex;gap:6px;align-items:center"><input type="checkbox" id="voir-brut" style="width:auto;display:inline"> JSON brut</label>
       <span class="message" id="etat-explorateur"></span>
     </div>
@@ -111,17 +100,18 @@
   </section>
 
   <section id="o-autres" hidden>
-    <div class="carte"><table><thead><tr><th>Intégration</th><th>Statut</th><th>Ce qu'il en est</th></tr></thead><tbody id="autres"></tbody></table></div>
+    <div class="b-carte carte"><table><thead><tr><th>Intégration</th><th>Statut</th><th>Ce qu'il en est</th></tr></thead><tbody id="autres"></tbody></table></div>
   </section>
 </main>
 
-<div id="connexion" hidden><div class="carte">
+<div id="connexion" hidden><div class="b-carte carte">
   <h3 style="margin-top:0">Jeton Bêta</h3>
   <p class="doux">Hors de la maison, colle ton BETA_TOKEN.</p>
-  <label>Jeton <input id="jeton" type="password" autocomplete="off"></label>
-  <button class="bouton" id="valider-jeton">Valider</button>
+  <label>Jeton <input id="jeton" class="b-champ" type="password" autocomplete="off"></label>
+  <button class="b-bouton" id="valider-jeton">Valider</button>
 </div></div>
 
+<script src="/static/nav.js"></script>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -152,24 +142,24 @@
 
   // ------------------------------------------------ connexions
   function carteMarque(m) {
-    const statut = m.configure ? '<span class="pastille ok">réglée</span>' : '<span class="pastille ko">à régler</span>';
-    const lieu = m.local ? '<span class="pastille ok">local</span>' : '<span class="pastille nuage">cloud</span>';
+    const statut = m.configure ? '<span class="b-badge pastille ok">réglée</span>' : '<span class="b-badge pastille">à régler</span>';
+    const lieu = m.local ? '<span class="b-badge pastille ok">local</span>' : '<span class="b-badge pastille alerte">cloud</span>';
     const champs = m.champs.map((c) => {
       const grand = c.liste || c.id === "machines";
       const attr = `name="${e(c.id)}" autocomplete="off" ${catalogue.modifiable ? "" : "disabled"} placeholder="${e(c.secret && c.rempli ? "•••••• (enregistré, laisse vide pour garder)" : (c.aide || ""))}"`;
-      const champ = grand ? `<textarea rows="4" ${attr}>${e(c.valeur)}</textarea>` : `<input ${c.secret ? 'type="password"' : ""} value="${e(c.valeur)}" ${attr}>`;
+      const champ = grand ? `<textarea class="b-champ" rows="4" ${attr}>${e(c.valeur)}</textarea>` : `<input class="b-champ" ${c.secret ? 'type="password"' : ""} value="${e(c.valeur)}" ${attr}>`;
       return `<label>${e(c.nom)}${c.secret && c.rempli ? " ✓" : ""}${champ}</label>`;
     }).join("");
-    const assoc = m.associer ? `<label>Code (si demandé) <input name="__pin" inputmode="numeric" autocomplete="off" placeholder="${e(m.associer)}"></label>` : "";
-    return `<form class="carte" data-marque="${e(m.cle)}">
+    const assoc = m.associer ? `<label>Code (si demandé) <input class="b-champ" name="__pin" inputmode="numeric" autocomplete="off" placeholder="${e(m.associer)}"></label>` : "";
+    return `<form class="b-carte carte" data-marque="${e(m.cle)}">
       <h3 style="margin:0 0 4px">${e(m.nom)} ${lieu}${statut}</h3>
       <details ${m.configure && m.champs.length ? "" : "open"}><summary class="doux">Étapes</summary><ol>${m.etapes.map((x) => `<li>${e(x)}</li>`).join("")}</ol></details>
       ${champs}${assoc}
       <p style="margin:10px 0 0">
-        ${m.champs.length ? `<button class="bouton" ${catalogue.modifiable ? "" : "disabled"}>Enregistrer</button>` : ""}
-        ${m.oauth ? `<button type="button" class="bouton" data-oauth ${catalogue.modifiable ? "" : "disabled"}>Se connecter</button>` : ""}
-        ${m.associer ? `<button type="button" class="bouton secondaire" data-associer ${catalogue.modifiable ? "" : "disabled"}>Associer</button>` : ""}
-        <button type="button" class="bouton secondaire" data-tester ${m.configure ? "" : "disabled"}>Tester</button>
+        ${m.champs.length ? `<button class="b-bouton" ${catalogue.modifiable ? "" : "disabled"}>Enregistrer</button>` : ""}
+        ${m.oauth ? `<button type="button" class="b-bouton" data-oauth ${catalogue.modifiable ? "" : "disabled"}>Se connecter</button>` : ""}
+        ${m.associer ? `<button type="button" class="b-bouton secondaire" data-associer ${catalogue.modifiable ? "" : "disabled"}>Associer</button>` : ""}
+        <button type="button" class="b-bouton secondaire" data-tester ${m.configure ? "" : "disabled"}>Tester</button>
         <span class="message"></span></p>
     </form>`;
   }
@@ -179,7 +169,7 @@
     $("choix-marque").innerHTML = catalogue.marques.map((m) => `<option value="${e(m.cle)}">${e(m.nom)}${m.configure ? "" : " (à régler)"}</option>`).join("");
     const premiere = catalogue.marques.find((m) => m.configure);
     if (premiere && !$("choix-marque").dataset.choisi) $("choix-marque").value = premiere.cle;
-    $("autres").innerHTML = catalogue.autres.map((a) => `<tr><td><b>${e(a.nom)}</b></td><td><span class="pastille">${e(a.statut)}</span></td><td class="doux">${e(a.detail)}</td></tr>`).join("");
+    $("autres").innerHTML = catalogue.autres.map((a) => `<tr><td><b>${e(a.nom)}</b></td><td><span class="b-badge">${e(a.statut)}</span></td><td class="doux">${e(a.detail)}</td></tr>`).join("");
   }
   const message = (form, texte, bien) => { const m = form.querySelector(".message"); m.textContent = texte; m.className = `message ${bien ? "bien" : "erreur"}`; };
 
@@ -216,22 +206,22 @@
     const nom = `<span class="nom">${e(c.nom)}<code>${e(c.id)}</code></span>`;
     const d = `data-appareil="${e(a.id)}" data-controle="${e(c.id)}"`;
     if (c.type === "lecture") {
-      if (typeof c.valeur === "string" && c.valeur.startsWith("/v1/direct/")) return `<div class="ctl">${nom}<button class="bouton secondaire" data-image="${e(c.valeur)}">Voir</button></div>`;
+      if (typeof c.valeur === "string" && c.valeur.startsWith("/v1/direct/")) return `<div class="ctl">${nom}<button class="b-bouton secondaire" data-image="${e(c.valeur)}">Voir</button></div>`;
       const v = c.valeur === true ? "oui" : c.valeur === false ? "non" : c.valeur ?? "—";
       return `<div class="ctl">${nom}<span>${c.bloque ? '<span class="verrou">🔒</span> ' : ""}${e(v)} ${e(c.unite || "")}</span></div>`;
     }
     if (c.type === "bascule") return `<div class="ctl">${nom}<button class="bascule ${c.valeur ? "on" : ""}" ${d} data-type="bascule" aria-pressed="${!!c.valeur}" aria-label="${e(c.nom)}"></button></div>`;
     if (c.type === "niveau") return `<div class="ctl">${nom}<span><input type="range" min="${c.min ?? 0}" max="${c.max ?? 100}" value="${c.valeur ?? c.min ?? 0}" ${d} data-type="niveau">
       <output>${c.valeur ?? "—"}</output> ${e(c.unite || "")}</span></div>`;
-    if (c.type === "choix") return `<div class="ctl">${nom}<select ${d} data-type="choix"><option value="">${c.action ? "Envoyer…" : "—"}</option>
+    if (c.type === "choix") return `<div class="ctl">${nom}<select class="b-champ" style="width:auto;padding:5px 8px" ${d} data-type="choix"><option value="">${c.action ? "Envoyer…" : "—"}</option>
       ${(c.options || []).map((o) => `<option ${o === c.valeur ? "selected" : ""}>${e(o)}</option>`).join("")}</select></div>`;
     if (c.type === "couleur") return `<div class="ctl">${nom}<input type="color" value="${e(c.valeur || "#ffffff")}" ${d} data-type="couleur"></div>`;
-    if (c.type === "bouton") return `<div class="ctl">${nom}<button class="bouton" ${d} data-type="bouton">${e(c.nom)}</button></div>`;
+    if (c.type === "bouton") return `<div class="ctl">${nom}<button class="b-bouton" ${d} data-type="bouton">${e(c.nom)}</button></div>`;
     return "";
   }
   function afficherAppareils() {
     const brut = $("voir-brut").checked;
-    $("appareils").innerHTML = liste.length ? liste.map((a) => `<article class="carte appareil" data-marque="${e($("choix-marque").value)}">
+    $("appareils").innerHTML = liste.length ? liste.map((a) => `<article class="b-carte carte appareil" data-marque="${e($("choix-marque").value)}">
       <h3>${a.bloque ? '<span class="verrou" title="Jamais commandé par Bêta">🔒</span> ' : ""}${e(a.nom)}</h3><div class="doux" style="font-size:12px">${e(a.type)} · id <code>${e(a.id)}</code>${a.modele ? ` · ${e(a.modele)}` : ""}</div>
       ${a.controles.map((c) => vueControle(a, c)).join("")}
       ${brut ? `<pre>${e(JSON.stringify(a.brut, null, 1))}</pre>` : ""}</article>`).join("") : '<p class="doux">Aucun appareil.</p>';
@@ -295,14 +285,14 @@
     const boutons = a.controles.filter((c) => c.type === "bouton");
     const autres = a.controles.filter((c) => c !== principal && c.type !== "bouton");
     const allume = principal && principal.valeur;
-    return `<article class="carte appareil tuile ${allume ? "allume" : ""} ${a.hors_ligne ? "hors-ligne" : ""}" data-marque="${e(cle)}">
+    return `<article class="b-carte carte appareil tuile ${allume ? "allume" : ""} ${a.hors_ligne ? "hors-ligne" : ""}" data-marque="${e(cle)}">
       <div class="tete"><span class="icone" aria-hidden="true">${icone(a)}</span>
         <div class="titre"><h3>${a.bloque ? '<span class="verrou" title="Jamais commandé par Bêta">🔒</span> ' : ""}${e(a.nom)}</h3>
           <div class="doux" style="font-size:12px">${e(a.type)}${a.modele ? ` · ${e(a.modele)}` : ""}${a.hors_ligne ? " · injoignable" : ""}</div></div>
         ${principal ? `<button class="bascule ${allume ? "on" : ""}" data-appareil="${e(a.id)}" data-controle="${e(principal.id)}" data-type="bascule"
             aria-pressed="${!!allume}" aria-label="${e(principal.nom)} ${e(a.nom)}"></button>` : ""}</div>
       ${autres.map((c) => vueControle(a, c)).join("")}
-      ${boutons.length ? `<div class="boutons">${boutons.map((c) => `<button class="bouton" data-appareil="${e(a.id)}" data-controle="${e(c.id)}" data-type="bouton">${e(c.nom)}</button>`).join("")}</div>` : ""}
+      ${boutons.length ? `<div class="boutons">${boutons.map((c) => `<button class="b-bouton" data-appareil="${e(a.id)}" data-controle="${e(c.id)}" data-type="bouton">${e(c.nom)}</button>`).join("")}</div>` : ""}
     </article>`;
   }
   function afficherTout() {
@@ -313,7 +303,7 @@
     $("filtres").innerHTML = Object.keys(familles).length > 1 ? [["tout", Object.values(familles).reduce((x, y) => x + y, 0)], ...Object.entries(familles).sort()]
       .map(([f, n]) => `<button data-filtre="${e(f)}" class="${f === filtre ? "actif" : ""}">${f === "tout" ? "Tout" : e(f)} <span class="doux">${n}</span></button>`).join("") : "";
     const reglees = catalogue.marques.filter((m) => m.configure);
-    if (!reglees.length) { $("tout").innerHTML = '<div class="carte vide doux">Aucune marque réglée pour l\'instant : va dans <b>Connexions</b>, remplis une marque et enregistre.</div>'; return; }
+    if (!reglees.length) { $("tout").innerHTML = '<div class="b-carte carte vide doux">Aucune marque réglée pour l\'instant : va dans <b>Connexions</b>, remplis une marque et enregistre.</div>'; return; }
     $("tout").innerHTML = reglees.map((m) => {
       const r = parMarque[m.cle];
       const visibles = (r?.appareils || []).filter((a) => (filtre === "tout" || famille(a) === filtre)
@@ -321,8 +311,8 @@
       if (r && !r.lecture && !r.erreur && !visibles.length && (filtre !== "tout" || cherche)) return "";
       const info = !r || r.lecture ? '<span class="doux">lecture…</span>'
         : r.erreur ? `<span class="message erreur" style="margin:0">${e(r.erreur)}</span>`
-        : `<span class="doux" style="font-size:13px">${r.appareils.length} appareil(s) · ${r.duree_ms} ms</span>`;
-      return `<div class="marque-titre"><h2>${e(m.nom)}</h2>${m.local ? "" : '<span class="pastille nuage">cloud</span>'}${info}</div>
+        : `<span class="doux" style="font-size:13px">${r.appareils.length} appareil(s)${r.duree_ms != null ? ` · ${r.duree_ms} ms` : ""}</span>`;
+      return `<div class="marque-titre"><h2>${e(m.nom)}</h2>${m.local ? "" : '<span class="b-badge alerte">cloud</span>'}${info}</div>
         <div class="grille">${visibles.map((a) => tuile(m.cle, a)).join("")}</div>`;
     }).join("");
   }

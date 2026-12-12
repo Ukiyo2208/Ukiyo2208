@@ -3,25 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b0f3a">
+<meta name="theme-color" content="#030816">
 <title>Bêta</title>
 <link rel="icon" href="/static/favicon.png">
+<link rel="stylesheet" href="/static/beta.css">
 <style>
-  :root {
-    --fond: #0b0f3a; --fond2: #10155a; --carte: rgba(27, 33, 96, .72); --bord: rgba(120, 140, 255, .18);
-    --texte: #eef0ff; --doux: #a3abdb; --cyan: #56c8ff; --violet: #b07cff; --rose: #ff7ad9;
-    --ok: #4ade80; --ko: #f87171; --rayon: 18px;
-    --degrade: linear-gradient(135deg, #b07cff 0%, #6f8bff 50%, #56c8ff 100%);
-  }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; min-height: 100%; }
-  body {
-    color: var(--texte); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
-    background: radial-gradient(1200px 600px at 10% -10%, #2a1d7a 0%, transparent 60%),
-                radial-gradient(900px 500px at 110% 10%, #0d4a7a 0%, transparent 55%), var(--fond);
-    background-attachment: fixed;
-  }
-  button, input { font: inherit; color: inherit; }
+  /* Couleurs, verre et police : static/beta.css (style commun). Ici, seulement les noms propres à cette page. */
+  :root { --carte: var(--verre); --fond2: #10155a; --rose: #ff7ad9; --ok: var(--vert); --ko: var(--rouge); }
   .app { max-width: 1100px; margin: 0 auto; padding: 18px 16px 110px; }
 
   /* En-tête */
@@ -33,16 +21,15 @@
   .point { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); flex: none; }
   .point.ko { background: var(--ko); box-shadow: 0 0 10px var(--ko); }
 
-  /* Onglets : en haut sur ordinateur, en bas sur téléphone */
-  nav.onglets { display: flex; gap: 6px; background: var(--carte); border: 1px solid var(--bord); border-radius: 999px;
-                padding: 5px; width: fit-content; margin-bottom: 18px; backdrop-filter: blur(12px); }
+  /* Onglets de la page (la barre de Bêta, elle, passe en bas sur téléphone) */
+  nav.onglets { display: flex; gap: 4px; background: var(--verre); border: 1px solid var(--bord); border-radius: 999px; max-width: 100%;
+                padding: 5px; width: fit-content; margin-bottom: 18px; backdrop-filter: var(--flou); -webkit-backdrop-filter: var(--flou);
+                overflow-x: auto; scrollbar-width: none; }
   nav.onglets button, nav.onglets a { border: 0; text-decoration: none; font-size: inherit; background: none; padding: 9px 18px; border-radius: 999px; cursor: pointer; color: var(--doux);
                        display: flex; gap: 8px; align-items: center; font-weight: 600; }
-  nav.onglets button[aria-selected=true] { background: var(--degrade); color: #0b0f3a; }
-  @media (max-width: 700px) {
-    nav.onglets { position: fixed; left: 12px; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); width: auto;
-                  justify-content: space-around; z-index: 10; margin: 0; }
-    nav.onglets button, nav.onglets a { flex-direction: column; gap: 2px; padding: 6px 12px; font-size: 12px; }
+  nav.onglets button[aria-selected=true] { background: var(--degrade); color: #fff; box-shadow: var(--lueur); }
+  @media (max-width: 700px) {  /* sur téléphone, la barre de Bêta est en bas : ces onglets restent en haut, sur une ligne */
+    nav.onglets button, nav.onglets a { padding: 8px 14px; flex: none; white-space: nowrap; }
     header .etat-global span { display: none; }
   }
   .icone { width: 18px; height: 18px; flex: none; }
@@ -51,7 +38,7 @@
   section.vue.active { display: block; }
   @keyframes apparaitre { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
-  .carte { background: var(--carte); border: 1px solid var(--bord); border-radius: var(--rayon); padding: 18px; backdrop-filter: blur(12px); }
+  .carte { background: var(--verre); border: 1px solid var(--bord); border-radius: var(--rayon); padding: 18px; backdrop-filter: var(--flou); -webkit-backdrop-filter: var(--flou); box-shadow: var(--ombre); }
   h2 { font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--doux); margin: 0 0 12px; font-weight: 600; }
   .grille { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 
@@ -74,7 +61,7 @@
   .ligne-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
   .bouton { border: 0; border-radius: 12px; padding: 10px 16px; cursor: pointer; font-weight: 600; text-decoration: none;
             display: inline-flex; gap: 8px; align-items: center; }
-  .bouton.principal { background: var(--degrade); color: #0b0f3a; }
+  .bouton.principal { background: var(--degrade); color: #fff; }
   .bouton.secondaire { background: rgba(255,255,255,.07); border: 1px solid var(--bord); color: var(--texte); }
   .doux { color: var(--doux); font-size: 13px; }
   .analyse { display: flex; gap: 8px; align-items: center; color: var(--cyan); font-size: 13px; }
@@ -83,10 +70,10 @@
 
   /* Discussions */
   .chat { display: flex; flex-direction: column; height: calc(100vh - 210px); min-height: 380px; }
-  @media (max-width: 700px) { .chat { height: calc(100vh - 230px); } }
+  @media (max-width: 700px) { .chat { height: calc(100dvh - 190px - var(--barre-bas)); } }
   .messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 4px 2px 12px; scroll-behavior: smooth; }
   .bulle { max-width: min(78%, 640px); padding: 11px 15px; border-radius: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .bulle.moi { align-self: flex-end; background: var(--degrade); color: #0b0f3a; border-bottom-right-radius: 6px; }
+  .bulle.moi { align-self: flex-end; background: var(--degrade); color: #fff; border-bottom-right-radius: 6px; }
   .bulle.beta { align-self: flex-start; background: rgba(255,255,255,.07); border: 1px solid var(--bord); border-bottom-left-radius: 6px; }
   .bulle .qui { display: block; font-size: 11px; color: var(--doux); margin-top: 4px; }
   .points-ecriture { display: inline-flex; gap: 4px; }
@@ -96,7 +83,7 @@
             border-radius: 16px; padding: 6px 6px 6px 14px; }
   .saisie input { flex: 1; min-width: 0; width: 100%; border: 0; background: none; outline: none; padding: 8px 0; }
   .saisie button { border: 0; border-radius: 12px; width: 42px; height: 42px; cursor: pointer; display: grid; place-items: center; flex: none; }
-  .saisie .envoyer { background: var(--degrade); color: #0b0f3a; }
+  .saisie .envoyer { background: var(--degrade); color: #fff; }
   .saisie .voix { background: none; color: var(--doux); }
   .saisie .voix[aria-pressed=true] { color: var(--cyan); }
   .vide { margin: auto; text-align: center; color: var(--doux); max-width: 360px; }
