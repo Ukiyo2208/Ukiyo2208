@@ -115,6 +115,14 @@
   .bouton.arret { background: #d93a4a; }
   .g-message { position: absolute; top: calc(140px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); max-width: calc(100% - 24px); padding: 8px 14px;
                border-radius: 999px; background: rgba(12, 20, 60, .95); border: 1px solid var(--bord-fort); font-size: 13px; text-align: center; }
+  .g-arrivee-maison { position: absolute; top: calc(186px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: center;
+                      padding: 6px 6px 6px 14px; border-radius: 999px; background: rgba(12, 20, 60, .95); border: 1px solid var(--bord-fort); font-size: 13px; white-space: nowrap; }
+  .g-arrivee-maison .bouton { padding: 6px 12px; }
+  .recharge-opt { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 6px 0 8px; font-size: 13px; }
+  .recharge-opt input[type=number] { width: 72px; }
+  .arrets { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
+  .arrets li { padding: 8px 10px; border-radius: 12px; background: rgba(61, 220, 132, .08); border: 1px solid rgba(61, 220, 132, .3); font-size: 13px; }
+  .arrets small { display: block; color: var(--doux); }
   .fleche-nav { width: 40px; height: 40px; transition: transform .4s; }
   .aide-https { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(255, 211, 77, .1); border: 1px solid rgba(255, 211, 77, .35); font-size: 13px; line-height: 1.45; }
   .aide-https a { color: var(--cyan); }
@@ -153,6 +161,11 @@
       <div class="ligne">
         <span class="segment" id="profil"><button type="button" data-profil="voiture" class="actif">🚗 Voiture</button><button type="button" data-profil="pied">🚶 À pied</button></span>
         <span class="segment" id="optim"><button type="button" data-court="0" class="actif">Rapide</button><button type="button" data-court="1">Court</button></span>
+      </div>
+      <div class="recharge-opt" id="recharge-opt">
+        <label><input type="checkbox" id="avec-recharges"> ⚡ Voiture électrique : prévoir les recharges</label>
+        <label data-recharge hidden>Batterie <input class="champ" type="number" id="batterie-depart" min="1" max="100" placeholder="auto"> %</label>
+        <label data-recharge hidden>Autonomie à 100 % <input class="champ" type="number" id="autonomie" min="50" max="1200" step="10" value="400"> km</label>
       </div>
       <p class="doux" style="margin:4px 0 8px;font-size:12px">Astuce : un appui long (ou clic droit) sur la carte choisit l'arrivée.</p>
       <button class="bouton" id="calculer" type="button" disabled>Calculer le trajet</button>
@@ -197,6 +210,7 @@
     <div><div class="g-dist" id="g-dist"></div><div class="g-texte" id="g-texte">Recherche du signal GPS…</div><div class="g-ensuite" id="g-ensuite"></div></div>
   </div>
   <div class="g-message" id="g-message" hidden></div>
+  <div class="g-arrivee-maison" id="g-maison" hidden><span id="g-maison-texte">🏠 Bientôt à la maison</span><button class="bouton" type="button" id="g-jarrive">J'arrive</button></div>
   <div class="bas">
     <div class="g-vitesse" id="g-vitesse" title="Vitesse">–<small>km/h</small></div>
     <div class="g-resume"><strong id="g-arrivee">–</strong><span id="g-reste"></span></div>
@@ -365,18 +379,39 @@
     ouvrir("trajet"); calculer();
   }
   carte.on("contextmenu", (ev) => choisirArrivee({ nom: "Point choisi sur la carte", lat: ev.latlng.lat, lon: ev.latlng.lng }));
-  $("profil").addEventListener("click", (ev) => { const b = ev.target.closest("[data-profil]"); if (!b) return; profil = b.dataset.profil; marquer("profil", b); if (arrivee) calculer(); });
+  $("profil").addEventListener("click", (ev) => { const b = ev.target.closest("[data-profil]"); if (!b) return; profil = b.dataset.profil; marquer("profil", b); montrerRecharges(); if (arrivee) calculer(); });
   $("optim").addEventListener("click", (ev) => { const b = ev.target.closest("[data-court]"); if (!b) return; court = b.dataset.court === "1"; marquer("optim", b); if (arrivee) calculer(); });
   $("depart").addEventListener("change", () => { if (arrivee) calculer(); });
   const marquer = (id, b) => $(id).querySelectorAll("button").forEach((x) => x.classList.toggle("actif", x === b));
   $("calculer").onclick = calculer;
+  // Recharges en route (voiture électrique) : batterie (vide = celle de la voiture dans Home Assistant) et autonomie gardées
+  const calqueArrets = L.layerGroup().addTo(carte);
+  $("avec-recharges").checked = lire("betamap_recharges") === "oui";
+  $("autonomie").value = lire("betamap_autonomie") || 400;
+  function montrerRecharges() { document.querySelectorAll("[data-recharge]").forEach((x) => { x.hidden = !$("avec-recharges").checked || profil !== "voiture"; }); }
+  montrerRecharges();
+  $("avec-recharges").onchange = () => { ecrire("betamap_recharges", $("avec-recharges").checked ? "oui" : "non"); montrerRecharges(); if (arrivee) calculer(); };
+  $("autonomie").onchange = () => { ecrire("betamap_autonomie", $("autonomie").value); if (arrivee && $("avec-recharges").checked) calculer(); };
+  $("batterie-depart").onchange = () => { if (arrivee && $("avec-recharges").checked) calculer(); };
+  const avecRecharges = () => $("avec-recharges").checked && profil === "voiture";
+  function blocRecharges(r) {
+    if (!r) return "";
+    if (!r.arrets.length) return `<p class="message">🔋 Pas besoin de recharger : arrivée avec environ <b>${r.batterie_arrivee} %</b> (départ ${r.batterie_depart} %).</p>`;
+    return `<p class="doux" style="margin:6px 0 0;font-size:13px">🔋 Départ ${r.batterie_depart} % · ${r.arrets.length} recharge${r.arrets.length > 1 ? "s" : ""} (≈ ${duree(r.minutes_recharge)}) · arrivée ≈ ${r.batterie_arrivee} %</p>
+      <ol class="arrets">${r.arrets.map((b) => { const [c, t] = etatBorne(b); return `<li>⚡ <b>${e(b.nom)}</b> · ${Math.round(b.kw_max)} kW <span class="badge ${c}">${e(t)}</span>
+        <small>au km ${b.km} · arrivée ≈ ${b.batterie_arrivee} % → ${b.recharge_a} % en ≈ ${duree(b.minutes)}${b.operateur ? ` · ${e(b.operateur)}` : ""}</small></li>`; }).join("")}</ol>`;
+  }
   async function calculer() {
     if (!arrivee) return;
     const d = pointDepart();
-    $("trajet").innerHTML = `<p class="message">Calcul…</p>`;
+    $("trajet").innerHTML = `<p class="message">Calcul${avecRecharges() ? " (et recherche des bornes rapides sur la route)" : ""}…</p>`;
     try {
-      const t = await api(`/v1/carte/itineraire?de=${d.lat},${d.lon}&a=${arrivee.lat},${arrivee.lon}&profil=${profil}&plus_court=${court}`);
+      const t = avecRecharges()
+        ? await api(`/v1/carte/trajet?de=${d.lat},${d.lon}&a=${arrivee.lat},${arrivee.lon}&autonomie=${+$("autonomie").value || 400}${$("batterie-depart").value ? `&batterie=${+$("batterie-depart").value}` : ""}`)
+        : await api(`/v1/carte/itineraire?de=${d.lat},${d.lon}&a=${arrivee.lat},${arrivee.lon}&profil=${profil}&plus_court=${court}`);
       dernierTrajet = t;
+      calqueArrets.clearLayers();
+      (t.recharges?.arrets || []).forEach((b) => { const [c] = etatBorne(b); L.marker([b.lat, b.lon], { icon: icone(`borne ${c}`, "⚡", 30), zIndexOffset: 800 }).addTo(calqueArrets).bindPopup(popupLieu(b)); });
       if (ligneTrajet) carte.removeLayer(ligneTrajet);
       if (t.geometrie) {
         ligneTrajet = L.geoJSON(t.geometrie, { style: { color: "#4fd1ff", weight: 6, opacity: .9 } }).addTo(carte);
@@ -388,6 +423,7 @@
           <a class="bouton secondaire" href="${e(t.liens.apple)}" target="_blank" rel="noopener">Plans</a>
           <a class="bouton secondaire" href="${e(t.liens.google)}" target="_blank" rel="noopener">Google Maps</a>
           <a class="bouton secondaire" href="${e(t.liens.waze)}" target="_blank" rel="noopener">Waze</a></div>
+        ${blocRecharges(t.recharges)}
         <ol class="consignes">${t.consignes.filter((c) => c.texte).slice(0, 60).map((c) => `<li><span>${e(c.texte)}</span>${c.km ? ` · ${km(c.km)}` : ""}</li>`).join("")}</ol>
         <p class="sources">Itinéraire : ${e(t.source)}${t.secours ? `<br>${e(t.secours)}` : ""}</p>`;
       $("trajet-tel").onclick = () => envoyerTelephone(arrivee, { km: t.km, minutes: t.minutes });
@@ -497,7 +533,11 @@
       $("panneau").classList.add("grand"); $("trajet").querySelector(".aide-https").scrollIntoView({ block: "nearest" });
       return;
     }
-    nav = { route: preparerGuidage(dernierTrajet), dits: new Set(), horsRoute: 0, dernierRecalcul: 0, suivi: true, dernier: null, cap: 0, arrive: false };
+    const maison = positions.find((p) => p.type === "maison");
+    nav = { route: preparerGuidage(dernierTrajet), dits: new Set(), horsRoute: 0, dernierRecalcul: 0, suivi: true, dernier: null, cap: 0, arrive: false,
+            versMaison: !!maison && metres([maison.lat, maison.lon], [arrivee.lat, arrivee.lon]) < 300, jarrive: false,
+            arrets: (dernierTrajet.recharges?.arrets || []).map((b) => ({ lat: b.lat, lon: b.lon, passe: false })) };
+    $("g-maison").hidden = true;
     document.body.classList.add("guidage"); $("guidage").hidden = false; carte.closePopup();
     $("g-son").textContent = sonActif ? "🔊" : "🔇";
     $("g-bandeau").classList.remove("arrive");
@@ -563,6 +603,8 @@
     const minutes = (r.trajet.minutes || 0) * (resteM / (r.total || 1));
     $("g-arrivee").textContent = new Date(Date.now() + minutes * 60000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
     $("g-reste").textContent = `${duree(minutes)} · ${km(resteM / 1000)}`;
+    nav.arrets.forEach((a) => { if (!a.passe && metres(p, [a.lat, a.lon]) < 150) a.passe = true; });
+    if (nav.versMaison && !nav.jarrive && minutes <= 5) proposerArrivee(minutes);
 
     // Annonces : le palier le plus proche pas encore dit (« Dans 300 mètres, tournez… », puis la consigne)
     const paliers = profil === "pied" ? [100, 15] : (v || 0) > 25 ? [2000, 800, 60] : [1000, 300, 40];
@@ -580,8 +622,10 @@
     nav.dernierRecalcul = Date.now();
     messageGuidage("Nouvel itinéraire…", 0);
     try {
-      const t = await api(`/v1/carte/itineraire?de=${p[0]},${p[1]}&a=${arrivee.lat},${arrivee.lon}&profil=${profil}&plus_court=${court}`);
+      const via = nav.arrets.filter((a) => !a.passe).map((a) => `${a.lat},${a.lon}`).join(";");  // garder les recharges pas encore faites
+      const t = await api(`/v1/carte/itineraire?de=${p[0]},${p[1]}&a=${arrivee.lat},${arrivee.lon}&profil=${profil}&plus_court=${court}${via ? `&via=${via}` : ""}`);
       if (!nav) return;
+      if (dernierTrajet?.recharges) t.recharges = dernierTrajet.recharges;
       dernierTrajet = t;
       if (ligneTrajet) carte.removeLayer(ligneTrajet);
       ligneTrajet = L.geoJSON(t.geometrie, { style: { color: "#4fd1ff", weight: 6, opacity: .9 } }).addTo(carte);
@@ -599,8 +643,29 @@
     if (nav.simulation) clearInterval(nav.simulation);
   }
 
+  // « J'arrive » : à 5 min de la maison, Bêta prépare ce qui a été choisi dans Bêta home › Routines
+  async function proposerArrivee(minutes) {
+    nav.jarrive = true;
+    const a = config?.arrivee || {};
+    if (!a.choisis) return;
+    if (a.auto) return envoyerArrivee(minutes, true);
+    $("g-maison-texte").textContent = `🏠 Maison dans ${Math.max(1, Math.round(minutes))} min`;
+    $("g-maison").hidden = false;
+    $("g-jarrive").onclick = () => envoyerArrivee(minutes, false);
+    parler("Bientôt à la maison. Touchez « J'arrive » pour la préparer.");
+  }
+  async function envoyerArrivee(minutes, auto) {
+    $("g-maison").hidden = true;
+    try {
+      const r = await api("/v1/carte/arrivee", { method: "POST", body: JSON.stringify({ minutes, auto }) });
+      messageGuidage(r.faits.length ? `🏠 Préparé : ${r.faits.join(", ")}` : "🏠 Rien à préparer maintenant", 6);
+      if (r.faits.length) parler("La maison se prépare.");
+    } catch (err) { messageGuidage(`J'arrive : ${err.message}`, 6); }
+  }
+
   function arreterGuidage() {
     if (!nav) return;
+    $("g-maison").hidden = true;
     if (nav.suiviGps != null) navigator.geolocation.clearWatch(nav.suiviGps);
     if (nav.simulation) clearInterval(nav.simulation);
     if (nav.repere) carte.removeLayer(nav.repere);

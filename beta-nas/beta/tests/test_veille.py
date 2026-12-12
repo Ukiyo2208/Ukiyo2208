@@ -142,8 +142,22 @@ def test_coucher():
     m = v.coucher(app, _voiture(), _borne("Charging"), {"id": "r2"}, datetime(2026, 12, 9, 22, 31))
     assert m.titre == "🌙 Avant de dormir" and "Fenêtre cuisine" in m.message and "PAS verrouillée" in m.message
     assert [b["id"] for b in m.boutons] == ["lumieres:eteindre:tout"] and m.ouvrir == "alarme"
-    calme = v.coucher([{"id": "alarm_control_panel.v", "nom": "A", "etat": "armed_away", "attr": {}}], _voiture("locked"), None, None, forcer=True)
+    assert "pas branchée" not in m.message  # 25 % mais la borne charge
+    calme = v.coucher([{"id": "alarm_control_panel.v", "nom": "A", "etat": "armed_away", "attr": {}}], _voiture("locked", "80"), None, None, forcer=True)
     assert calme.titre == "🌙 Tout est en ordre pour la nuit" and not calme.boutons
+
+
+def test_coucher_plus_complet():
+    app = [{"id": "binary_sensor.fenetre_chambre", "nom": "Fenêtre chambre", "etat": "on", "piece_id": "chambre", "attr": {"device_class": "window"}},
+           {"id": "climate.radiateur_chambre", "nom": "Radiateur", "etat": "heat", "piece_id": "chambre", "attr": {"hvac_action": "heating"}}]
+    puissances = [{"id": "sensor.four_power", "nom": "Four", "watts": 2100, "general": False},
+                  {"id": "sensor.frigo_power", "nom": "Frigo", "watts": 400, "general": False},
+                  {"id": "sensor.linky_papp", "nom": "Linky", "watts": 3200, "general": True},
+                  {"id": "sensor.tv_power", "nom": "TV", "watts": 90, "general": False}]
+    m = veille.Veille().coucher(app, _voiture("locked", "22"), None, None, forcer=True, puissances=puissances)
+    assert "🔥 Chauffage allumé avec la fenêtre ouverte : Fenêtre chambre" in m.message
+    assert "⚡ Encore allumé : Four (2100 W)" in m.message and "Frigo" not in m.message and "TV" not in m.message
+    assert "🔋 Puma à 22 % et pas branchée" in m.message and m.titre == "🌙 Avant de dormir"
 
 
 def test_saisons():

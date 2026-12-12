@@ -31,6 +31,7 @@ from . import settings as cfg
 from . import cameras as cameras_
 from . import alertes as alertes_, android as android_, borne as borne_, commandes, confiance as confiance_, electricite as electricite_, modes as modes_, veille as veille_, energie as energie_, maison, nas, notifications
 from . import resume as resume_
+from . import routines as routines_
 from . import tarifs as tarifs_
 from . import pilotage as pilotage_
 from . import aiguillage, carte as carte_, https_local, direct as direct_, mammouth as mammouth_, ocpp_serveur
@@ -749,7 +750,8 @@ async def _veiller(maintenant: datetime | None = None) -> None:
     _envoyer(w.suivre_charge(b, batterie))
     _envoyer(w.voiture_verrou(v, personnes, maintenant))
     _envoyer(w.rappel_charge(v, b, modes.vacances, maintenant))
-    _envoyer(w.coucher(appareils, v, b, _bouton_alarme(), maintenant))
+    _envoyer(w.coucher(appareils, v, b, _bouton_alarme(), maintenant, puissances=_puissances(appareils)))
+    await _routines_veille(donnees, appareils, personnes, maintenant)
     if v and (v.get("champs") or {}).get("demarrage"):
         outil = await _outil_du_jour()
         _envoyer(w.prechauffage(v, outil.get("events") or [], veille_._nombre((donnees.get("meteo") or {}).get("temperature")),
@@ -757,6 +759,65 @@ async def _veiller(maintenant: datetime | None = None) -> None:
     if modes.vacances:
         await _services_ha(modes.simulation(appareils, maintenant))
         _envoyer(w.resume_vacances(appareils, personnes, (_energie_cache.get("valeur") or {}).get("resume", {}).get("aujourdhui"), maintenant))
+
+
+# ---------------------------------------------------------------- routines : appareils oubliés, volets, rapport du mois
+def _routines() -> routines_.Routines:
+    if "routines" not in etat:
+        etat["routines"] = routines_.Routines.charger(Path(etat["settings"].donnees) / "routines.json")
+    return etat["routines"]
+
+
+async def _routines_veille(donnees: dict, appareils: list[dict], personnes: list[dict], maintenant: datetime | None = None) -> None:
+    r = _routines()
+    for o in r.oublis(_puissances(appareils), appareils, veille_.maison_vide(personnes), maintenant.timestamp() if maintenant else None):
+        boutons = []
+        if o["interrupteur"]:
+            r.coupables.add(o["interrupteur"])
+            boutons.append({"id": f"couper:{o['interrupteur']}", "titre": "⏻ Couper"})
+        quand = "alors que personne n'est à la maison" if o["vide"] else "à cette heure-ci"
+        _envoyer(veille_.Message(f"oubli:{o['id']}", f"🔥 {o['nom']} encore allumé",
+                                 f"{o['nom']} tire {o['watts']} W depuis {o['minutes']} min, {quand}.", boutons, niveau="attention"))
+    dom = donnees.get("domicile") or {}
+    appels, phrases = r.volets(appareils, dom.get("lat"), dom.get("lon"), veille_._nombre((donnees.get("meteo") or {}).get("temperature")),
+                               _modes().saison(maintenant), maintenant)
+    if appels:
+        await _services_ha(appels)
+        _envoyer(veille_.Message("volets", "🪟 Volets selon le soleil", "\n".join(phrases)))
+    await _rapport_mensuel(appareils, maintenant)
+
+
+async def _rapport_mensuel(appareils: list[dict], maintenant: datetime | None = None, forcer: bool = False) -> str | None:
+    """Le 1er du mois à partir de 9 h : le bilan du mois écoulé (consommation, coût, recharges, pic, heures creuses)."""
+    r, quand = _routines(), maintenant or datetime.now()
+    debut_mois = quand.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    fin_avant = debut_mois - timedelta(days=1)
+    mois = fin_avant.strftime("%Y-%m")
+    if not forcer:
+        if not r.reglages.rapport_mois or quand.day != 1 or quand.hour < 9 or r.dernier_rapport == mois:
+            return None
+        r.dernier_rapport = mois
+        r.enregistrer()
+    debut_avant = (fin_avant.replace(day=1) - timedelta(days=1)).replace(day=1)
+    conso = conso_avant = None
+    try:
+        capteurs, _ = energie_.capteurs(appareils, tous=True, general=etat["settings"].compteur_general)
+        stats = await etat["routeur"].ha.statistiques([c["id"] for c in capteurs], debut_avant.astimezone().isoformat(),
+                                                      "hour" if _tarif().mode == "hphc" else "day")
+        conso = energie_.bilan(appareils, stats, _tarif(), fin_avant.date().isoformat(), etat["settings"].compteur_general)["resume"]["mois"]
+        dernier_avant = (fin_avant.replace(day=1) - timedelta(days=1)).date().isoformat()
+        conso_avant = energie_.bilan(appareils, stats, _tarif(), dernier_avant, etat["settings"].compteur_general)["resume"]["mois"]
+    except Exception as e:  # noqa: BLE001
+        log.info("Rapport du mois : statistiques indisponibles (%s)", e)
+    charges = [c for c in _veille().charges if datetime.fromtimestamp(c["fin"]).strftime("%Y-%m") == mois]
+    elec = _electricite()
+    pics = [(j, p) for j, p in elec.pics.items() if j.startswith(mois)]
+    pic = max(({"jour": j, "w": p["w"]} for j, p in pics), key=lambda p: p["w"], default=None)
+    texte = routines_.rapport_du_mois(mois, conso if conso and conso.get("kwh") else None, conso_avant, charges, pic,
+                                      elec.reglages.kva or 0, _tarif().mode == "hphc")
+    if not forcer:
+        _envoyer(veille_.Message("rapport_mois", "📊 Le mois à la maison", texte))
+    return texte
 
 
 # ---------------------------------------------------------------- borne de recharge (OCPP) : accord avant la charge
@@ -805,7 +866,7 @@ async def _commander_borne(accepter: bool) -> str:
 
 # Alarme et voiture n'y sont pas : elles ne se commandent que sur la tablette de la maison (exiger_tablette).
 BOUTONS = re.compile(r"^(charge:(oui|non):[0-9a-f]{8}|lumieres:allumer:[a-z0-9_]{1,60}|lumieres:eteindre:tout|"
-                     r"camera:taire:camera\.[a-z0-9_]{1,80})$")
+                     r"camera:taire:camera\.[a-z0-9_]{1,80}|couper:switch\.[a-z0-9_]{1,80})$")
 SENSIBLES = re.compile(r"^(voiture:|alarme:|android:)")
 
 
@@ -855,6 +916,14 @@ async def _autre_bouton(ident: str, par: str) -> str:
             if ids:
                 await ha.service("light", "turn_off", {"entity_id": ids})
             return f"💡 {len(ids)} lumière{'s' if len(ids) > 1 else ''} éteinte{'s' if len(ids) > 1 else ''}."
+        if ident.startswith("couper:"):
+            prise = ident.removeprefix("couper:")
+            if prise not in _routines().coupables:  # seulement la prise d'un appareil oublié signalé par Bêta
+                raise HTTPException(status_code=403, detail="Cette prise n'a pas été signalée comme oubliée.")
+            await ha.service("switch", "turn_off", {"entity_id": prise})
+            _routines().coupables.discard(prise)
+            nom = next((a.get("nom", prise) for a in appareils if a["id"] == prise), prise)
+            return f"⏻ {nom} coupé."
         if ident.startswith("camera:taire:"):
             _veille().taire(ident.removeprefix("camera:taire:"), 60)
             return "🔕 Plus de message de cette caméra pendant 1 h."
@@ -1274,7 +1343,9 @@ async def carte_nas():
 @app.get("/v1/carte/config", dependencies=[Depends(verifier_jeton)])
 async def carte_config():
     """Fonds de carte (IGN), style vectoriel pour l'appli iOS, et quelles sources sont actives."""
-    return _carte().config() | {"https_port": etat["settings"].https_port}
+    r = _routines().reglages
+    return _carte().config() | {"https_port": etat["settings"].https_port,
+                                "arrivee": {"choisis": len(r.arrivee), "auto": r.arrivee_auto}}
 
 
 @app.get("/v1/carte/positions", dependencies=[Depends(verifier_jeton)])
@@ -1489,7 +1560,7 @@ async def resume_coucher(envoyer: bool = False):
     """Le tour de la maison (ouvertures, alarme, voiture, lumières) maintenant ; envoyer=1 : aussi sur Discord."""
     donnees = await _maison_brute()
     m = _veille().coucher(donnees.get("appareils", []), maison.voiture(donnees.get("voiture", []), etat["settings"].voiture_nom),
-                          _borne(), _bouton_alarme(), forcer=True)
+                          _borne(), _bouton_alarme(), forcer=True, puissances=_puissances(donnees.get("appareils", [])))
     if envoyer:
         _envoyer(m)
     return {"titre": m.titre, "message": m.message, "boutons": m.boutons}
@@ -2435,6 +2506,135 @@ async def abonnement_regler(r: ReglageAbonnement):
         if b and b["entites"].get("courant"):
             await _services_ha([("number", "set_value", {"entity_id": b["entites"]["courant"], "value": etat["settings"].borne_courant_max})])
     return await _etat_abonnement()
+
+
+class ReglageRoutines(BaseModel):
+    oublis: bool | None = None
+    oublis_minutes: int | None = None
+    volets_auto: bool | None = None
+    volets_temperature: float | str | None = None
+    volets_position: int | None = None
+    orientations: dict | None = None
+    arrivee: list[str] | None = None
+    arrivee_auto: bool | None = None
+    arrivee_lumieres_nuit: bool | None = None
+    rapport_mois: bool | None = None
+
+
+async def _etat_routines() -> dict:
+    r, donnees = _routines(), await _maison_brute()
+    appareils = donnees.get("appareils", [])
+    dom = donnees.get("domicile") or {}
+    soleil = routines_.soleil(dom["lat"], dom["lon"]) if dom.get("lat") is not None else None
+    volets = [{"id": a["id"], "nom": a.get("nom", a["id"]), "piece": a.get("piece", ""),
+               "position": (a.get("attr") or {}).get("current_position"), "orientation": r.reglages.orientations.get(a["id"], ""),
+               "ferme_par_beta": a["id"] in r.volets_fermes}
+              for a in appareils if a["id"].startswith("cover.") and not routines_.volet_interdit(a) and not a.get("technique")]
+    return {"reglages": dataclasses.asdict(r.reglages), "volets": volets, "orientations": list(routines_.ORIENTATIONS),
+            "soleil": {"hauteur": soleil[0], "azimut": soleil[1]} if soleil else None,
+            "temperature": veille_._nombre((donnees.get("meteo") or {}).get("temperature")), "saison": _modes().saison(),
+            "candidats_arrivee": routines_.candidats_arrivee(appareils), "domicile": bool(dom.get("lat") is not None)}
+
+
+@app.get("/v1/routines", dependencies=[Depends(verifier_jeton)])
+async def routines_etat():
+    """Appareils oubliés, volets selon le soleil, « J'arrive », rapport du mois."""
+    return await _etat_routines()
+
+
+@app.put("/v1/routines", dependencies=[Depends(verifier_jeton)])
+async def routines_regler(r: ReglageRoutines):
+    """Réglé d'un clic dans Bêta home : c'est ce clic qui autorise Bêta à fermer et rouvrir les volets choisis
+    tout seul (jamais porte de garage, portail ni portes)."""
+    try:
+        _routines().regler(r.model_dump(), (await _maison_brute()).get("appareils", []))
+    except (ValueError, TypeError) as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return await _etat_routines()
+
+
+@app.get("/v1/routines/rapport", dependencies=[Depends(verifier_jeton)])
+async def routines_rapport(envoyer: bool = False):
+    """Le rapport du mois écoulé, tout de suite (envoyer=1 : aussi sur Discord)."""
+    texte = await _rapport_mensuel((await _maison_brute()).get("appareils", []), forcer=True)
+    if envoyer:
+        _envoyer(veille_.Message("rapport_mois", "📊 Le mois à la maison", texte))
+    return {"texte": texte}
+
+
+class Arrivee(BaseModel):
+    minutes: float | None = None
+    auto: bool = False  # déclenché par le guidage, sans bouton touché
+
+
+@app.post("/v1/carte/arrivee", dependencies=[Depends(verifier_jeton)])
+async def carte_arrivee(a: Arrivee):
+    """« J'arrive » : allume ce qui a été choisi dans Bêta home (lumières, chauffage, scène…), jamais l'alarme,
+    les serrures, le garage ni le portail."""
+    r = _routines()
+    if a.auto and not r.reglages.arrivee_auto:
+        raise HTTPException(status_code=403, detail="« J'arrive » automatique désactivé dans Bêta home")
+    if not r.reglages.arrivee:
+        raise HTTPException(status_code=400, detail="Choisis d'abord quoi préparer dans Bêta home › Options › J'arrive")
+    donnees = await _maison_brute()
+    dom = donnees.get("domicile") or {}
+    nuit = routines_.soleil(dom["lat"], dom["lon"])[0] < 3 if dom.get("lat") is not None else True
+    appels = []
+    for appel in routines_.appels_arrivee(r.reglages.arrivee, donnees.get("appareils", []), nuit, r.reglages.arrivee_lumieres_nuit):
+        try:
+            _refus_saison(appel[2]["entity_id"], appel[1], appel[2])
+            appels.append(appel)
+        except maison.ActionRefusee:
+            pass
+    await _services_ha(appels)
+    noms = {x["id"]: x.get("nom", x["id"]) for x in donnees.get("appareils", [])}
+    faits = [noms.get(c[2]["entity_id"], c[2]["entity_id"]) for c in appels]
+    if faits:
+        dans = f" (arrivée dans {round(a.minutes)} min)" if a.minutes else ""
+        _envoyer(veille_.Message("arrivee", "🏠 J'arrive", "Préparé" + dans + " : " + ", ".join(faits)))
+    return {"faits": faits, "nuit": nuit}
+
+
+@app.get("/v1/carte/trajet", dependencies=[Depends(verifier_jeton)])
+async def carte_trajet(de: str, a: str, via: str = "", batterie: float | None = None, autonomie: float = 400,
+                       reserve: float = 10, cible: float = 80):
+    """Trajet en voiture électrique avec les arrêts recharge (bornes rapides ≥ 50 kW). Sans « batterie » :
+    celle de la voiture lue dans Home Assistant."""
+    if batterie is None:
+        donnees = await _maison_brute()
+        v = maison.voiture(donnees.get("voiture", []), etat["settings"].voiture_nom)
+        batterie = veille_._nombre(((v or {}).get("champs", {}).get("batterie") or {}).get("etat"))
+        if batterie is None:
+            raise HTTPException(status_code=400, detail="Batterie de la voiture inconnue : indique-la")
+    try:
+        etapes = [carte_.point(de)] + [carte_.point(x) for x in via.split(";") if x.strip()] + [carte_.point(a)]
+        return await _carte().trajet_recharges(etapes, batterie, autonomie, reserve, cible)
+    except (carte_.ErreurCarte, httpx.HTTPError, ValueError) as e:
+        raise _erreur_carte(e) from e
+
+
+@app.get("/v1/siri", dependencies=[Depends(verifier_jeton)], response_class=PlainTextResponse)
+async def siri_get(q: str):
+    """Pour un raccourci Siri : la question en texte, la réponse de Bêta en texte (Siri la lit)."""
+    return await _siri(q)
+
+
+@app.post("/v1/siri", dependencies=[Depends(verifier_jeton)], response_class=PlainTextResponse)
+async def siri_post(request: Request):
+    try:
+        corps = await request.json()
+        texte = corps.get("texte") or corps.get("q") or "" if isinstance(corps, dict) else str(corps)
+    except ValueError:
+        texte = (await request.body()).decode("utf-8", "replace")
+    return await _siri(texte)
+
+
+async def _siri(texte: str) -> str:
+    texte = (texte or "").strip()[:500]
+    if not texte:
+        raise HTTPException(status_code=400, detail="Rien entendu")
+    r = await _repondre(texte, False, time.monotonic(), None, personne=None, confiance=1.0, mode=None)
+    return r.reponse or "C'est fait."
 
 
 @app.get("/v1/energie", dependencies=[Depends(verifier_jeton)])

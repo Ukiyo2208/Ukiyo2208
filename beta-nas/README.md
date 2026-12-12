@@ -412,7 +412,34 @@ l'appli (raccourci iPhone ou appli Android, voir plus bas).
   de sonnette (Reolink, UniFi Protect…).
 - **Voiture pas verrouillée** la nuit (22 h – 6 h) ou quand tout le monde est parti.
 - **Coucher** (`COUCHER_HEURE`, ou « tout est fermé ? » / `/coucher`) : portes et fenêtres ouvertes, alarme, voiture,
-  lumières encore allumées, charge ; bouton « Tout éteindre ».
+  lumières encore allumées, charge, **chauffage allumé avec une fenêtre ouverte**, **appareils qui tirent encore
+  plus de 300 W** (sauf frigo, congélateur, box, borne, ballon…) et **voiture sous 30 % pas branchée** ; bouton « Tout éteindre ».
+- **Appareils oubliés** : four, plaque, cuisinière, fer à repasser, lisseur, friteuse, radiateur d'appoint… (d'après
+  le nom de leur capteur de puissance) qui tirent plus de 150 W depuis 20 min (réglable) quand personne n'est à la
+  maison ou après 23 h : un message, avec un bouton **« ⏻ Couper »** si l'appareil est branché sur une prise
+  connectée du même appareil Home Assistant (le bouton ne peut éteindre que cette prise-là).
+- **Rapport du mois**, le 1er à 9 h : consommation et coût du mois écoulé (comparés au mois d'avant), part en heures
+  creuses, production solaire, recharges (kWh, €, % de batterie, économie des heures creuses) et pic de puissance.
+
+### Routines (Bêta home › ⋯ Options › Routines)
+
+- **Volets selon le soleil** : pour chaque volet, choisis le côté de la maison (Sud, Ouest…). Une fois l'option
+  activée (ce clic est ton accord, Bêta ne demande plus ensuite), l'été et au-dessus de la température choisie
+  (24 °C par défaut, météo de Home Assistant), Bêta ferme les volets de la façade au soleil (position du soleil
+  calculée sur le NAS d'après la position de la maison) et les rouvre à leur position d'avant quand le soleil est
+  passé, avec un message. Il ne rouvre que ceux qu'il a fermés et pas un volet bougé à la main entre-temps. Porte
+  de garage, portail et portes ne sont jamais commandés (ni proposés).
+- **Appareils oubliés** : marche / arrêt et durée.
+- **J'arrive** (Bêta Map) : choisis ce qui s'allume quand tu rentres (lumières, chauffage, scène, script… jamais
+  l'alarme, les serrures, le garage ni le portail ; lumières seulement la nuit si tu veux). Pendant un guidage vers la
+  maison, à 5 min de l'arrivée, un bouton **« J'arrive »** s'affiche ; ou Bêta le fait tout seul si tu l'as activé.
+- **Rapport du mois** : marche / arrêt, et « Voir le mois dernier ».
+- **Dis Siri, Bêta** : la marche à suivre pour créer le raccourci iPhone (Dicter le texte → `POST /v1/siri` avec
+  `{"texte": …}` et l'en-tête `Authorization: Bearer <BETA_TOKEN>` → Énoncer le texte). Siri répond avec la réponse de
+  Bêta. Alarme et voiture restent réservées à la tablette de la maison.
+
+Réglages et état dans `data/beta/routines.json`. API : `GET`/`PUT /v1/routines`, `GET /v1/routines/rapport?envoyer=1`,
+`POST /v1/carte/arrivee`, `GET /v1/siri?q=…` ou `POST /v1/siri` (réponse en texte brut).
 - **Préchauffage** : 15 min avant de partir au prochain rendez-vous de l'agenda (Bêta Tool ; heure du rendez-vous
   moins `VOITURE_TRAJET`), s'il fait moins de 5 °C (hors été) ou plus de 27 °C (hors hiver), un message propose
   de préchauffer (sur la tablette, ou dans FordPass).
@@ -594,6 +621,7 @@ Une source qui ne répond pas est signalée sous la liste, les autres continuent
 | `GET /v1/carte/positions` | maison, personnes (téléphones), voiture |
 | `GET /v1/carte/recherche?q=…&pres=lat,lon` | adresses, lieux, entreprises |
 | `GET /v1/carte/itineraire?de=lat,lon&a=lat,lon&via=lat,lon;…&profil=voiture\|pied&plus_court=0` | trajet (GeoJSON), km, minutes, consignes, liens GPS |
+| `GET /v1/carte/trajet?de=…&a=…&batterie=60&autonomie=400&reserve=10&cible=80` | trajet en voiture électrique avec les arrêts recharge (bornes ≥ 50 kW) |
 | `GET /v1/carte/bornes?pres=lat,lon&rayon=5` | bornes, puissance, prises, points libres (Google) |
 | `GET /v1/carte/carburants?pres=lat,lon&rayon=5&carburant=gazole` | stations et prix (gazole, e10, sp95, sp98, e85, gplc) |
 | `POST /v1/carte/envoyer` | `{"nom", "lat", "lon", "km", "minutes"}` : la destination en notification sur le téléphone |
@@ -610,6 +638,13 @@ La voix française du téléphone annonce chaque manœuvre (« Dans 300 mètres,
 tourner ; paliers plus longs sur voie rapide, plus courts à pied) et l'arrivée ; 🔊 coupe la voix. Si tu sors du
 trajet, Bêta recalcule tout seul depuis ta position (« Nouvel itinéraire »). L'écran reste allumé pendant le guidage.
 Glisser la carte arrête de la suivre ; ◎ la recentre.
+
+**Voiture électrique** : coche « ⚡ prévoir les recharges » (onglet Trajet), avec la batterie au départ (vide = celle
+de la voiture lue dans Home Assistant) et l'autonomie à 100 % (gardée sur le téléphone). Si la batterie ne suffit pas
+(10 % de marge), Bêta cherche des bornes rapides (50 kW et plus) le long du trajet, à portée, en préférant celles qui
+ont des points libres en direct (avec `GOOGLE_PLACES_KEY`) et les plus puissantes, puis ajoute les arrêts au trajet :
+pour chacun, batterie à l'arrivée, recharge jusqu'à 80 % et durée estimée. Pendant le guidage, un recalcul garde les
+recharges pas encore faites.
 
 Le GPS n'est donné par les navigateurs qu'aux pages en **https**. Bêta sert donc aussi
 `https://IP_DU_NAS:8443/carte/` avec un certificat créé sur le NAS (autorité « Bêta maison », dans `data/beta/https`,

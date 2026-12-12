@@ -26,6 +26,8 @@ ENTREE = re.compile(r"porte|entr[ée]e|sonnette|doorbell|portail|portillon|front
 DEHORS = re.compile(r"ext|jardin|terrasse|dehors|fa[cç]ade|portail|all[ée]e|parking|cour\b|garage|rue|front|outdoor|garden|yard", re.I)
 OUVERTURES = {"door": "porte", "window": "fenêtre", "garage_door": "porte de garage", "opening": "ouverture"}
 VERROUILLE = re.compile(r"^lock|verrouill", re.I)
+TOUJOURS_ALLUMES = re.compile(r"frigo|r[ée]frig|cong[ée]l|fridge|freezer|box|routeur|nas\b|serveur|server|borne|wallbox|charger|"
+                              r"ballon|chauffe.?eau|pompe|vmc|aquarium|g[ée]n[ée]ral|compteur|linky|total", re.I)
 SILENCE_CAMERA = 10 * 60
 COURANT_MIN = 6
 TENSION = 230
@@ -472,7 +474,7 @@ class Veille:
 
     # ------------------------------------------------------------ coucher et vacances
     def coucher(self, appareils: list[dict], voiture: dict | None, borne: dict | None, bouton_alarme: dict | None,
-                maintenant: datetime | None = None, forcer: bool = False) -> Message | None:
+                maintenant: datetime | None = None, forcer: bool = False, puissances: list[dict] | None = None) -> Message | None:
         """Le tour de la maison avant de dormir, avec les boutons pour corriger."""
         maintenant = maintenant or datetime.now()
         if not forcer and (not self._a_l_heure(self.heure_coucher, maintenant)
@@ -485,6 +487,25 @@ class Veille:
                    and (a.get("attr") or {}).get("device_class") in ("garage", "gate")]
         if ouvertes or garages:
             lignes.append("🚪 Ouvert : " + ", ".join(ouvertes + garages))
+        chauffe = [a for a in appareils if a["id"].startswith("climate.") and (a.get("etat") in ("heat", "heat_cool", "auto")
+                   and (a.get("attr") or {}).get("hvac_action") in (None, "heating", "preheating"))]
+        fenetres = [a for a in appareils if a["id"].startswith("binary_sensor.") and a.get("etat") == "on"
+                    and (a.get("attr") or {}).get("device_class") in ("window", "opening") and not a.get("technique")]
+        if chauffe and fenetres:
+            pieces = {a.get("piece_id") for a in chauffe}
+            memes = [f["nom"] for f in fenetres if f.get("piece_id") in pieces] or [f["nom"] for f in fenetres]
+            lignes.append("🔥 Chauffage allumé avec la fenêtre ouverte : " + ", ".join(memes[:4]))
+        allumes = [p for p in (puissances or []) if not p.get("general") and p.get("watts", 0) >= 300
+                   and not TOUJOURS_ALLUMES.search(f"{p['id']} {p.get('nom', '')}")]
+        if allumes:
+            lignes.append("⚡ Encore allumé : " + ", ".join(f"{p['nom']} ({p['watts']} W)"
+                                                         for p in sorted(allumes, key=lambda p: -p["watts"])[:4]))
+        champs = (voiture or {}).get("champs") or {}
+        pct = _nombre((champs.get("batterie") or {}).get("etat"))
+        position = (champs.get("position") or {}).get("etat")
+        pas_branchee = pct is not None and pct < 30 and position in (None, "home") and not (borne and borne.get("branchee"))
+        if pas_branchee:
+            lignes.append(f"🔋 {voiture['nom']} à {pct:.0f} % et pas branchée")
         alarme = next((a for a in appareils if a["id"].startswith("alarm_control_panel.")), None)
         if alarme:
             armee = str(alarme.get("etat")).startswith("armed")
@@ -504,7 +525,7 @@ class Veille:
             lignes.append(f"💡 {len(lumieres)} lumière{'s' if len(lumieres) > 1 else ''} allumée{'s' if len(lumieres) > 1 else ''} : "
                           + ", ".join(a["nom"] for a in lumieres[:6]))
             boutons.append({"id": "lumieres:eteindre:tout", "titre": "💡 Tout éteindre"})
-        tout_va = not (ouvertes or garages or boutons or ouvrir)
+        tout_va = not (ouvertes or garages or boutons or ouvrir or allumes or pas_branchee or (chauffe and fenetres))
         return Message("coucher", "🌙 " + ("Tout est en ordre pour la nuit" if tout_va else "Avant de dormir"),
                        "\n".join(lignes) or "Rien à signaler.", boutons, ouvrir=ouvrir[0] if ouvrir else "")
 

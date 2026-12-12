@@ -292,6 +292,60 @@ class Carte:
                 "profil": profil, "consignes": consignes, "liens": liens_navigation(*dest), "source": "IGN Géoplateforme"}
 
     # ------------------------------------------------------------ bornes de recharge
+    async def trajet_recharges(self, etapes: list[tuple[float, float]], batterie: float, autonomie_km: float,
+                               reserve: float = 10, cible: float = 80, kw_min: float = 50) -> dict:
+        """Itinéraire voiture électrique : s'il faut recharger en route, Bêta choisit des bornes rapides (≥ kw_min)
+        à portée, en gardant `reserve` % de marge, et recharge jusqu'à `cible` %. Dispo en direct si Google est réglé."""
+        if not (1 <= batterie <= 100 and 50 <= autonomie_km <= 1200 and 0 <= reserve < cible <= 100):
+            raise ErreurCarte("Batterie (1-100 %) ou autonomie (50-1200 km) invalide")
+        trajet = await self.itineraire(etapes, "voiture")
+        coords = [(lat, lon) for lon, lat in (trajet.get("geometrie") or {}).get("coordinates", [])]
+        total = trajet.get("km") or 0
+        cumul = [0.0]
+        for a, b in zip(coords, coords[1:]):
+            cumul.append(cumul[-1] + distance_km(a, b))
+        echelle = total / cumul[-1] if len(coords) > 1 and cumul[-1] else 1
+        cumul = [c * echelle for c in cumul]
+        km_par_pct = autonomie_km / 100
+        arrets, position, charge = [], 0.0, batterie
+        while total - position > (charge - reserve) * km_par_pct:
+            if len(arrets) >= min(6, 12 - len(etapes)):
+                raise ErreurCarte("Trajet trop long pour planifier les recharges : ajoute une étape")
+            portee = (charge - reserve) * km_par_pct
+            choix = None
+            for part in (0.85, 0.65, 0.45):
+                d = position + portee * part
+                if d <= position + 5:
+                    break
+                lieu = coords[min(range(len(cumul)), key=lambda i: abs(cumul[i] - d))]
+                try:
+                    trouvees = (await self.bornes(lieu, 12)).get("bornes", [])
+                except ErreurCarte:
+                    trouvees = []
+                rapides = [b for b in trouvees if (b.get("kw_max") or 0) >= kw_min and b.get("disponibles") != 0]
+                if rapides:
+                    choix = max(rapides, key=lambda b: ((b.get("disponibles") or 0) > 0, min(b.get("kw_max") or 0, 150),
+                                                        -b["distance_km"]))
+                    choix = {**choix, "km": round(d), "detour_km": round(choix["distance_km"], 1)}
+                    break
+            if not choix:
+                raise ErreurCarte("Aucune borne rapide trouvée à portée : essaie avec plus de batterie au départ")
+            arrivee = max(reserve, charge - (choix["km"] - position + choix["detour_km"]) / km_par_pct)
+            kwh = (cible - arrivee) / 100 * autonomie_km * 0.17  # ≈ 17 kWh / 100 km
+            choix.update(batterie_arrivee=round(arrivee), recharge_a=round(cible),
+                         minutes=round(kwh / max(20, min(choix.get("kw_max") or 50, 120) * 0.8) * 60))
+            arrets.append(choix)
+            position, charge = choix["km"], cible
+        if arrets:
+            def km_de(p):  # où tombe une étape le long du trajet
+                return cumul[min(range(len(coords)), key=lambda i: distance_km(coords[i], p))] if coords else 0
+            vias = sorted([(km_de(p), p) for p in etapes[1:-1]] + [(b["km"], (b["lat"], b["lon"])) for b in arrets])
+            trajet = await self.itineraire([etapes[0], *[p for _, p in vias], etapes[-1]], "voiture")
+        arrivee_pct = charge - (total - position) / km_par_pct
+        trajet["recharges"] = {"arrets": arrets, "batterie_depart": round(batterie), "batterie_arrivee": round(max(0, arrivee_pct)),
+                               "minutes_recharge": sum(b["minutes"] for b in arrets), "autonomie_km": round(autonomie_km)}
+        return trajet
+
     async def bornes(self, centre: tuple[float, float], rayon_km: float = 5) -> dict:
         rayon_km = max(0.5, min(rayon_km, 30))
         taches = {"irve": self._bornes_irve(centre, rayon_km)}
