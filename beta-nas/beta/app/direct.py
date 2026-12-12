@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import colorsys
 import hashlib
 import hmac
 import json
@@ -239,30 +240,36 @@ def _hex_vers_xy(h: str) -> list[float]:
 
 class Elgato(Pilote):
     cle, nom = "elgato", "Elgato Light"
-    champs = [{"id": "ips", "nom": "Adresses IP des lampes", "requis": True, "aide": "séparées par des virgules"}]
-    etapes = ["Dans Elgato Control Center : (⚙) de la lampe › note son adresse IP.",
-              "Donne-lui une IP fixe dans ta box (bail DHCP), sinon elle peut changer.",
-              "Écris les IP ici : rien d'autre, ces lampes n'ont pas de mot de passe."]
+    champs = [{"id": "ips", "nom": "Adresses IP des lampes", "requis": True, "liste": True,
+               "aide": "une adresse par ligne, ex :\n192.168.68.50\n192.168.68.51"}]
+    etapes = ["Dans Elgato Control Center : (⚙) de chaque lampe › note son adresse IP.",
+              "Donne à chacune une IP fixe dans ta box (bail DHCP), sinon elles peuvent changer.",
+              "Écris toutes les IP ici, une par ligne : rien d'autre, ces lampes n'ont pas de mot de passe."]
+
+    async def _lampe(self, ip: str) -> dict:
+        try:
+            l, info = await asyncio.gather(self.http.get(f"http://{ip}:9123/elgato/lights", timeout=4),
+                                           self.http.get(f"http://{ip}:9123/elgato/accessory-info", timeout=4))
+            st = (_ok(l, "La lampe").json().get("lights") or [{}])[0]
+            info = info.json() if info.status_code == 200 else {}
+        except (httpx.HTTPError, ValueError):
+            return appareil(ip, f"Lampe {ip}", "lumière", [lecture("joignable", "Joignable", False)], hors_ligne=True)
+        ctl = [controle("on", "Allumée", "bascule", bool(st.get("on"))),
+               controle("luminosite", "Luminosité", "niveau", st.get("brightness"), min=3, max=100, unite="%")]
+        if "hue" in st:  # Light Strip : couleur
+            r, g, b = (round(x * 255) for x in colorsys.hsv_to_rgb(st.get("hue", 0) / 360, st.get("saturation", 0) / 100, 1))
+            ctl.append(controle("couleur", "Couleur", "couleur", "#%02x%02x%02x" % (r, g, b)))
+        if st.get("temperature"):
+            ctl.append(controle("temperature", "Blanc (chaud → froid)", "niveau", round(1e6 / st["temperature"]), min=2900, max=7000, unite="K"))
+        return appareil(ip, info.get("displayName") or info.get("productName") or f"Lampe {ip}", "lumière", ctl,
+                        {"lumiere": st, "info": info}, modele=info.get("productName"))
 
     async def appareils(self) -> list[dict]:
-        sortie = []
-        for ip in _liste(self.conf.get("ips", "")):
-            try:
-                l = _ok(await self.http.get(f"http://{ip}:9123/elgato/lights"), "La lampe")
-                info = (await self.http.get(f"http://{ip}:9123/elgato/accessory-info")).json()
-            except httpx.HTTPError:
-                sortie.append(appareil(ip, f"Lampe {ip}", "lumière", [lecture("joignable", "Joignable", False)]))
-                continue
-            st = (l.json().get("lights") or [{}])[0]
-            sortie.append(appareil(ip, info.get("displayName") or info.get("productName") or ip, "lumière", [
-                controle("on", "Allumée", "bascule", bool(st.get("on"))),
-                controle("luminosite", "Luminosité", "niveau", st.get("brightness"), min=3, max=100, unite="%"),
-                controle("temperature", "Blanc (chaud → froid)", "niveau", round(1e6 / st["temperature"]) if st.get("temperature") else None,
-                         min=2900, max=7000, unite="K"),
-            ], {"lumiere": st, "info": info}, modele=info.get("productName")))
-        return sortie
+        return list(await asyncio.gather(*(self._lampe(ip) for ip in _liste(self.conf.get("ips", "")))))
 
     async def commander(self, appareil_id, controle_id, valeur):
+        if appareil_id not in _liste(self.conf.get("ips", "")):
+            raise ErreurPilote("Lampe inconnue")
         l: dict[str, Any] = {}
         if controle_id == "on":
             l["on"] = 1 if valeur else 0
@@ -270,6 +277,9 @@ class Elgato(Pilote):
             l.update(on=1, brightness=int(valeur))
         elif controle_id == "temperature":
             l.update(on=1, temperature=max(143, min(344, round(1e6 / float(valeur)))))
+        elif controle_id == "couleur":
+            h, s, _ = colorsys.rgb_to_hsv(*(x / 255 for x in _hex_vers_rgb(valeur)))
+            l.update(on=1, hue=round(h * 360), saturation=round(s * 100))
         _ok(await self.http.put(f"http://{appareil_id}:9123/elgato/lights", json={"numberOfLights": 1, "lights": [l]}), "La lampe")
 
 
@@ -277,7 +287,7 @@ class Elgato(Pilote):
 
 class Govee(Pilote):
     cle, nom = "govee", "Govee (local)"
-    champs = [{"id": "ips", "nom": "Adresses IP des lampes", "requis": True, "aide": "séparées par des virgules"}]
+    champs = [{"id": "ips", "nom": "Adresses IP des lampes", "requis": True, "liste": True, "aide": "une adresse par ligne"}]
     etapes = ["Dans l'appli Govee Home › la lampe › ⚙ : active « LAN Control » (pas sur tous les modèles).",
               "Note l'IP de la lampe dans ta box, et donne-lui une IP fixe.",
               "Écris les IP ici. Pour lire l'état, le port UDP 4002 du NAS doit être ouvert vers Bêta (docker-compose)."]
@@ -885,7 +895,7 @@ def paquet_magique(mac: str) -> bytes:
 
 class WakeOnLan(Pilote):
     cle, nom = "wol", "Wake on LAN"
-    champs = [{"id": "machines", "nom": "Machines", "requis": True, "aide": "Nom=AA:BB:CC:DD:EE:FF, une par ligne ou séparées par des virgules"},
+    champs = [{"id": "machines", "nom": "Machines", "requis": True, "liste": True, "aide": "une par ligne : Nom=AA:BB:CC:DD:EE:FF"},
               {"id": "diffusion", "nom": "Adresse de diffusion", "aide": "ex : 192.168.1.255 (défaut 255.255.255.255)"}]
     etapes = ["Sur le PC : BIOS › Wake on LAN activé, et dans Windows › carte réseau › Gestion de l'alimentation : « autoriser à sortir de veille ».",
               "Note l'adresse MAC (ipconfig /all › « Adresse physique »).",

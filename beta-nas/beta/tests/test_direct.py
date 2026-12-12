@@ -55,6 +55,32 @@ def test_hue_association_lecture_et_commande(tmp_path):
         asyncio.run(p.commander("hue", "1", "joignable", False))
 
 
+def test_elgato_plusieurs_lampes_une_par_ligne(tmp_path):
+    vu = []
+
+    def gestion(req):
+        ip = req.url.host
+        vu.append((req.method, ip, req.content))
+        if ip == "192.168.68.52":
+            raise httpx.ConnectError("injoignable")
+        if req.url.path.endswith("/accessory-info"):
+            return httpx.Response(200, json={"displayName": f"Lampe {ip[-2:]}", "productName": "Elgato Key Light"})
+        if req.method == "GET" and ip == "192.168.68.51":  # Light Strip : couleur, pas de blanc
+            return httpx.Response(200, json={"lights": [{"on": 0, "brightness": 40, "hue": 120.0, "saturation": 100.0}]})
+        return httpx.Response(200, json={"lights": [{"on": 1, "brightness": 60, "temperature": 222}]})
+
+    p = _pilotes(tmp_path, gestion)
+    p.regler("elgato", {"ips": "192.168.68.50\n192.168.68.51, 192.168.68.52\n"})
+    a, b, c = asyncio.run(p.appareils("elgato"))
+    assert [x["nom"] for x in (a, b)] == ["Lampe 50", "Lampe 51"] and c["hors_ligne"]
+    assert {x["id"] for x in a["controles"]} == {"on", "luminosite", "temperature"}
+    assert {x["id"]: x["valeur"] for x in b["controles"]}["couleur"] == "#00ff00"
+    asyncio.run(p.commander("elgato", "192.168.68.51", "couleur", "#ff0000"))
+    assert vu[-1][1] == "192.168.68.51" and json.loads(vu[-1][2])["lights"][0] == {"on": 1, "hue": 0, "saturation": 100}
+    with pytest.raises(direct.ErreurPilote):
+        asyncio.run(p.commander("elgato", "10.0.0.9", "on", True))  # IP non réglée : refusée
+
+
 def test_jamais_garage_portail_serrure(tmp_path):
     envoye = []
 

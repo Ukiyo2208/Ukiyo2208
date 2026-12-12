@@ -461,8 +461,11 @@ hiver / auto / libre », « tour de la maison » ou « tout est fermé ? ».
 ## Marques en direct, sans Home Assistant : `http://IP_DU_NAS:8800/dev/`
 
 Pour te séparer de Home Assistant petit à petit, Bêta parle directement aux appareils. La page **Dev**
-(lien en haut de Bêta home) a trois onglets :
+(lien en haut de Bêta home) a quatre onglets :
 
+- **Mes appareils** : tous les appareils de toutes les marques réglées, lus en même temps et rangés par marque,
+  avec leurs vraies commandes (interrupteur, curseurs, couleur, boutons « Démarrer », « Retour base »…).
+  Filtres par type et recherche. C'est le test grandeur nature : tout ce qui marche ici marche sans Home Assistant.
 - **Connexions** : pour chaque marque, les étapes, les champs à remplir (IP, clé, mot de passe) et les boutons
   « Associer » (Hue, Philips TV) et « Tester ». Les mots de passe et les clés sont gardés sur le NAS
   (`data/beta/connexions.json`, lisible seulement par Bêta) et ne reviennent jamais dans la page. Ces réglages
@@ -474,7 +477,7 @@ Pour te séparer de Home Assistant petit à petit, Bêta parle directement aux a
 | Marque | Comment | Ce qui se commande |
 |---|---|---|
 | Philips Hue | pont, local (bouton du pont puis « Associer ») | lumières : marche, luminosité, blanc, couleur |
-| Elgato Light | local, sans clé | marche, luminosité, blanc |
+| Elgato Light | local, sans clé (toutes les IP, une par ligne) | marche, luminosité, blanc, couleur (Light Strip) |
 | Govee | « LAN Control » de l'appli, local (UDP) | marche, luminosité, couleur |
 | Reolink | NVR / Home Hub / caméra, local (utilisateur dédié) | projecteur, vision nocturne, image ; jamais la sirène |
 | Enphase Envoy | local, jeton Enphase (1 an) | lecture : production, consommation, réseau, micro-onduleurs |

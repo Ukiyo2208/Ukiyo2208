@@ -49,6 +49,22 @@
   .ctl img { max-width: 100%; border-radius: 8px; grid-column: 1 / -1; }
   pre { background: rgba(0, 0, 0, .35); border-radius: 8px; padding: 10px; overflow: auto; max-height: 320px; font-size: 12px; }
   table { width: 100%; border-collapse: collapse; } td, th { text-align: left; padding: 8px 6px; border-top: 1px solid var(--bord); vertical-align: top; }
+  .filtres { display: flex; gap: 6px; flex-wrap: wrap; }
+  .filtres button { background: transparent; border: 1px solid var(--bord); border-radius: 999px; padding: 4px 12px; cursor: pointer; font-size: 13px; }
+  .filtres button.actif { background: rgba(47, 139, 255, .25); border-color: var(--bleu); }
+  .barre input[type=search] { background: rgba(0, 0, 0, .3); border: 1px solid var(--bord); border-radius: 9px; padding: 7px 10px; min-width: 180px; }
+  .marque-titre { display: flex; align-items: baseline; gap: 10px; margin: 18px 0 8px; }
+  .marque-titre h2 { margin: 0; font-size: 18px; font-weight: 500; }
+  .tuile { display: flex; flex-direction: column; }
+  .tuile .tete { display: flex; align-items: center; gap: 10px; }
+  .tuile .icone { font-size: 26px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; background: rgba(0, 0, 0, .25); flex: none; }
+  .tuile.allume .icone { background: rgba(255, 211, 77, .2); box-shadow: 0 0 18px rgba(255, 211, 77, .25); }
+  .tuile.hors-ligne { opacity: .55; }
+  .tuile .titre { flex: 1; min-width: 0; } .tuile .titre h3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tuile .boutons { display: flex; gap: 6px; flex-wrap: wrap; padding-top: 8px; }
+  .tuile .boutons .bouton { padding: 6px 12px; font-size: 14px; }
+  .tuile .ctl .nom code { display: none; }
+  .vide { padding: 30px; text-align: center; }
   #connexion { position: fixed; inset: 0; background: rgba(0, 0, 0, .7); display: grid; place-items: center; }
   #connexion .carte { width: min(420px, 92vw); }
 </style>
@@ -60,12 +76,23 @@
     <a href="/home/">← Bêta home</a>
   </header>
   <nav class="onglets" id="onglets">
-    <button data-onglet="connexions" class="actif">Connexions</button>
+    <button data-onglet="appareils" class="actif">Mes appareils</button>
+    <button data-onglet="connexions">Connexions</button>
     <button data-onglet="explorateur">Explorateur</button>
     <button data-onglet="autres">Le reste de Home Assistant</button>
   </nav>
 
-  <section id="o-connexions">
+  <section id="o-appareils">
+    <div class="barre">
+      <input type="search" id="cherche" placeholder="Chercher un appareil…" aria-label="Chercher un appareil">
+      <button class="bouton" id="tout-actualiser">Actualiser</button>
+      <span class="message" id="etat-tout"></span>
+    </div>
+    <div class="filtres" id="filtres"></div>
+    <div id="tout"></div>
+  </section>
+
+  <section id="o-connexions" hidden>
     <p class="doux" id="info-connexions">Règle chaque marque une fois : ses appareils sont ensuite commandés directement par Bêta, sur ton réseau.
       Les mots de passe et clés restent sur le NAS et ne reviennent jamais dans la page.</p>
     <div class="grille" id="marques"></div>
@@ -116,8 +143,9 @@
   // ------------------------------------------------ onglets
   function onglet(nom) {
     document.querySelectorAll("#onglets button").forEach((b) => b.classList.toggle("actif", b.dataset.onglet === nom));
-    for (const o of ["connexions", "explorateur", "autres"]) $(`o-${o}`).hidden = o !== nom;
+    for (const o of ["appareils", "connexions", "explorateur", "autres"]) $(`o-${o}`).hidden = o !== nom;
     if (nom === "explorateur" && !liste.length) explorer();
+    if (nom === "appareils") { if (catalogue.marques.some((m) => m.configure && !parMarque[m.cle])) toutLire(); else afficherTout(); }
     history.replaceState(null, "", `#${nom}`);
   }
   $("onglets").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-onglet]"); if (b) onglet(b.dataset.onglet); });
@@ -127,9 +155,9 @@
     const statut = m.configure ? '<span class="pastille ok">réglée</span>' : '<span class="pastille ko">à régler</span>';
     const lieu = m.local ? '<span class="pastille ok">local</span>' : '<span class="pastille nuage">cloud</span>';
     const champs = m.champs.map((c) => {
-      const grand = c.id === "machines";
+      const grand = c.liste || c.id === "machines";
       const attr = `name="${e(c.id)}" autocomplete="off" ${catalogue.modifiable ? "" : "disabled"} placeholder="${e(c.secret && c.rempli ? "•••••• (enregistré, laisse vide pour garder)" : (c.aide || ""))}"`;
-      const champ = grand ? `<textarea rows="3" ${attr}>${e(c.valeur)}</textarea>` : `<input ${c.secret ? 'type="password"' : ""} value="${e(c.valeur)}" ${attr}>`;
+      const champ = grand ? `<textarea rows="4" ${attr}>${e(c.valeur)}</textarea>` : `<input ${c.secret ? 'type="password"' : ""} value="${e(c.valeur)}" ${attr}>`;
       return `<label>${e(c.nom)}${c.secret && c.rempli ? " ✓" : ""}${champ}</label>`;
     }).join("");
     const assoc = m.associer ? `<label>Code (si demandé) <input name="__pin" inputmode="numeric" autocomplete="off" placeholder="${e(m.associer)}"></label>` : "";
@@ -160,7 +188,7 @@
     const form = ev.target, cle = form.dataset.marque, valeurs = {};
     form.querySelectorAll("[name]").forEach((c) => { if (!c.name.startsWith("__")) valeurs[c.name] = c.value; });
     try { catalogue = { ...catalogue, ...(await api(`/v1/direct/${cle}`, { method: "PUT", body: JSON.stringify({ valeurs }) })) };
-          afficherMarques(); message(document.querySelector(`form[data-marque="${cle}"]`), "Enregistré", true); }
+          delete parMarque[cle]; afficherMarques(); message(document.querySelector(`form[data-marque="${cle}"]`), "Enregistré", true); }
     catch (err) { message(form, err.message); }
   });
   $("marques").addEventListener("click", async (ev) => {
@@ -203,7 +231,7 @@
   }
   function afficherAppareils() {
     const brut = $("voir-brut").checked;
-    $("appareils").innerHTML = liste.length ? liste.map((a) => `<article class="carte appareil">
+    $("appareils").innerHTML = liste.length ? liste.map((a) => `<article class="carte appareil" data-marque="${e($("choix-marque").value)}">
       <h3>${a.bloque ? '<span class="verrou" title="Jamais commandé par Bêta">🔒</span> ' : ""}${e(a.nom)}</h3><div class="doux" style="font-size:12px">${e(a.type)} · id <code>${e(a.id)}</code>${a.modele ? ` · ${e(a.modele)}` : ""}</div>
       ${a.controles.map((c) => vueControle(a, c)).join("")}
       ${brut ? `<pre>${e(JSON.stringify(a.brut, null, 1))}</pre>` : ""}</article>`).join("") : '<p class="doux">Aucun appareil.</p>';
@@ -218,35 +246,105 @@
     } catch (err) { etat.textContent = err.message; etat.className = "message erreur"; }
   }
   async function commander(el, valeur) {
-    const etat = $("etat-explorateur");
+    const cle = el.closest("[data-marque]").dataset.marque, dansTout = !!el.closest("#tout");
+    const etat = dansTout ? $("etat-tout") : $("etat-explorateur");
+    etat.textContent = "Envoi…"; etat.className = "message";
     try {
-      await api(`/v1/direct/${$("choix-marque").value}/commande`, { method: "POST",
+      await api(`/v1/direct/${cle}/commande`, { method: "POST",
         body: JSON.stringify({ appareil: el.dataset.appareil, controle: el.dataset.controle, valeur }) });
       etat.textContent = "Commande envoyée ✓"; etat.className = "message bien";
-      setTimeout(explorer, 1200);
-    } catch (err) { etat.textContent = err.message; etat.className = "message erreur"; }
+      setTimeout(() => dansTout ? lireMarque(cle) : explorer(), 1200);
+    } catch (err) { etat.textContent = err.message; etat.className = "message erreur"; if (dansTout) lireMarque(cle); }
   }
   $("choix-marque").addEventListener("change", () => { $("choix-marque").dataset.choisi = "1"; explorer(); });
   $("actualiser").addEventListener("click", explorer);
   $("voir-brut").addEventListener("change", explorer);
-  $("appareils").addEventListener("click", async (ev) => {
+  const surClic = async (ev) => {
     const el = ev.target.closest("[data-type], [data-image]"); if (!el) return;
     if (el.dataset.image) {
       const r = await fetch(el.dataset.image, { headers: jeton ? { Authorization: `Bearer ${jeton}` } : {} });
-      if (!r.ok) { $("etat-explorateur").textContent = "Image indisponible"; return; }
+      if (!r.ok) { el.textContent = "Indisponible"; return; }
       const img = document.createElement("img"); img.src = URL.createObjectURL(await r.blob()); img.alt = "Image de la caméra";
       el.closest(".ctl").appendChild(img); el.remove(); return;
     }
     if (el.dataset.type === "bascule") { const on = !el.classList.contains("on"); el.classList.toggle("on", on); commander(el, on); }
     if (el.dataset.type === "bouton") commander(el, true);
-  });
-  $("appareils").addEventListener("input", (ev) => { if (ev.target.type === "range") ev.target.nextElementSibling.textContent = ev.target.value; });
-  $("appareils").addEventListener("change", (ev) => {
+  };
+  const surGlisse = (ev) => { if (ev.target.type === "range") ev.target.nextElementSibling.textContent = ev.target.value; };
+  const surChange = (ev) => {
     const el = ev.target;
     if (el.dataset.type === "niveau") commander(el, Number(el.value));
     if (el.dataset.type === "couleur") commander(el, el.value);
     if (el.dataset.type === "choix" && el.value) commander(el, el.value);
-  });
+  };
+  for (const zone of [$("appareils"), $("tout")]) {
+    zone.addEventListener("click", surClic); zone.addEventListener("input", surGlisse); zone.addEventListener("change", surChange);
+  }
+
+  // ------------------------------------------------ mes appareils : toutes les marques réglées, avec leurs commandes
+  const parMarque = {};  // cle -> {appareils, erreur, duree_ms, lecture}
+  let filtre = "tout";
+  const ICONES = [[/lumi|lampe|light/, "💡"], [/cam/, "📷"], [/aspir|roborock/, "🧹"], [/tondeuse/, "🌱"], [/borne/, "🔌"], [/télé|tv/, "📺"],
+                  [/ampli/, "🔊"], [/clim|air/, "❄️"], [/volet|store|rideau/, "🪟"], [/solaire|onduleur|énergie|compteur/, "☀️"], [/météo/, "🌤️"],
+                  [/ordinateur|pc/, "💻"], [/prise|switch|interrupteur/, "🔘"], [/capteur|thermo|sensor/, "🌡️"], [/serrure|garage|portail|alarm/, "🔒"]];
+  const icone = (a) => (ICONES.find(([re]) => re.test(`${a.type} ${a.nom}`.toLowerCase())) || [, "📦"])[1];
+  const famille = (a) => a.type || "autre";
+
+  function tuile(cle, a) {
+    const principal = a.controles.find((c) => c.type === "bascule" && /^(on|switch|power|marche|allum)/i.test(c.id)) || a.controles.find((c) => c.type === "bascule");
+    const boutons = a.controles.filter((c) => c.type === "bouton");
+    const autres = a.controles.filter((c) => c !== principal && c.type !== "bouton");
+    const allume = principal && principal.valeur;
+    return `<article class="carte appareil tuile ${allume ? "allume" : ""} ${a.hors_ligne ? "hors-ligne" : ""}" data-marque="${e(cle)}">
+      <div class="tete"><span class="icone" aria-hidden="true">${icone(a)}</span>
+        <div class="titre"><h3>${a.bloque ? '<span class="verrou" title="Jamais commandé par Bêta">🔒</span> ' : ""}${e(a.nom)}</h3>
+          <div class="doux" style="font-size:12px">${e(a.type)}${a.modele ? ` · ${e(a.modele)}` : ""}${a.hors_ligne ? " · injoignable" : ""}</div></div>
+        ${principal ? `<button class="bascule ${allume ? "on" : ""}" data-appareil="${e(a.id)}" data-controle="${e(principal.id)}" data-type="bascule"
+            aria-pressed="${!!allume}" aria-label="${e(principal.nom)} ${e(a.nom)}"></button>` : ""}</div>
+      ${autres.map((c) => vueControle(a, c)).join("")}
+      ${boutons.length ? `<div class="boutons">${boutons.map((c) => `<button class="bouton" data-appareil="${e(a.id)}" data-controle="${e(c.id)}" data-type="bouton">${e(c.nom)}</button>`).join("")}</div>` : ""}
+    </article>`;
+  }
+  function afficherTout() {
+    const cherche = $("cherche").value.trim().toLowerCase();
+    const familles = {};
+    for (const m of Object.values(parMarque)) for (const a of m.appareils || []) familles[famille(a)] = (familles[famille(a)] || 0) + 1;
+    if (filtre !== "tout" && !familles[filtre]) filtre = "tout";
+    $("filtres").innerHTML = Object.keys(familles).length > 1 ? [["tout", Object.values(familles).reduce((x, y) => x + y, 0)], ...Object.entries(familles).sort()]
+      .map(([f, n]) => `<button data-filtre="${e(f)}" class="${f === filtre ? "actif" : ""}">${f === "tout" ? "Tout" : e(f)} <span class="doux">${n}</span></button>`).join("") : "";
+    const reglees = catalogue.marques.filter((m) => m.configure);
+    if (!reglees.length) { $("tout").innerHTML = '<div class="carte vide doux">Aucune marque réglée pour l\'instant : va dans <b>Connexions</b>, remplis une marque et enregistre.</div>'; return; }
+    $("tout").innerHTML = reglees.map((m) => {
+      const r = parMarque[m.cle];
+      const visibles = (r?.appareils || []).filter((a) => (filtre === "tout" || famille(a) === filtre)
+        && (!cherche || `${a.nom} ${a.type} ${a.modele || ""}`.toLowerCase().includes(cherche)));
+      if (r && !r.lecture && !r.erreur && !visibles.length && (filtre !== "tout" || cherche)) return "";
+      const info = !r || r.lecture ? '<span class="doux">lecture…</span>'
+        : r.erreur ? `<span class="message erreur" style="margin:0">${e(r.erreur)}</span>`
+        : `<span class="doux" style="font-size:13px">${r.appareils.length} appareil(s) · ${r.duree_ms} ms</span>`;
+      return `<div class="marque-titre"><h2>${e(m.nom)}</h2>${m.local ? "" : '<span class="pastille nuage">cloud</span>'}${info}</div>
+        <div class="grille">${visibles.map((a) => tuile(m.cle, a)).join("")}</div>`;
+    }).join("");
+  }
+  async function lireMarque(cle) {
+    parMarque[cle] = { ...(parMarque[cle] || { appareils: [] }), lecture: !parMarque[cle] };
+    try { const r = await api(`/v1/direct/${cle}/appareils`); parMarque[cle] = { appareils: r.appareils || [], erreur: r.erreur, duree_ms: r.duree_ms }; }
+    catch (err) { parMarque[cle] = { appareils: [], erreur: err.message }; }
+    afficherTout();
+  }
+  async function toutLire() {
+    const reglees = catalogue.marques.filter((m) => m.configure);
+    for (const m of reglees) if (!parMarque[m.cle]) parMarque[m.cle] = { appareils: [], lecture: true };
+    afficherTout();
+    const etat = $("etat-tout"); etat.className = "message"; etat.textContent = reglees.length ? "Lecture des marques…" : "";
+    await Promise.allSettled(reglees.map((m) => lireMarque(m.cle)));
+    const n = Object.values(parMarque).reduce((x, m) => x + (m.appareils || []).length, 0);
+    if (reglees.length) { etat.textContent = `${n} appareil(s), ${reglees.length} marque(s)`; etat.className = "message bien"; }
+  }
+  $("tout-actualiser").addEventListener("click", toutLire);
+  $("cherche").addEventListener("input", afficherTout);
+  $("filtres").addEventListener("click", (ev) => { const b = ev.target.closest("[data-filtre]"); if (b) { filtre = b.dataset.filtre; afficherTout(); } });
+
 
   async function charger() {
     try { catalogue = await api("/v1/direct"); afficherMarques(); } catch (err) { $("info-connexions").textContent = err.message; }
@@ -254,7 +352,12 @@
   const retour = new URLSearchParams(location.search).get("message");
   if (retour) { $("info-connexions").insertAdjacentHTML("afterbegin", `<b class="message ${/✓/.test(retour) ? "bien" : "erreur"}" style="margin:0 0 8px;display:block">${e(retour)}</b>`);
                 history.replaceState(null, "", location.pathname + location.hash); }
-  charger().then(() => { const h = location.hash.slice(1); if (["explorateur", "autres"].includes(h)) onglet(h); });
+  charger().then(() => {
+    const h = location.hash.slice(1);
+    if (["connexions", "explorateur", "autres"].includes(h)) onglet(h);
+    else if (retour || !catalogue.marques.some((m) => m.configure)) onglet("connexions");
+    else onglet("appareils");
+  });
 })();
 </script>
 </body>
