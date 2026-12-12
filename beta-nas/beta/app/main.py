@@ -12,6 +12,7 @@ import time
 import uuid
 import json
 from contextlib import asynccontextmanager
+import dataclasses
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -28,7 +29,7 @@ from pydantic import BaseModel
 
 from . import settings as cfg
 from . import cameras as cameras_
-from . import alertes as alertes_, android as android_, borne as borne_, commandes, confiance as confiance_, modes as modes_, veille as veille_, energie as energie_, maison, nas, notifications
+from . import alertes as alertes_, android as android_, borne as borne_, commandes, confiance as confiance_, electricite as electricite_, modes as modes_, veille as veille_, energie as energie_, maison, nas, notifications
 from . import resume as resume_
 from . import tarifs as tarifs_
 from . import pilotage as pilotage_
@@ -625,7 +626,26 @@ def _veille() -> veille_.Veille:
                                         s.presence_cameras, s.rappel_charge_heure, s.coucher_heure or "99:99",
                                         s.rappel_charge_seuil, s.voiture_trajet)
         etat["veille"].tarif = _tarif()
+        etat["veille"].elec = _electricite()
     return etat["veille"]
+
+
+def _electricite() -> electricite_.Electricite:
+    if "electricite" not in etat:
+        s: cfg.Settings = etat["settings"]
+        etat["electricite"] = electricite_.Electricite.charger(Path(s.donnees) / "electricite.json", s.abonnement_kva)
+    return etat["electricite"]
+
+
+def _puissances(appareils: list[dict]) -> list[dict]:
+    """Puissance actuelle de chaque appareil mesuré (W), pour dire qui tire le plus."""
+    _, puissances = energie_.capteurs(appareils, general=etat["settings"].compteur_general)
+    out = []
+    for p in puissances:
+        v = veille_._nombre(p.get("etat"))
+        if v is not None:
+            out.append({"id": p["id"], "nom": p.get("nom", p["id"]), "watts": round(v * p["facteur"]), "general": p["general"]})
+    return out
 
 
 def _envoyer(m: veille_.Message | None) -> None:
@@ -716,8 +736,13 @@ async def _veiller(maintenant: datetime | None = None) -> None:
     batterie = veille_._nombre(((v or {}).get("champs", {}).get("batterie") or {}).get("etat"))
     await _piloter_charge(appareils, b, batterie, modes.charge)
     # au soleil, le courant suit déjà le surplus : le délestage le remonterait à contretemps
-    courant, message = (None, None) if _pilote().phase == "soleil" else w.delestage(
-        veille_.puissance_generale(appareils, etat["settings"].compteur_general), b)
+    generale = veille_.puissance_generale(appareils, etat["settings"].compteur_general)
+    elec = _electricite()
+    elec.noter(generale)
+    alerte = elec.alerte(generale, _puissances(appareils) if generale is not None else None)
+    if alerte:
+        _envoyer(veille_.Message("abonnement", *alerte, niveau="attention"))
+    courant, message = (None, None) if _pilote().phase == "soleil" else w.delestage(generale, b)
     if courant is not None and b:
         await _services_ha([("number", "set_value", {"entity_id": b["entites"]["courant"], "value": courant})])
     _envoyer(message)
@@ -2361,6 +2386,51 @@ async def tarif_regler(r: ReglageTarif):
         raise HTTPException(status_code=400, detail=str(e)) from e
     _energie_cache["valeur"] = None
     return t.etat()
+
+
+class ReglageAbonnement(BaseModel):
+    kva: float | str | None = None
+    delestage: bool | None = None
+    courant_min: int | None = None
+    notifier_delestage: bool | None = None
+    alerte: bool | None = None
+    seuil_alerte: int | None = None
+
+
+async def _etat_abonnement() -> dict:
+    elec, donnees = _electricite(), await _maison_brute()
+    appareils = donnees.get("appareils", [])
+    generale = veille_.puissance_generale(appareils, etat["settings"].compteur_general)
+    b = _borne()
+    return {"reglages": dataclasses.asdict(elec.reglages), "paliers": electricite_.PALIERS_KVA, "seuils": electricite_.SEUILS_ALERTE,
+            "puissance_w": generale, "compteur_general": generale is not None,
+            "pic_jour": elec.pic(1), "pic_30j": elec.pic(30), "conseil": elec.conseil(),
+            "kva_linky": electricite_.kva_detecte(appareils), "journal": elec.journal[-8:][::-1],
+            "borne": {"presente": bool(b), "ralentie": _veille().ralentie, "courant": (b or {}).get("courant_max"),
+                      "courant_max": etat["settings"].borne_courant_max}}
+
+
+@app.get("/v1/energie/abonnement", dependencies=[Depends(verifier_jeton)])
+async def abonnement_etat():
+    """Abonnement (kVA), délestage de la borne, alerte, pics de puissance et conseil."""
+    return await _etat_abonnement()
+
+
+@app.put("/v1/energie/abonnement", dependencies=[Depends(verifier_jeton)])
+async def abonnement_regler(r: ReglageAbonnement):
+    """Change l'abonnement ou le délestage depuis Bêta home. Arrêter le délestage pendant qu'il bride la borne
+    lui rend tout de suite son courant maximum (Bêta ne garde jamais une borne bridée pour rien)."""
+    elec, w = _electricite(), _veille()
+    try:
+        elec.regler(**r.model_dump())
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    if not elec.reglages.delestage and w.ralentie:
+        b = _borne()
+        w.liberer()
+        if b and b["entites"].get("courant"):
+            await _services_ha([("number", "set_value", {"entity_id": b["entites"]["courant"], "value": etat["settings"].borne_courant_max})])
+    return await _etat_abonnement()
 
 
 @app.get("/v1/energie", dependencies=[Depends(verifier_jeton)])

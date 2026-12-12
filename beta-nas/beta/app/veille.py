@@ -126,7 +126,8 @@ class Veille:
                  prix_kwh: float = 0.2516, mode_cameras: str = "exterieur", heure_rappel: str = "21:00",
                  heure_coucher: str = "22:30", seuil_batterie: float = 30, trajet_min: int = 20):
         self.fichier_charges = fichier_charges
-        self.abonnement_w = abonnement_kva * 1000
+        self._abonnement_w = abonnement_kva * 1000
+        self.elec = None  # electricite.Electricite : réglages de Bêta home › Énergie (abonnement, délestage, notification)
         self.courant_max, self.prix_kwh, self.mode_cameras = courant_max, prix_kwh, mode_cameras
         self.fin_au_debranchement = False  # charge pilotée (soleil, heures creuses) : les pauses ne coupent pas le rapport
         self.tarif = None  # tarifs.Tarif : chaque kWh de la charge compté au prix de son heure (heures creuses)
@@ -169,27 +170,47 @@ class Veille:
         self._silence[camera] = time.time() + minutes * 60
 
     # ------------------------------------------------------------ borne : délestage
+    @property
+    def abonnement_w(self) -> float:
+        return self.elec.abonnement_w if self.elec else self._abonnement_w
+
+    @property
+    def ralentie(self) -> bool:
+        return self._ralentie
+
+    def liberer(self) -> None:
+        """Délestage arrêté pendant qu'il bridait la borne : on oublie, la page remet le courant au maximum."""
+        self._ralentie, self._bas_depuis = False, None
+        if self.elec:
+            self.elec.fin_delestage()
+
     def delestage(self, puissance_w: float | None, borne: dict | None, maintenant: float | None = None) -> tuple[int | None, Message | None]:
         """Nouveau courant max de la borne (A) si la maison dépasse l'abonnement, ou None ; et un message la 1re fois."""
         maintenant = time.time() if maintenant is None else maintenant
-        if self.abonnement_w <= 0:  # ABONNEMENT_KVA=0 : délestage arrêté, Bêta ne touche jamais au courant de la borne
+        actif = self.elec.reglages.delestage if self.elec else self.abonnement_w > 0
+        if not actif or self.abonnement_w <= 0:  # délestage arrêté : Bêta ne touche jamais au courant de la borne
             return None, None
+        minimum = max(COURANT_MIN, self.elec.reglages.courant_min) if self.elec else COURANT_MIN
         if puissance_w is None or not borne or not borne.get("en_charge") or not borne["entites"].get("courant"):
             self._bas_depuis = None
             if borne and not borne.get("branchee"):
                 self._ralentie = False
+                if self.elec:
+                    self.elec.fin_delestage(maintenant)
             return None, None
         courant = int(borne.get("courant_max") or self.courant_max)
-        if puissance_w > self.abonnement_w * 0.95 and courant > COURANT_MIN:
+        if puissance_w > self.abonnement_w * 0.95 and courant > minimum:
             exces = puissance_w - self.abonnement_w * 0.85
-            nouveau = max(COURANT_MIN, courant - max(2, math.ceil(exces / TENSION)))
+            nouveau = max(minimum, courant - max(2, math.ceil(exces / TENSION)))
             self._bas_depuis = None
             message = None
-            if not self._ralentie:
-                self._ralentie = True
+            if self.elec:
+                self.elec.debut_delestage(puissance_w, nouveau, maintenant)
+            if not self._ralentie and (not self.elec or self.elec.reglages.notifier_delestage):
                 message = Message("delestage", "⚡ Borne ralentie", f"La maison consomme {puissance_w / 1000:.1f} kW pour un abonnement de "
                                   f"{self.abonnement_w / 1000:.0f} kVA : la borne passe de {courant} à {nouveau} A pour ne pas disjoncter. "
                                   "Elle remontera toute seule.".replace(".", ",", 1))
+            self._ralentie = True
             return nouveau, message
         # Ne remonte que ce que Bêta a lui-même baissé (un courant réglé à la main, pour un essai, reste tel quel)
         if self._ralentie and puissance_w < self.abonnement_w * 0.75 and courant < self.courant_max:
@@ -199,6 +220,8 @@ class Veille:
                 nouveau = min(self.courant_max, courant + 2)
                 if nouveau == self.courant_max:
                     self._ralentie = False
+                    if self.elec:
+                        self.elec.fin_delestage(maintenant)
                 return nouveau, None
         else:
             self._bas_depuis = None

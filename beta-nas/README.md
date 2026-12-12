@@ -386,7 +386,14 @@ l'appli (raccourci iPhone ou appli Android, voir plus bas).
 - **Délestage de la borne** : si la maison dépasse 95 % de l'abonnement (`ABONNEMENT_KVA`), Bêta baisse le courant
   de la borne (`number.*maximum_current` d'OCPP, jusqu'à 6 A) au lieu de faire sauter le disjoncteur ; il le
   remonte de 2 A en 2 A quand la maison redescend sous 75 % pendant 2 minutes (seulement ce qu'il a lui-même baissé :
-  un courant réglé à la main reste tel quel). `ABONNEMENT_KVA=0` arrête le délestage (essais). Il faut la puissance de toute la
+  un courant réglé à la main reste tel quel). Tout se règle dans **Bêta home › Énergie › Abonnement et délestage** :
+  puissance de l'abonnement (proposée depuis le Linky quand Home Assistant la connaît : PREF ou ISOUSC), délestage
+  marche / arrêt (l'arrêter pendant qu'il bride la borne lui rend aussitôt son courant max), courant minimum,
+  notification quand la borne est ralentie, et **alerte** quand la maison approche de l'abonnement (80 à 95 %, même
+  sans voiture, avec les appareils qui tirent le plus). La même section montre la jauge en direct, le pic du jour et
+  des 30 jours (gardés un an), un conseil d'abonnement (trop juste, ou plus grand que nécessaire) et le journal des
+  délestages. Réglages dans `data/beta/electricite.json` ; `ABONNEMENT_KVA` du `.env` ne sert plus que de valeur de
+  départ (`0` : délestage arrêté au départ). Il faut la puissance de toute la
   maison en direct : module TIC sur le Linky, ou pince (Shelly Pro EM, Shelly EM…) derrière le disjoncteur
   principal, posée par un électricien ; indique son capteur en W dans `COMPTEUR_GENERAL`. Avec des panneaux
   solaires, la pince mesure ce que tu tires du réseau (négatif quand tu en rends : compté 0).

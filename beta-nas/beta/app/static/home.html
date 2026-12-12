@@ -291,6 +291,25 @@
   .modes .regle { color: var(--doux); }
   .mode-charge { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 10px; font-size: 13px; }
   .mode-charge .segment button.actif { --c1: #3ddc84; --c2: #22c1c3; }
+  /* ---------- abonnement et délestage (Énergie) ---------- */
+  .abonnement { margin: 14px 0 0; border: 1px solid var(--bord); border-radius: 14px; padding: 12px 14px; background: rgba(10, 18, 56, .35); }
+  .abo-tete { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; } .abo-tete h3 { margin: 0; font-size: 16px; }
+  .abo-jauge { position: relative; height: 12px; border-radius: 999px; background: rgba(255, 255, 255, .08); margin: 14px 0 6px; overflow: visible; }
+  .abo-rempli { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #3ddc84, #22c1c3); transition: width .6s; max-width: 100%; }
+  .abo-rempli.moyen { background: linear-gradient(90deg, #ffd23d, #ff9a3d); } .abo-rempli.haut { background: linear-gradient(90deg, #ff7a3d, #ff4d5e); }
+  .abo-jauge i { position: absolute; top: -4px; bottom: -4px; width: 2px; background: rgba(255, 255, 255, .55); border-radius: 2px; }
+  .abo-jauge i.abo-delest { background: #ff6b7a; }
+  .abo-legende { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--doux); }
+  .abo-legende b { color: var(--texte); }
+  .abo-conseil { margin: 10px 0 0; font-size: 13px; padding: 8px 10px; border-radius: 10px; background: rgba(47, 139, 255, .1); border: 1px solid rgba(47, 139, 255, .3); }
+  .abo-reglages { display: grid; gap: 2px; margin-top: 12px; }
+  .abo-ligne { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--bord); font-size: 14px; }
+  .abo-ligne > span { flex: 1; min-width: 0; } .abo-ligne small { display: block; color: var(--doux); font-size: 12px; }
+  .abo-ligne.sous { padding-left: 18px; color: var(--doux); }
+  .abo-ligne select { background: rgba(0, 0, 0, .35); border: 1px solid var(--bord); border-radius: 10px; padding: 6px 8px; color: inherit; font: inherit; }
+  .abo-ligne select option { background: #10155a; }
+  .abo-ligne .lien-linky { border: 0; background: none; color: var(--cyan, #4fd1ff); cursor: pointer; font: inherit; font-size: 13px; padding: 0; text-decoration: underline; }
+  .abo-journal { margin-top: 8px; font-size: 13px; } .abo-journal summary { cursor: pointer; color: var(--doux); }
   /* ---------- tarif de l'électricité ---------- */
   .tarif-energie { margin: 14px 0 0; border: 1px solid var(--bord); border-radius: 14px; padding: 10px 14px; }
   .tarif-energie summary { cursor: pointer; font-weight: 600; }
@@ -676,6 +695,26 @@
     <div class="titre-panneau"><a class="bouton secondaire retour" href="#maison" aria-label="Retour à la maison">←</a><h2><span class="pastille energie"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M7 2v11h3v9l7-12h-4l4-8z"/></svg></span>Énergie</h2>
       <span class="doux" id="info-energie"></span></div>
     <div class="chiffres-energie" id="chiffres-energie"><div class="doux">Chargement…</div></div>
+    <section class="abonnement" id="abonnement" aria-label="Abonnement et délestage">
+      <div class="abo-tete"><h3>⚡ Abonnement et délestage</h3><span class="doux" id="abo-etat"></span></div>
+      <div class="abo-jauge" title="Puissance de la maison par rapport à l'abonnement"><div class="abo-rempli" id="abo-rempli" style="width:0"></div>
+        <i id="abo-repere-alerte" title="Seuil d'alerte"></i><i class="abo-delest" style="left:95%" title="Délestage de la borne (95 %)"></i></div>
+      <div class="abo-legende"><span id="abo-maintenant">—</span><span id="abo-pics"></span></div>
+      <p class="abo-conseil" id="abo-conseil" hidden></p>
+      <div class="abo-reglages">
+        <div class="abo-ligne"><span>Puissance de l'abonnement<small>sur ta facture (kVA)</small><small id="abo-linky"></small></span>
+          <select id="abo-kva" aria-label="Abonnement en kVA"></select></div>
+        <div class="abo-ligne"><span>Délestage de la borne<small>baisse la charge de la voiture avant que le disjoncteur saute, puis la remonte</small></span>
+          <button class="interrupteur" type="button" role="switch" id="abo-delestage" aria-label="Délestage de la borne"></button></div>
+        <label class="abo-ligne sous" data-si="delestage"><span>Courant minimum de la borne</span><select id="abo-min" aria-label="Courant minimum"></select></label>
+        <div class="abo-ligne sous" data-si="delestage"><span>Me prévenir quand la borne est ralentie</span>
+          <button class="interrupteur" type="button" role="switch" id="abo-notifier" aria-label="Notification de délestage"></button></div>
+        <div class="abo-ligne"><span>Alerte avant de dépasser l'abonnement<small>même sans voiture en charge, avec les appareils qui tirent le plus</small></span>
+          <button class="interrupteur" type="button" role="switch" id="abo-alerte" aria-label="Alerte abonnement"></button></div>
+        <label class="abo-ligne sous" data-si="alerte"><span>Prévenir à partir de</span><select id="abo-seuil" aria-label="Seuil d'alerte"></select></label>
+      </div>
+      <details class="abo-journal"><summary>Derniers délestages</summary><div id="abo-journal"></div></details>
+    </section>
     <details class="tarif-energie" id="tarif-energie"><summary>⚙ Tarif de l'électricité <span class="doux" id="resume-tarif"></span></summary>
       <form id="form-tarif">
         <span class="segment" role="group" aria-label="Tarif"><button type="button" data-tarif="base">Tarif unique</button><button type="button" data-tarif="hphc">Heures pleines / creuses</button></span>
@@ -2285,7 +2324,62 @@
       chargerEnergie();
     } catch (err) { $("etat-tarif").textContent = err.message; }
   });
+
+  // ---------------------------------------------------------------- Abonnement et délestage
+  let abo = null;
+  const kw = (w) => `${(w / 1000).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} kW`;
+  function afficherAbonnement(a) {
+    abo = a;
+    const r = a.reglages, abonnementW = r.kva * 1000;
+    const kvas = [...new Set([...a.paliers, r.kva])].sort((x, y) => x - y);
+    if (document.activeElement?.id !== "abo-kva") $("abo-kva").innerHTML = kvas.map((k) => `<option value="${k}" ${k === r.kva ? "selected" : ""}>${String(k).replace(".", ",")} kVA</option>`).join("");
+    $("abo-min").innerHTML = [6, 8, 10, 12, 14, 16].map((c) => `<option value="${c}" ${c === r.courant_min ? "selected" : ""}>${c} A</option>`).join("");
+    $("abo-seuil").innerHTML = a.seuils.map((x) => `<option value="${x}" ${x === r.seuil_alerte ? "selected" : ""}>${x} % (${kw(abonnementW * x / 100)})</option>`).join("");
+    for (const [id, cle] of [["abo-delestage", "delestage"], ["abo-notifier", "notifier_delestage"], ["abo-alerte", "alerte"]]) {
+      $(id).classList.toggle("on", !!r[cle]); $(id).setAttribute("aria-checked", r[cle] ? "true" : "false");
+    }
+    document.querySelectorAll("#abonnement [data-si]").forEach((el) => { el.hidden = !r[el.dataset.si]; });
+    $("abo-linky").innerHTML = a.kva_linky && a.kva_linky !== r.kva
+      ? `<button type="button" class="lien-linky" data-linky="${a.kva_linky}">Le Linky indique ${String(a.kva_linky).replace(".", ",")} kVA : utiliser</button>` : a.kva_linky ? `<span class="doux">✓ comme le Linky</span>` : "";
+    // Jauge : la maison maintenant, par rapport à l'abonnement
+    const w = a.puissance_w, part = w != null ? w / abonnementW * 100 : 0;
+    $("abo-rempli").style.width = `${Math.min(100, part)}%`;
+    $("abo-rempli").className = `abo-rempli${part >= r.seuil_alerte ? " haut" : part >= 70 ? " moyen" : ""}`;
+    $("abo-repere-alerte").style.left = `${r.seuil_alerte}%`; $("abo-repere-alerte").hidden = !r.alerte;
+    $("abo-maintenant").innerHTML = w != null ? `<b>${kw(w)}</b> sur ${String(r.kva).replace(".", ",")} kVA · ${Math.round(part)} %`
+      : "Pas de compteur général dans Home Assistant (Linky, pince…) : la jauge et le délestage en ont besoin.";
+    const heure = (p) => new Date(p.t * 1000).toLocaleString("fr-FR", { weekday: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    $("abo-pics").innerHTML = [a.pic_jour && `pic du jour <b>${kw(a.pic_jour.w)}</b>`, a.pic_30j && `30 jours <b>${kw(a.pic_30j.w)}</b> (${e(heure(a.pic_30j))})`].filter(Boolean).join(" · ");
+    $("abo-conseil").hidden = !a.conseil; $("abo-conseil").textContent = a.conseil || "";
+    const b = a.borne;
+    $("abo-etat").textContent = !r.delestage ? "délestage arrêté" : b.ralentie ? `borne ralentie à ${b.courant ?? "?"} A` : b.presente ? "borne surveillée" : "";
+    const date = (t) => new Date(t * 1000).toLocaleString("fr-FR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    $("abo-journal").innerHTML = a.journal.length ? `<table class="table-energie"><tr><th>Début</th><th class="n">Durée</th><th class="n">Maison au plus haut</th><th class="n">Borne</th></tr>
+      ${a.journal.map((j) => `<tr><td>${e(date(j.debut))}</td><td class="n">${j.fin ? `${Math.max(1, Math.round((j.fin - j.debut) / 60))} min` : "en cours"}</td>
+        <td class="n">${kw(j.w_max)}</td><td class="n">${j.courant_min} A mini</td></tr>`).join("")}</table>` : `<div class="doux" style="margin-top:6px">Aucun délestage pour l'instant.</div>`;
+  }
+  async function chargerAbonnement() {
+    try { afficherAbonnement(await api("/v1/energie/abonnement")); } catch (err) { if (err.message !== "401") $("abo-etat").textContent = err.message; }
+  }
+  async function reglerAbonnement(champs) {
+    $("abo-etat").textContent = "…";
+    try { afficherAbonnement(await api("/v1/energie/abonnement", { method: "PUT", body: JSON.stringify(champs) })); $("abo-etat").textContent = "Enregistré ✓"; }
+    catch (err) { $("abo-etat").textContent = err.message; chargerAbonnement(); }
+  }
+  $("abo-kva").addEventListener("change", (ev) => reglerAbonnement({ kva: ev.target.value }));
+  $("abo-min").addEventListener("change", (ev) => reglerAbonnement({ courant_min: +ev.target.value }));
+  $("abo-seuil").addEventListener("change", (ev) => reglerAbonnement({ seuil_alerte: +ev.target.value }));
+  $("abonnement").addEventListener("click", (ev) => {
+    const linky = ev.target.closest("[data-linky]");
+    if (linky) return reglerAbonnement({ kva: linky.dataset.linky });
+    const inter = ev.target.closest(".interrupteur");
+    if (!inter || !abo) return;
+    const cle = { "abo-delestage": "delestage", "abo-notifier": "notifier_delestage", "abo-alerte": "alerte" }[inter.id];
+    reglerAbonnement({ [cle]: !abo.reglages[cle] });
+  });
+  setInterval(() => { if (!document.hidden && !$("vue-energie").hidden) chargerAbonnement(); }, 30000);
   async function chargerEnergie() {
+    chargerAbonnement();
     let d;
     try { d = await api("/v1/energie"); } catch (err) { if (err.message !== "401") $("chiffres-energie").innerHTML = `<div class="doux">${e(err.message)}</div>`; return; }
     const r = d.resume, t = d.tarif || { mode: "base", base: d.prix_kwh };
