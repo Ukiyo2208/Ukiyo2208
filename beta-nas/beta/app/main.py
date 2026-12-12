@@ -32,7 +32,7 @@ from . import alertes as alertes_, android as android_, borne as borne_, command
 from . import resume as resume_
 from . import tarifs as tarifs_
 from . import pilotage as pilotage_
-from . import direct as direct_, mammouth as mammouth_, ocpp_serveur
+from . import aiguillage, direct as direct_, mammouth as mammouth_, ocpp_serveur
 from . import plex as plex_
 from . import stats as st
 from .homeassistant import HomeAssistant, attributs_utiles
@@ -1105,6 +1105,60 @@ async def mammouth_chat(demande: DiscussionMammouth):
         raise HTTPException(status_code=502, detail=str(e)) from e
 
 
+class DemandeDiscussion(BaseModel):
+    texte: str
+    voix: bool = False
+    mammouth: bool = False          # la discussion est passée chez Mammouth
+    modele: str | None = None       # modèle Mammouth choisi
+    propose: bool = False           # Bêta vient de proposer Mammouth
+    historique: list[dict] = []     # les derniers échanges, pour que Mammouth ait le fil
+
+
+@app.post("/v1/discussion", dependencies=[Depends(verifier_jeton)])
+async def discussion(demande: DemandeDiscussion):
+    """Une seule discussion : l'IA de la maison, ou Mammouth quand on le demande (jamais sans clé)."""
+    debut, texte, m = time.monotonic(), demande.texte.strip(), _mammouth()
+    if not texte:
+        raise HTTPException(status_code=400, detail="Message vide")
+    fil = [x for x in demande.historique[-30:] if x.get("role") in ("user", "assistant") and x.get("content")]
+
+    async def reponse(texte_reponse: str, route: str, mammouth: bool, **plus) -> dict:
+        return {"reponse": texte_reponse, "route": route, "mammouth": mammouth, "configure": m.configure,
+                "duree_ms": int((time.monotonic() - debut) * 1000),
+                "audio_wav_base64": await _voix(texte_reponse) if demande.voix and texte_reponse else None, **plus}
+
+    async def mammouth_repond(messages: list[dict]) -> dict:
+        modele = demande.modele or aiguillage.modele_par_defaut(await m.modeles())
+        try:
+            r = await m.discuter(modele, messages[-40:], "Tu réponds en français, clairement, dans la discussion de Bêta (l'assistant de la maison).")
+        except mammouth_.ErreurMammouth as e:
+            return await reponse(f"Mammouth ne répond pas : {e}. Dis « reviens en local » pour repasser sur Bêta.", "mammouth:erreur", True, erreur=True)
+        return await reponse(r["texte"] or "(réponse vide)", "mammouth", True, modele=r["modele"])
+
+    if demande.mammouth and m.configure:
+        if aiguillage.veut_local(texte):
+            return await reponse("Je reprends la main : on repasse sur l'IA de la maison, rien ne part plus dehors.", "bascule:local", False)
+        return await mammouth_repond(fil + [{"role": "user", "content": texte}])
+
+    accepte = demande.propose and aiguillage.accepte(texte)
+    if aiguillage.veut_mammouth(texte) or accepte:
+        if not m.configure:
+            return await reponse("Je n'ai pas encore de clé Mammouth, alors on reste en local. "
+                                 "Tu peux l'ajouter dans la carte « Mammouth AI » sous la discussion.", "bascule:sans_cle", False)
+        if accepte:  # on renvoie la question d'avant à Mammouth
+            question = next((x for x in reversed(fil) if x["role"] == "user"), None)
+            if question:
+                return await mammouth_repond(fil[:fil.index(question) + 1])
+        modele = demande.modele or aiguillage.modele_par_defaut(await m.modeles())
+        return await reponse(f"C'est parti, tu parles maintenant à Mammouth ({modele}). "
+                             "Ce que tu écris part chez Mammouth AI. Dis « reviens en local » pour revenir sur Bêta.",
+                             "bascule:mammouth", True, modele=modele)
+
+    r = await _repondre(texte, demande.voix, debut, None, mode="discussion")
+    proposition = m.configure and aiguillage.trop_complique(texte)
+    return {**r.model_dump(), "mammouth": False, "configure": m.configure, "proposition": proposition}
+
+
 @app.get("/home", include_in_schema=False)
 async def page_home_sans_barre():
     return RedirectResponse("/home/")
@@ -1112,6 +1166,17 @@ async def page_home_sans_barre():
 
 @app.get("/home/", include_in_schema=False)
 async def page_home():
+    return HTMLResponse((STATIQUE / "home.html").read_text(encoding="utf-8"))
+
+
+@app.get("/media", include_in_schema=False)
+async def page_media_sans_barre():
+    return RedirectResponse("/media/")
+
+
+@app.get("/media/", include_in_schema=False)
+async def page_media():
+    """Bêta Média : la musique (radios, enceintes) et Plex. Même page que Bêta Home, qui se met en mode média."""
     return HTMLResponse((STATIQUE / "home.html").read_text(encoding="utf-8"))
 
 

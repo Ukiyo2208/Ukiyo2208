@@ -256,28 +256,31 @@
 
 
   /* ---------- raccourcis (caméras, lumières, clim et chauffage, alarme, voiture et borne, énergie) ---------- */
-  .raccourcis { display: grid; grid-template-columns: repeat(12, 1fr); gap: 14px; margin-bottom: 14px; }
-  .raccourcis > .raccourci { grid-column: span 4; }
+  /* Raccourcis rapides, façon app Maison : une tuile par famille d'appareils */
+  .raccourcis { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 10px; margin-bottom: 14px; }
   .raccourci b.mot { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .raccourci { --c1: #2f8bff; --c2: #7b5bff; position: relative; display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; align-items: center;
-    text-align: left; padding: 14px 16px; min-height: 92px; border-radius: 20px; border: 1px solid var(--bord); background: var(--verre);
+  .raccourci { --c1: #2f8bff; --c2: #7b5bff; position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; color: inherit; text-decoration: none;
+    text-align: left; padding: 12px 13px; min-height: 112px; min-width: 0; border-radius: 20px; border: 1px solid var(--bord); background: var(--verre);
     backdrop-filter: var(--flou); -webkit-backdrop-filter: var(--flou); overflow: hidden; transition: transform .15s, box-shadow .2s, border-color .2s; }
   .raccourci::before { content: ""; position: absolute; inset: 0; background: radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--c1) 26%, transparent), transparent 60%); opacity: .55; transition: opacity .2s; pointer-events: none; }
   .raccourci:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--c1) 60%, transparent); }
   .raccourci.actif { border-color: var(--c1); box-shadow: 0 0 0 1px var(--c1), 0 10px 34px color-mix(in srgb, var(--c1) 45%, transparent); }
   .raccourci.actif::before { opacity: 1; }
-  .raccourci .disque { grid-row: span 2; width: 54px; height: 54px; border-radius: 16px; display: grid; place-items: center; color: #fff;
+  .raccourci .disque { width: 40px; height: 40px; border-radius: 13px; margin-bottom: 5px; display: grid; place-items: center; color: #fff;
     background: linear-gradient(135deg, var(--c1), var(--c2)); box-shadow: 0 6px 18px color-mix(in srgb, var(--c1) 50%, transparent); position: relative; }
-  .raccourci .disque svg { width: 26px; height: 26px; }
+  .raccourci .disque svg { width: 21px; height: 21px; }
+  .raccourci .nom-r { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--doux); position: relative; }
   .raccourci.eteint .disque { background: rgba(255, 255, 255, .1); box-shadow: none; color: var(--doux); }
-  .raccourci b { font-size: 22px; font-weight: 700; line-height: 1.1; position: relative; }
+  .raccourci b { font-size: 19px; font-weight: 700; line-height: 1.15; position: relative; max-width: 100%; }
   .raccourci b small { font-size: 13px; font-weight: 400; color: var(--doux); margin-left: 4px; }
-  .raccourci span.sous { font-size: 13px; color: var(--doux); position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .raccourci .rapide { position: absolute; top: 10px; right: 10px; font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--bord);
+  .raccourci span.sous { max-width: 100%; font-size: 12px; color: var(--doux); position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .raccourci .rapide { position: absolute; top: 12px; right: 10px; max-width: calc(100% - 66px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--bord);
     background: rgba(0, 0, 0, .3); color: var(--texte); }
   .raccourci .rapide:hover { border-color: var(--c1); }
   .r-cameras { --c1: #b06bff; --c2: #ff5fa2; } .r-lumieres { --c1: #ffc43d; --c2: #ff8a3d; }
-  .r-clim, .r-climat { --c1: #4fd1ff; --c2: #2f8bff; } .r-chauffage, .r-climat.chaud { --c1: #ff7a59; --c2: #ff3d6e; }
+  .r-clim, .r-climat { --c1: #4fd1ff; --c2: #2f8bff; } .r-appareils { --c1: #3ddc84; --c2: #22c1c3; }
+  .r-android { --c1: #3ddc84; --c2: #1fa463; } .r-automatisations { --c1: #ffd34d; --c2: #ff8a3d; }
+  .r-chauffage, .r-climat.chaud { --c1: #ff7a59; --c2: #ff3d6e; }
   .modes { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: -4px 0 12px; font-size: 13px; }
   .segment { display: inline-flex; padding: 3px; border-radius: 999px; border: 1px solid var(--bord); background: rgba(10, 18, 56, .5); }
   .segment button { border: 0; background: none; padding: 5px 12px; border-radius: 999px; color: var(--doux); font-size: 13px; }
@@ -306,8 +309,9 @@
   .appareil-approuve small { color: var(--doux, #9fb0d8); flex: 1; }
 
   /* ---------- accueil : la maison en 3D (images déposées sur le NAS), pièces à gauche, chiffres en haut ---------- */
-  .accueil3d { display: grid; grid-template-columns: minmax(260px, 330px) 1fr; gap: 14px; margin-bottom: 14px; }
-  .a3d-pieces { padding: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-content: start; max-height: 700px; overflow-y: auto; }
+  .accueil3d { margin-bottom: 14px; }
+  .a3d-pieces { display: grid; grid-template-columns: 1fr; gap: 5px; align-content: start; }
+  .a3d-pieces:empty { display: none; }
   .a3d-pieces h3 { grid-column: 1 / -1; margin: 6px 4px 2px; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--doux); font-weight: 600; }
   .a3d-piece { display: flex; gap: 9px; align-items: center; padding: 8px 9px; border-radius: 12px; background: rgba(255, 255, 255, .04); border: 1px solid transparent;
                text-align: left; color: inherit; min-width: 0; }
@@ -362,9 +366,9 @@
   .a3d-volet .boutons button { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--bord); background: rgba(255, 255, 255, .05); display: grid; place-items: center; }
   .a3d-volet .boutons button:hover { border-color: var(--cyan); }
   .a3d-volet input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: #b07cff; }
-  @media (max-width: 1000px) { .accueil3d { grid-template-columns: 1fr; } .a3d-pieces { order: 2; max-height: none; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); } }
+
   @media (max-width: 600px) { .a3d-scene { padding: 6px 0 10px; } .a3d-tourne { width: 116%; margin-left: -8%; } .a3d-fleche { display: none; }
-    .a3d-pieces { grid-template-columns: 1fr 1fr; } .a3d-volets { grid-template-columns: 1fr; } }
+    .a3d-volets { grid-template-columns: 1fr; } }
   body.mural .a3d-changer { display: none !important; }
   /* ---------- tablette murale (/home/?mural) ---------- */
   body.mural nav.vues, body.mural .actions-haut, body.mural #form-ia, body.mural #modes, body.mural #extras { display: none !important; }
@@ -390,9 +394,16 @@
   @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(255, 107, 122, 0); } 0% { box-shadow: 0 0 0 0 rgba(255, 107, 122, .6); } }
 
   /* ---------- coupe de la maison (étages) ---------- */
-  .disposition { display: grid; grid-template-columns: 250px 1fr; gap: 14px; align-items: start; }
+  /* Bêta Home : tous les étages (et leurs pièces) à gauche, raccourcis et maison à droite */
+  .disposition { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 14px; align-items: start; }
   .disposition.sans-etages { grid-template-columns: 1fr; }
-  .coupe { padding: 14px 12px 12px; display: flex; flex-direction: column; gap: 6px; position: sticky; top: 12px; }
+  .droite { min-width: 0; }
+  .gauche { padding: 14px 12px 12px; display: flex; flex-direction: column; gap: 14px; position: sticky; top: 64px;
+            max-height: calc(100vh - 80px); overflow-y: auto; scrollbar-width: thin; }
+  .coupe { display: flex; flex-direction: column; gap: 6px; }
+  .titre-panneau .retour { padding: 6px 12px; font-size: 16px; }
+  body.page-media .haut .actions-haut, body.page-media .bandeau .compteurs { display: none; }
+  body.page-media .panneau.media + .panneau.media { margin-top: 14px; }
   .coupe h3 { margin: 0 4px 6px; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--doux); font-weight: 600; }
   .niveau { position: relative; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: center; text-align: left; padding: 12px;
     border-radius: 12px; border: 1px solid var(--bord); background: rgba(14, 24, 70, .6); transition: background .2s, border-color .2s, box-shadow .2s; }
@@ -450,19 +461,21 @@
   .tuile.attente-action { opacity: .75; }
 
   @media (max-width: 1000px) {
-    .disposition { grid-template-columns: 1fr; }
-    .coupe { position: static; flex-direction: row; overflow-x: auto; padding: 8px; scrollbar-width: none; }
+    .disposition { grid-template-columns: minmax(0, 1fr); }
+    .gauche { min-width: 0; position: static; max-height: none; padding: 8px; gap: 8px; overflow: visible; }
+    .coupe { flex-direction: row; overflow-x: auto; scrollbar-width: none; }
+    .a3d-pieces { display: flex; overflow-x: auto; scrollbar-width: none; } .a3d-pieces h3 { display: none; }
+    .a3d-piece { flex: none; width: 168px; }
     .coupe h3 { display: none; }
     .niveau { flex: none; min-width: 150px; }
     .niveau.toit { clip-path: none; padding-top: 12px; border-radius: 12px; }
     .niveau.tout { margin-top: 0; min-width: 0; padding: 12px 16px; }
   }
   @media (max-width: 700px) {
-    .raccourcis { grid-template-columns: 1fr 1fr; gap: 10px; }
-    .raccourcis > .raccourci { grid-column: span 1; }
-    .raccourci { min-height: 78px; padding: 12px; gap: 2px 10px; }
-    .raccourci .disque { width: 44px; height: 44px; border-radius: 13px; } .raccourci b { font-size: 18px; }
-    .raccourci .rapide { position: static; grid-column: 1 / -1; justify-self: start; margin-top: 4px; }
+    .raccourcis { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .raccourci { min-height: 100px; padding: 10px; border-radius: 16px; }
+    .raccourci .disque { width: 34px; height: 34px; border-radius: 11px; } .raccourci b { font-size: 16px; }
+    .raccourci span.sous { font-size: 11px; } .raccourci .rapide { display: none; }
   }
 
 
@@ -535,35 +548,29 @@
     </div>
   </header>
 
-  <nav class="vues verre">
-    <a href="#maison" data-vue="maison"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg>Maison</a>
-    <a href="#musique" data-vue="musique"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>Musique</a>
-    <a href="#plex" data-vue="plex"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 4l8 8-8 8"/></svg>Plex</a>
-    <a href="#automatisations" data-vue="automatisations"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>Automatisations</a>
-    <a href="#android" data-vue="android"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>Android</a>
-    <a href="#energie" data-vue="energie"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 2v11h3v9l7-12h-4l4-8z"/></svg>Énergie</a>
-  </nav>
-
   <section id="vue-maison">
-    <div class="accueil3d" id="accueil3d">
-      <aside class="a3d-pieces verre" id="a3d-pieces" aria-label="Pièces"></aside>
-      <div class="a3d-centre">
-        <div class="a3d-chiffres" id="a3d-chiffres"></div>
-        <div class="a3d-scene verre" id="a3d-scene" aria-roledescription="carrousel" aria-label="La maison, côté cour et côté jardin">
-          <div class="a3d-tourne" id="a3d-tourne"></div>
-          <button class="a3d-fleche g" type="button" data-a3d-tourner="-1" aria-label="Tourner autour de la maison" hidden>‹</button>
-          <button class="a3d-fleche d" type="button" data-a3d-tourner="1" aria-label="Tourner autour de la maison" hidden>›</button>
-          <div class="a3d-pied"><div class="a3d-cotes" id="a3d-cotes" role="tablist" aria-label="Côté de la maison"></div></div>
-          <label class="bouton secondaire a3d-changer" id="a3d-changer" hidden>Changer l'image<input type="file" accept="image/png,image/jpeg,image/webp" hidden data-a3d-fichier></label>
-        </div>
-        <div class="a3d-dehors" id="a3d-dehors"></div>
-      </div>
-    </div>
-    <div class="a3d-volets" id="a3d-volets"></div>
-    <div class="modes" id="modes"></div>
-    <div class="raccourcis" id="raccourcis"></div>
     <div class="disposition" id="disposition">
-      <aside class="coupe verre" id="etages"></aside>
+      <aside class="gauche verre" id="gauche" aria-label="Étages et pièces">
+        <div class="coupe" id="etages"></div>
+        <div class="a3d-pieces" id="a3d-pieces"></div>
+      </aside>
+      <div class="droite">
+        <div class="raccourcis" id="raccourcis"></div>
+        <div class="modes" id="modes"></div>
+        <div class="accueil3d" id="accueil3d">
+          <div class="a3d-centre">
+            <div class="a3d-chiffres" id="a3d-chiffres"></div>
+            <div class="a3d-scene verre" id="a3d-scene" aria-roledescription="carrousel" aria-label="La maison, côté cour et côté jardin">
+              <div class="a3d-tourne" id="a3d-tourne"></div>
+              <button class="a3d-fleche g" type="button" data-a3d-tourner="-1" aria-label="Tourner autour de la maison" hidden>‹</button>
+              <button class="a3d-fleche d" type="button" data-a3d-tourner="1" aria-label="Tourner autour de la maison" hidden>›</button>
+              <div class="a3d-pied"><div class="a3d-cotes" id="a3d-cotes" role="tablist" aria-label="Côté de la maison"></div></div>
+              <label class="bouton secondaire a3d-changer" id="a3d-changer" hidden>Changer l'image<input type="file" accept="image/png,image/jpeg,image/webp" hidden data-a3d-fichier></label>
+            </div>
+            <div class="a3d-dehors" id="a3d-dehors"></div>
+          </div>
+        </div>
+        <div class="a3d-volets" id="a3d-volets"></div>
       <div class="contenu panneau verre">
         <div class="titre-panneau">
           <h2 id="titre-vue">Toute la maison</h2>
@@ -582,10 +589,11 @@
         <div id="pieces"><div class="vide">Chargement de la maison…</div></div>
         <div class="extras" id="extras" style="margin-top:14px"><div id="carte-voiture" hidden></div><div id="carte-famille" hidden></div></div>
       </div>
+      </div>
     </div>
   </section>
 
-  <section class="panneau verre" id="vue-musique" hidden>
+  <section class="panneau verre media" id="vue-musique" hidden>
     <div class="titre-panneau"><h2><span class="pastille musique"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span>Musique</h2></div>
     <div class="mini-lecteur verre" id="mini-lecteur" hidden></div>
     <div class="ecoute"><span class="doux">Écouter les radios sur</span><select id="sortie"></select></div>
@@ -596,7 +604,7 @@
   </section>
 
   <section class="panneau verre" id="vue-android" hidden>
-    <div class="titre-panneau"><h2><span class="pastille android"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg></span>Écran Android</h2>
+    <div class="titre-panneau"><a class="bouton secondaire retour" href="#maison" aria-label="Retour à la maison">←</a><h2><span class="pastille android"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg></span>Écran Android</h2>
       <span class="doux" id="android-info"></span>
       <button class="bouton secondaire" id="android-verrouiller" style="margin-left:auto" hidden>🔒 Verrouiller</button></div>
     <div class="verre doux" id="android-sans-code" style="margin:0 0 12px;padding:10px 14px;font-size:13px;border-color:rgba(255,211,77,.5)" hidden>Conseil : mets un <b>code</b> à cet onglet (en bas à droite)
@@ -664,7 +672,7 @@
   </section>
 
   <section class="panneau verre" id="vue-energie" hidden>
-    <div class="titre-panneau"><h2><span class="pastille energie"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M7 2v11h3v9l7-12h-4l4-8z"/></svg></span>Énergie</h2>
+    <div class="titre-panneau"><a class="bouton secondaire retour" href="#maison" aria-label="Retour à la maison">←</a><h2><span class="pastille energie"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M7 2v11h3v9l7-12h-4l4-8z"/></svg></span>Énergie</h2>
       <span class="doux" id="info-energie"></span></div>
     <div class="chiffres-energie" id="chiffres-energie"><div class="doux">Chargement…</div></div>
     <details class="tarif-energie" id="tarif-energie"><summary>⚙ Tarif de l'électricité <span class="doux" id="resume-tarif"></span></summary>
@@ -690,7 +698,7 @@
   </section>
 
   <section class="panneau verre" id="vue-automatisations" hidden>
-    <div class="titre-panneau"><h2><span class="pastille autos"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg></span>Automatisations</h2>
+    <div class="titre-panneau"><a class="bouton secondaire retour" href="#maison" aria-label="Retour à la maison">←</a><h2><span class="pastille autos"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg></span>Automatisations</h2>
       <span class="doux" id="ia-autos"></span></div>
     <form class="demande-auto" id="form-auto">
       <textarea id="texte-auto" rows="2" placeholder="Décris ce que tu veux, par exemple : « Tous les soirs au coucher du soleil, ferme les volets du salon »"></textarea>
@@ -720,7 +728,7 @@
     <div class="liste-autos" id="liste-autos"><div class="doux">Chargement…</div></div>
   </section>
 
-  <section class="panneau verre" id="vue-plex" hidden>
+  <section class="panneau verre media" id="vue-plex" hidden>
     <div class="titre-panneau"><h2><span class="pastille plex"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><path d="M8 4l8 8-8 8"/></svg></span>Plex</h2><span class="doux" id="plex-serveur"></span></div>
     <div id="plex"><div class="vide">Chargement…</div></div>
   </section>
@@ -844,6 +852,7 @@
     thermo: '<path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/>', flamme: '<path d="M12 22a7 7 0 0 0 7-7c0-4-3-6-4-10-2 2-3 4-3 6-1-1-2-2-2-4-3 3-5 6-5 8a7 7 0 0 0 7 7z"/>',
     alerte: '<path d="M12 3l10 18H2zM12 10v5M12 18h.01"/>',
     bouclier: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+    telephone: '<rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/>',
     voiture: '<path d="M5 17h14M6 17l1.5-6h9L18 17M7 17v2M17 17v2M8 13h.01M16 13h.01"/>', eclair: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
     pluie: '<path d="M7 15h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 2A3 3 0 0 0 7 15zM8 18l-1 3M12 18l-1 3M16 18l-1 3"/>',
   };
@@ -1382,7 +1391,12 @@
     cameras: { nom: "Caméras", icone: "camera" }, lumieres: { nom: "Lumières", icone: "ampoule" },
     climat: { nom: "Clim et chauffage", icone: "thermo" },
     alarme: { nom: "Alarme", icone: "bouclier" }, voiture: { nom: "Voiture", icone: "voiture" }, energie: { nom: "Énergie", icone: "eclair" },
+    appareils: { nom: "Appareils", icone: "linge" },
   };
+  // « Appareils » : lave-linge, sèche-linge, aspirateur, prises… tout ce qui n'entre dans aucune autre famille
+  const TYPES_APPAREILS = ["lave_linge", "seche_linge", "lave_vaisselle", "aspirateur", "robot", "tondeuse", "prise", "ventilateur", "chauffe_eau",
+    "humidificateur", "tele", "enceinte"];
+  const DOMAINES_APPAREILS = ["switch", "fan", "vacuum", "lawn_mower", "media_player", "water_heater", "humidifier", "input_boolean", "remote", "valve", "select", "button"];
   const RE_VOITURE = /fordpass|\bford\b|voiture|\bcar\b|vehicule|tesla|renault|peugeot|kia|hyundai|charger|borne|wallbox|ocpp|evse/;
   function categoriesDe(g) {
     const out = new Set();
@@ -1404,6 +1418,7 @@
       }
     } else if (["switch", "input_boolean", "select", "number", "water_heater"].includes(d) && d !== "water_heater" && RE_CHAUFF.test(n)) out.add("chauffage");
     if (out.has("clim") || out.has("chauffage")) out.add("climat");
+    if (!out.has("climat") && !out.has("lumieres") && (TYPES_APPAREILS.includes(g.type) || (!out.size && DOMAINES_APPAREILS.includes(d)))) out.add("appareils");
     return out;
   }
   const allume = (a) => a && !["off", "unavailable", "unknown", "closed", "standby"].includes(a.etat);
@@ -1423,13 +1438,21 @@
     const carte = (id, valeur, unite, sous, actif, rapide = "", vif = false) => `
       <button class="raccourci r-${id} ${categorie === id ? "actif" : ""} ${actif ? "" : "eteint"}" data-categorie="${id}">
         <span class="disque">${ico(CATEGORIES[id].icone)}${vif ? '<i class="point-vif"></i>' : ""}</span>
+        <span class="nom-r">${e(CATEGORIES[id].nom === "Clim et chauffage" ? "Clim" : CATEGORIES[id].nom)}</span>
         <b>${valeur}<small>${e(unite)}</small></b><span class="sous">${e(sous)}</span>${rapide}</button>`;
+    const app = de("appareils").map((g) => [g, ent(g.principal)]).filter(([, a]) => a), appOn = app.filter(([, a]) => allume(a));
+    const lien = (id, nom, icone, valeur, sous, actif) => `<a class="raccourci r-${id} ${actif ? "" : "eteint"} ${vue === id ? "actif" : ""}" href="#${id}">
+        <span class="disque">${ico(icone)}</span><span class="nom-r">${e(nom)}</span><b class="mot">${e(valeur)}</b><span class="sous">${e(sous)}</span></a>`;
+    const nbBoutons = typeof android !== "undefined" ? android.raccourcis.length : 0;
     $("raccourcis").innerHTML = [
-      carte("cameras", cams.length + camerasDirectes.length, "caméras", mouvement ? "Mouvement détecté" : "Tout est calme", true, "", mouvement),
       carte("lumieres", lumOn.length, `/ ${lum.length} allumées`, lumOn.length ? lumOn.slice(0, 3).map((a) => a.nom).join(", ") : "Tout est éteint", lumOn.length > 0,
         lumOn.length ? `<span class="rapide" role="button" data-groupe="eteindre" data-entites="${e(lumOn.map((a) => a.id).join(","))}">Tout éteindre</span>` : ""),
       carteClimat(carte, clim, chauf, climOn, chaufOn, dedans, consigne),
+      carte("appareils", appOn.length, `/ ${app.length} en marche`, appOn.length ? appOn.slice(0, 3).map(([g]) => g.nom).join(", ") : app.length ? "Tout est au repos" : "Aucun appareil", appOn.length > 0),
+      carte("cameras", cams.length + camerasDirectes.length, "caméras", mouvement ? "Mouvement détecté" : "Tout est calme", true, "", mouvement),
       carteAlarme(carte, tous), carteVoiture(carte), carteEnergie(carte),
+      lien("android", "Android", "telephone", nbBoutons ? `${nbBoutons} bouton${nbBoutons > 1 ? "s" : ""}` : "Écran", "Applis, alarme, voiture", true),
+      lien("automatisations", "Automatisations", "eclair", "Routines", "Écrire, suggestions", true),
     ].join("");
   }
 
@@ -1580,8 +1603,9 @@
   const iconeEtage = (rang) => rang === 0 ? "arbre" : rang <= 1 ? "porte" : rang >= 3 ? "toit" : "lit";
 
   function afficherEtages(tous, etages) {
-    $("disposition").classList.toggle("sans-etages", !etages.length);
     $("etages").hidden = !etages.length;
+    const vide = !etages.length && !$("a3d-pieces").children.length;
+    $("disposition").classList.toggle("sans-etages", vide); $("gauche").hidden = vide;
     if (!etages.length) return;
     const haut = [...etages].sort((a, b) => rangEtage(b) - rangEtage(a));
     const ligne = (n) => {
@@ -1752,7 +1776,7 @@
   }
   function afficherPieces3d(tous) {
     const pieces = new Map();
-    for (const g of tous) if (g.piece_id) {
+    for (const g of tous) if (g.piece_id && (!etage || g.etage === etage)) {
       if (!pieces.has(g.piece_id)) pieces.set(g.piece_id, { nom: g.piece, etage: g.etage || "", groupes: [] });
       pieces.get(g.piece_id).groupes.push(g);
     }
@@ -1772,7 +1796,7 @@
       parEtage.get(p.etage).push([p.nom, html]);
     }
     const ordre = [...parEtage.keys()].sort((a, b) => { const r = (x) => { const v = rangEtage(x); return v === 0 ? 9 : v; }; return (a === "") - (b === "") || r(a) - r(b); });
-    $("a3d-pieces").innerHTML = ordre.length ? ordre.map((n) => (ordre.length > 1 ? `<h3>${e(n || "Autres")}</h3>` : "")
+    $("a3d-pieces").innerHTML = ordre.length ? (ordre.length > 1 ? "" : `<h3>Pièces${etage ? " · " + e(etage) : ""}</h3>`) + ordre.map((n) => (ordre.length > 1 ? `<h3>${e(n || "Autres")}</h3>` : "")
       + parEtage.get(n).sort(([x], [y]) => x.localeCompare(y, "fr")).map(([, h]) => h).join("")).join("")
       : `<p class="doux" style="grid-column:1/-1;font-size:13px;margin:6px">Range tes appareils dans des pièces dans Home Assistant : elles apparaîtront ici.</p>`;
   }
@@ -1937,7 +1961,7 @@
       rendu = null;
       if (["range", "select-one"].includes(document.activeElement?.type)) return planifierRendu();  // on attend qu'on lâche le curseur
       enTete(); afficher();
-      if (vue === "musique") afficherMusique();
+      if (vue === "media") afficherMusique();
     }, 250);
   }
 
@@ -1995,7 +2019,7 @@
       parId = new Map(maison.appareils.map((a) => [a.id, a]));
       afficherVoiture(); afficherFamille(); afficherModes();
       if (!document.activeElement || document.activeElement.type !== "range") afficher();
-      if (vue === "musique") afficherMusique();
+      if (vue === "media") afficherMusique();
     } catch (err) {
       if (err.message !== "401") $("pieces").innerHTML = `<div class="vide">${e(err.message)}</div>`;
     }
@@ -2029,7 +2053,11 @@
     }
     if (ev.target.closest(".rapide[data-raccourci], .rapide[data-voiture], .rapide[data-appli]")) return;  // action rapide d'un raccourci : pas de filtre
     const cat = ev.target.closest("[data-categorie]");
-    if (cat) { categorie = categorie === cat.dataset.categorie ? "" : cat.dataset.categorie; memoire.ecrire("home_categorie", categorie); return afficher(); }
+    if (cat) {
+      categorie = categorie === cat.dataset.categorie ? "" : cat.dataset.categorie; memoire.ecrire("home_categorie", categorie); afficher();
+      if (categorie && cat.classList.contains("raccourci")) document.querySelector(".contenu")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
     const onglet = ev.target.closest("[data-etage]");
     if (onglet) { etage = onglet.dataset.etage; memoire.ecrire("home_etage", etage); return afficher(); }
     const pont = ev.target.closest("[data-pont]");
@@ -2141,14 +2169,24 @@
   $("fermer-pont").addEventListener("click", () => { $("fenetre-pont").hidden = true; });
 
   // ---------------------------------------------------------------- vues
-  let vue = "maison";
+  // Bêta Home : la maison ; Android, Énergie et Automatisations s'ouvrent depuis les raccourcis (#android…).
+  // La même page sert Bêta Média (/media/) : musique (radios, enceintes) et Plex, l'un sous l'autre.
+  const pageMedia = location.pathname.startsWith("/media");
+  let vue = pageMedia ? "media" : "maison";
+  if (pageMedia) {
+    document.body.classList.add("page-media"); document.title = "Bêta média";
+    document.querySelector(".marque h1").innerHTML = "Bêta <b>média</b>"; document.querySelector(".marque small").textContent = "PLEX, MUSIQUE ET ENCEINTES";
+  }
   function ouvrirVue() {
-    const VUES = ["maison", "musique", "plex", "automatisations", "android", "energie"];
-    vue = VUES.includes(location.hash.slice(1)) ? location.hash.slice(1) : "maison";
-    for (const v of VUES) $(`vue-${v}`).hidden = v !== vue;
-    document.querySelectorAll("nav.vues a").forEach((a) => a.classList.toggle("actif", a.dataset.vue === vue));
-    if (vue === "musique") afficherMusique();
-    if (vue === "plex") chargerPlex();
+    const h = location.hash.slice(1);
+    if (!pageMedia && ["musique", "plex"].includes(h)) return location.replace(`/media/#${h}`);
+    const VUES = ["maison", "automatisations", "android", "energie"];
+    const avant = vue;
+    vue = pageMedia ? "media" : VUES.includes(h) ? h : "maison";
+    for (const v of VUES) $(`vue-${v}`).hidden = pageMedia || v !== vue;
+    for (const v of ["musique", "plex"]) $(`vue-${v}`).hidden = !pageMedia;
+    if (avant !== vue && !pageMedia) { scrollTo({ top: 0 }); afficherRaccourcis(dernierTous); }
+    if (pageMedia) { afficherMusique(); chargerPlex(); if (["musique", "plex"].includes(h)) $(`vue-${h}`).scrollIntoView(); }
     if (vue === "automatisations") chargerAutos();
     if (vue === "energie") chargerEnergie();
     if (vue === "android") ouvrirAndroid(); else fermerAndroid();
@@ -2450,7 +2488,7 @@
       + (lecteurs.length ? `<h3 class="sous-titre">Lecteurs Plex</h3><div class="grille-media">${lecteurs.map(carteLecteur).join("")}</div>` : "")
       || `<div class="vide">Rien à afficher pour l'instant.</div>`;
   }
-  setInterval(() => { if (!document.hidden && vue === "plex") chargerPlex(); }, 30000);
+  setInterval(() => { if (!document.hidden && vue === "media") chargerPlex(); }, 30000);
   setInterval(() => { if (!document.hidden && vue === "energie") chargerEnergie(); }, 60000);
 
 

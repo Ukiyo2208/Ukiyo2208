@@ -1,6 +1,6 @@
 /* Barre commune du site de Bêta (http://IP_DU_NAS:8800), sur chaque page :
-   - les onglets Bêta IA (/) · Domotique (/home/) · Papiers du NAS (Paperasse de Bêta Tool) · Bêta Tool (port 8080) · Plus
-     (Marques en direct, Tableau de bord, réglages) : en haut sur ordinateur, en bas de l'écran sur téléphone ;
+   - les onglets Bêta Home (/home/) · Bêta IA (/) · Bêta Média (/media/ : Plex, musique) · Bêta Tool (port 8080) · Plus
+     (Papiers du NAS, Marques en direct, Tableau de bord, réglages) : en haut sur ordinateur, en bas de l'écran sur téléphone ;
    - le style commun (static/beta.css) s'il manque ;
    - le fond d'écran « Japon » (static/fonds/), le même partout, rendu comme dans Bêta Tool : il suit l'heure
      (jour, coucher de soleil, nuit) et la saison (cerisiers, été et lucioles, érables, neige).
@@ -9,19 +9,20 @@
 (function () {
   if (document.querySelector("nav.beta-sections")) return;
   const chemin = location.pathname;
-  const actif = chemin.startsWith("/home") ? "domotique" : chemin.startsWith("/tri") ? "tri"
-    : chemin.startsWith("/dev") || chemin.startsWith("/tableau") ? "plus" : "ia";
+  const actif = chemin.startsWith("/home") ? "home" : chemin.startsWith("/media") ? "media"
+    : chemin.startsWith("/dev") || chemin.startsWith("/tableau") || chemin.startsWith("/tri") ? "plus" : "ia";
   const ico = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const outil = `${location.protocol}//${location.hostname}:8080`;
   // [id, lien, nom complet, nom court (barre du bas sur téléphone), icône]
   const SECTIONS = [
+    ["home", "/home/", "Bêta Home", "Home", ico('<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M9 21v-6h6v6"/>')],
     ["ia", "/", "Bêta IA", "IA", ico('<path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a2 2 0 0 0-3-1zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1"/>')],
-    ["domotique", "/home/", "Domotique", "Maison", ico('<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M9 21v-6h6v6"/>')],
-    ["tri", `${outil}/#/paperasse/nas`, "Papiers du NAS", "Papiers", ico('<path d="M4 4h6l2 2h8v4H4z"/><path d="M4 10h16v10H4z"/><path d="M9 15h6"/>')],
-    ["tool", `${outil}/`, "Outils (Bêta Tool)", "Outils", ico('<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>')],
+    ["media", "/media/", "Bêta Média", "Média", ico('<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M10 9l5 2-5 2zM8 21h8"/>')],
+    ["tool", `${outil}/`, "Bêta Tool", "Tool", ico('<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>')],
   ];
   // Le menu « Plus » : les pages techniques, qui ne servent pas tous les jours
   const PLUS = [
+    [`${outil}/#/paperasse/nas`, "Papiers du NAS", "Paperasse : factures, impôts…", ico('<path d="M4 4h6l2 2h8v4H4z"/><path d="M4 10h16v10H4z"/><path d="M9 15h6"/>')],
     ["/dev/", "Marques en direct", "appareils sans Home Assistant", ico('<path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>')],
     ["/tableau", "Tableau de bord", "état du NAS, routes, IA", ico('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>')],
     [`${outil}/#/reglages`, "Réglages de Bêta Tool", "comptes, sauvegardes", ico('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>')],

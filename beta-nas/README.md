@@ -201,30 +201,38 @@ enregistrées : seules les empreintes des visages enregistrés sont gardées (`d
 
 ## Le site : `http://IP_DU_NAS:8800`
 
-Quatre onglets en haut de chaque page (`static/nav.js`) : **Bêta IA** (`/`), **Domotique** (`/home/`),
-**Papiers du NAS** (Paperasse de Bêta Tool) et **Outils** (Bêta Tool, port 8080).
+Quatre sections en haut de chaque page (`static/nav.js`, en bas de l'écran sur téléphone) : **Bêta Home** (`/home/`),
+**Bêta IA** (`/`), **Bêta Média** (`/media/` : Plex, radios, enceintes) et **Bêta Tool** (port 8080), plus un menu
+**Plus** (Papiers du NAS, Marques en direct, Tableau de bord, réglages de Bêta Tool).
 
 ### Bêta IA : `http://IP_DU_NAS:8800`
 
 Une seule page pour tout, sur PC comme sur téléphone. **À la maison, aucun jeton n'est demandé** (appareils
 du réseau local : 192.168.x.x, 10.x.x.x…). Hors de chez toi, ou derrière un proxy, la page demande le
 `BETA_TOKEN` (option « Se souvenir de moi »). Pour l'exiger partout : `BETA_LOCAL_LIBRE=non` dans `.env`.
-- **Accueil** : état des services, papiers du NAS (Paperasse : trouvés, à valider, à payer) et raccourcis vers
-  les outils de Bêta Tool ;
-- **Discussion** : parler à l'IA de discussion (cloud, modèle puissant ou IA locale), avec la mémoire de la conversation ;
-- un bouton haut-parleur pour **entendre les réponses** avec la voix de Bêta.
+- **Une seule discussion** (`POST /v1/discussion`) : l'IA de la maison répond (commandes, questions, idées),
+  avec la mémoire de la conversation et un bouton haut-parleur pour **entendre les réponses** ;
+- **Mammouth à la demande** : « je veux parler à Mammouth » fait passer la suite chez Mammouth AI (choix du
+  modèle en haut de la discussion), « reviens en local » (ou 🏠) revient sur Bêta. Pour une demande costaude
+  (code, rédaction, analyse, long texte), Bêta répond en local puis **propose** Mammouth ; « oui » lui envoie la
+  question. **Sans clé Mammouth, tout reste local** et Bêta ne propose rien ;
+- **petites cartes** sous la discussion : papiers du NAS (trouvés, à valider, à payer), services, clé Mammouth,
+  raccourcis vers les outils de Bêta Tool.
 
-## Domotique (Bêta home) : `http://IP_DU_NAS:8800/home/`
+## Bêta Home : `http://IP_DU_NAS:8800/home/` (et Bêta Média : `/media/`)
 
-La maison, la musique et Plex avec le design de Bêta home, servis par Bêta et alimentés par **sa** connexion
+La maison avec le design de Bêta home (la musique et Plex sont dans **Bêta Média**, `/media/`, même code), servis par Bêta et alimentés par **sa** connexion
 Home Assistant (`HA_URL`, `HA_TOKEN`) : le navigateur ne parle jamais à Home Assistant. Pas de mails ni de
 calendrier : seulement la domotique, la musique et Plex. Tuiles **Voiture** (entités dont l'identifiant contient `VOITURE_MOTIF`,
 `fordpass` par défaut : elles sont retirées des pièces) et **Famille** (positions des `person.*`, carte Leaflet
 incluse dans `static/home/leaflet`). La barre du bas est Bêta IA (`/v1/texte`).
 
-**Accueil** (onglet Maison) : les pièces à gauche (température, humidité, lumières allumées, télé), les chiffres en
-haut (solaire, consommation, énergie du jour, dedans, dehors, lumières, personnes), la maison en 3D au centre, les
-lumières du dehors dessous et les volets (▲ ■ ▼ et position) en bas. La maison est une simple illustration qui
+**Sans onglets** : à gauche **tous les étages** et, dessous, les pièces de l'étage choisi (température, humidité,
+lumières allumées, télé). À droite, les **raccourcis rapides** façon app Maison : Lumières, Clim, **Appareils**
+(lave-linge, sèche-linge, aspirateur, prises… tout ce qui n'a pas d'autre famille), Caméras, Alarme, Voiture,
+Énergie, puis **Android** et **Automatisations**, qui ouvrent leur panneau (← pour revenir). Les boutons Android
+appris se rangent dans leur raccourci (alarme, voiture…). Dessous : les chiffres (solaire, consommation, énergie
+du jour, dedans, dehors, lumières, personnes), la maison en 3D, les lumières du dehors et les volets (▲ ■ ▼). La maison est une simple illustration qui
 **tourne** : elle passe seule de la cour au jardin toutes les 10 s, ou au doigt (glisser), aux flèches ‹ › et aux
 boutons Cour / Jardin. Les deux images se déposent depuis la page (Wi-Fi de la maison, PNG à fond transparent de
 préférence) et restent sur le NAS (`data/beta/plan3d/`), jamais dans le code : le dépôt est public.
@@ -254,7 +262,7 @@ cachées dans Home Assistant vont dans la fiche de leur appareil (« ⋯ » → 
 **Entités techniques** affiche aussi celles qui n'appartiennent à aucun appareil.
 
 **Fond d'écran** : une scène du Japon (`static/fonds/`, vectorielle, générée par `outils/fonds-japon.py`) commune à
-toutes les pages (Bêta IA, Domotique, Tri, tableau de bord et Bêta Tool), posée par `static/nav.js` avec une teinte
+toutes les pages (Bêta Home, Bêta IA, Bêta Média, tableau de bord et Bêta Tool), posée par `static/nav.js` avec une teinte
 par section. Elle suit l'heure (jour, coucher de soleil, nuit) et la saison (cerisiers, lucioles, érables, neige).
 `?fond=nuit` garde toujours la nuit sur un appareil, `?fond=auto` revient au fond qui change.
 
@@ -271,7 +279,7 @@ dès qu'ils changent dans Home Assistant). Sans le flux, la page revient à une 
 `POST /v1/maison/groupe` `{"entites", "action": "eteindre" | "allumer"}` : un appel par domaine (lumières,
 prises, clim… jamais de serrure, portail, alarme ou vanne).
 
-**Écran Android** (onglet Android) : pour les applis qui ne parlent pas à Home Assistant (robot, clim, caméra…),
+**Écran Android** (raccourci Android) : pour les applis qui ne parlent pas à Home Assistant (robot, clim, caméra…),
 Bêta affiche en direct l'écran d'un appareil Android et lui renvoie tes touchers, glissés, touches et texte (ADB,
 comme scrcpy). **Créer un bouton** : choisis l'appli, « Enregistrer mes gestes », touche l'écran comme d'habitude ;
 le bouton rejoue tout (avec les pauses) et apparaît aussi à côté des scènes sur la page Maison. Pas de bouton pour
@@ -282,7 +290,7 @@ un portail, une porte de garage, une serrure ou une alarme.
   rejouant, il attend (8 s au plus) que l'écran ressemble à la photo avant de toucher, sinon il s'arrête sans rien
   toucher. Pas de texte ni de code dans ces boutons, et il faut un code sur l'onglet pour les créer. Désarmer,
   déverrouiller, ouvrir, démarrer : le bouton ouvre seulement l'appli, le geste c'est toi. Portails, garages,
-  serrures : ouverture de l'appli seulement. Les 30 derniers lancements sont notés (onglet Android).
+  serrures : ouverture de l'appli seulement. Les 30 derniers lancements sont notés (raccourci Android).
 - **Catégories** : chaque bouton a une catégorie (alarme, voiture, énergie, clim, chauffage, lumières, caméras,
   robot…), devinée d'après l'appli ou choisie (clim et chauffage forment une seule catégorie). En haut de la page Maison, les raccourcis **Alarme** (état de la
   centrale Home Assistant, « Activer l'alarme » sur la tablette, avec le code), **Voiture** (FordPass dans Home Assistant ou l'appli)
@@ -335,7 +343,7 @@ couper »), alarme, voiture et borne, énergie.
 
 **Courbes** : dans la fiche d'un appareil (« ⋯ »), chaque capteur chiffré a sa courbe des 24 dernières heures.
 
-**Énergie** (onglet de Bêta home) : aujourd'hui, hier, ce mois-ci en kWh et en euros, barres des 30
+**Énergie** (raccourci de Bêta Home) : aujourd'hui, hier, ce mois-ci en kWh et en euros, barres des 30
 derniers jours, consommation par appareil et puissance du moment. Les chiffres viennent des statistiques de Home
 Assistant (capteurs `energy` en kWh, `power` en W) ; un compteur général (Linky, « compteur », « total »…) est
 compté à part pour ne pas compter deux fois la maison et ses prises.
@@ -381,7 +389,7 @@ l'appli (raccourci iPhone ou appli Android, voir plus bas).
   principal, posée par un électricien ; indique son capteur en W dans `COMPTEUR_GENERAL`. Avec des panneaux
   solaires, la pince mesure ce que tu tires du réseau (négatif quand tu en rends : compté 0).
 - **Rapport de fin de charge** : énergie, durée, coût (au prix de chaque heure), batterie avant/après ; gardé dans
-  `data/beta/charges.json`, la liste est dans l'onglet Énergie (« Recharges de la voiture »).
+  `data/beta/charges.json`, la liste est dans le panneau Énergie (« Recharges de la voiture »).
 - **Rappel du soir** (`RAPPEL_CHARGE_HEURE`) : batterie sous `RAPPEL_CHARGE_SEUIL` % et voiture pas branchée.
 - **Caméras** : sonnette (« 🔔 On sonne », la caméra s'affiche en grand sur la page et la tablette), livreur
   (« 📦 Livreur à la porte » si un colis est attendu dans Bêta Tool), personne dehors ou maison vide
@@ -401,7 +409,7 @@ L'alarme, la voiture (verrouiller, démarrer) et l'écran Android ne se commande
 approuvée**, connectée au **Wi-Fi de la maison**, avec le **code** saisi depuis moins de 15 minutes. Discord, la
 voix, les notifications et le téléphone n'y ont pas accès, même avec le jeton de Bêta.
 
-1. Sur la tablette qui reste à la maison : Bêta home › onglet Android › **Approuver cette tablette** (un nom et
+1. Sur la tablette qui reste à la maison : Bêta Home › raccourci Android › **Approuver cette tablette** (un nom et
    le code ; la première fois, c'est là qu'on choisit le code). Le jeton reste dans le navigateur de la tablette.
 2. Ensuite, chaque commande d'alarme ou de voiture demande le code (valable 15 min).
 3. Android › Tablettes approuvées : la liste, et « Retirer ». Approuver un appareil n'est possible que depuis le
@@ -426,7 +434,7 @@ Dans la vue Voiture de Bêta home (« Quand charger »), avec `/charge` sur Disc
 
 - **Tout de suite** : comme avant, la borne charge dès que tu acceptes.
 - **Malin** : avec le surplus des panneaux quand la voiture est là en journée (le week-end…), sinon en heures
-  creuses (onglet Énergie › Tarif), jusqu'à `CHARGE_CIBLE` % (80). Conseillé.
+  creuses (raccourci Énergie › Tarif), jusqu'à `CHARGE_CIBLE` % (80). Conseillé.
 - **Soleil seulement** / **Heures creuses seulement**.
 
 Au soleil, le courant suit le surplus mesuré par le compteur général (`COMPTEUR_GENERAL`, la pince derrière le
@@ -438,7 +446,7 @@ rapport de fin de charge part quand la voiture est débranchée (les pauses ne l
 
 ### Saisons et vacances
 
-Barre sous les onglets de Bêta home (et `/saison`, `/vacances`, ou à la voix « mode été », « mode vacances », « on
+Barre sous les raccourcis de Bêta Home (et `/saison`, `/vacances`, ou à la voix « mode été », « mode vacances », « on
 est rentrés ») : **Été** refuse le chauffage, **Hiver** refuse la clim (page, voix, Discord), **Auto** choisit
 selon le mois (`SAISON`), **Libre** n'interdit rien. **Vacances** : en hiver les chauffages passent en hors-gel
 (12 °C), sinon clim et chauffage coupés ; lumières éteintes ; le soir (19 h–23 h 30), quelques lumières du séjour
@@ -527,13 +535,13 @@ serveur à la place de Home Assistant.
 
 Pas encore en direct : Music Assistant (existe en serveur autonome), Home Connect, PlayStation.
 
-## Mammouth AI (onglet de la page Bêta IA)
+## Mammouth AI (dans la discussion de Bêta IA)
 
-L'onglet **Mammouth AI** de la page Bêta IA (`http://IP_DU_NAS:8800/#mammouth`) discute avec n'importe quel modèle de Mammouth (GPT, Claude, Gemini, Mistral,
-Grok, DeepSeek…) avec une seule clé : crée-la sur mammouth.ai › Paramètres › API, puis mets-la dans `.env`
-(`MAMMOUTH_API_KEY=`) ou colle-la dans l'onglet. La liste des modèles vient de Mammouth ; la discussion
-reste dans l'onglet jusqu'à « Nouvelle discussion ». Ce que tu écris part chez Mammouth et le fournisseur
-du modèle choisi.
+Dans la discussion de Bêta IA, dis « je veux parler à Mammouth » : la suite part chez Mammouth (GPT, Claude, Gemini,
+Mistral, Grok, DeepSeek…) avec une seule clé : crée-la sur mammouth.ai › Paramètres › API, puis mets-la dans `.env`
+(`MAMMOUTH_API_KEY=`) ou colle-la dans la petite carte « Mammouth AI » (Wi-Fi de la maison). La liste des modèles
+vient de Mammouth. « Reviens en local » revient sur l'IA de la maison. Ce que tu écris à Mammouth part chez lui et
+chez le fournisseur du modèle choisi ; sans clé, rien ne sort du NAS.
 
 Mammouth peut aussi servir à Bêta : dans `config.yaml`, ajoute `mammouth` à une tâche, par exemple
 

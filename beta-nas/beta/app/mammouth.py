@@ -34,7 +34,7 @@ class Mammouth:
 
     def _entetes(self) -> dict:
         if not self.cle:
-            raise ErreurMammouth("Clé Mammouth manquante : colle-la dans l'onglet Mammouth AI")
+            raise ErreurMammouth("Clé Mammouth manquante : colle-la dans la carte Mammouth AI de Bêta IA")
         return {"Authorization": f"Bearer {self.cle}"}
 
     async def modeles(self) -> list[str]:
