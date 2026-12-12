@@ -80,6 +80,7 @@ services:
       - WHISPER_HOST=whisper
       - PIPER_HOST=piper
       - OLLAMA_URL=http://ollama:11434
+      - MATTER_URL=${MATTER_URL:-} # serveur Matter de Bêta (profil « matter ») : ws://host.docker.internal:5580/ws
     ports:
       - "8800:8800" # la tablette appelle http://IP_DU_NAS:8800
       - "4002:4002/udp" # réponses des lampes Govee (pilotage direct, page /dev)
@@ -112,6 +113,28 @@ services:
       - androidboot.redroid_gpu_mode=guest
     volumes:
       - ./data/android:/data # applis installées et leurs comptes
+    restart: unless-stopped
+
+  # Serveur Matter de Bêta (COMPOSE_PROFILES=…,matter) : tes appareils Matter (Wi-Fi, Thread) pilotés sans Home Assistant,
+  # depuis Bêta (page /dev › Matter : « Associer » avec le code de partage d'un appareil). Réseau « hôte » obligatoire
+  # (découverte mDNS, IPv6 pour Thread). Pas de mot de passe sur ce serveur : il n'écoute que le NAS lui-même et les
+  # conteneurs (passerelle Docker MATTER_IP_DOCKER, notée par l'installateur), jamais le reste du réseau.
+  # data/matter garde la « fabric » (les clés des appareils) : sauvegardée chaque nuit, à ne pas perdre.
+  matter-server:
+    profiles: ["matter"]
+    image: ghcr.io/home-assistant-libs/python-matter-server:stable
+    container_name: beta-matter
+    network_mode: host
+    command:
+      - --storage-path=/data
+      - --paa-root-cert-dir=/data/credentials
+      - --port=${MATTER_PORT:-5580}
+      - --listen-address=127.0.0.1
+      - --listen-address=${MATTER_IP_DOCKER:-172.17.0.1}
+    volumes:
+      - ./data/matter:/data
+    environment:
+      - TZ=${TZ:-Europe/Paris}
     restart: unless-stopped
 
   # Ponts Alexa (Matter, sans skill) et HomeKit (app Maison d'Apple) : les appareils de Home Assistant choisis

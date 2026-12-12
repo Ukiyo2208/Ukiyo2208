@@ -119,6 +119,39 @@ def test_matter_serrure_en_lecture_seule():
     assert ctl["1/on"]["type"] == "bascule" and ctl["1/niveau"]["valeur"] == 50
 
 
+def test_matter_serveur_de_beta_et_appairage(monkeypatch):
+    """Sans adresse, Bêta prend son propre serveur Matter (MATTER_URL) ; « Associer » envoie le code de partage."""
+    import json as json_
+
+    import websockets
+
+    recu = []
+
+    async def serveur(ws):
+        await ws.send(json_.dumps({"fabric_id": 1, "schema_version": 11}))
+        async for brut in ws:
+            m = json_.loads(brut)
+            recu.append(m)
+            await ws.send(json_.dumps({"message_id": m["message_id"], "result": {"node_id": 35}}))
+
+    async def scenario():
+        async with websockets.serve(serveur, "127.0.0.1", 0) as srv:
+            port = srv.sockets[0].getsockname()[1]
+            monkeypatch.setenv("MATTER_URL", f"ws://127.0.0.1:{port}/ws")
+            m = direct.Matter({}, None, None, {})
+            assert m.configure
+            assert await m.associer({"pin": "3497-011-2332"}) == {}
+            with pytest.raises(direct.ErreurPilote):
+                await m.associer({"pin": "1234"})
+        monkeypatch.delenv("MATTER_URL")
+        assert not direct.Matter({}, None, None, {}).configure
+
+    asyncio.run(scenario())
+    assert recu == [{"message_id": recu[0]["message_id"], "command": "commission_with_code",
+                     "args": {"code": "34970112332", "network_only": True}}]
+    assert direct.Matter.code_appairage("MT:Y.K9042C00KA0648G00") == "MT:Y.K9042C00KA0648G00"
+
+
 def test_smartthings_lit_et_bloque_les_serrures(tmp_path):
     def gestion(req):
         if req.url.path == "/v1/devices":

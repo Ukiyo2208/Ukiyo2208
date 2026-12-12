@@ -171,6 +171,9 @@ demander PUISSANT_URL "Adresse d'Ollama sur un PC puissant, ex http://192.168.1.
 PHOTOS="" DISCORD_JETON="" DISCORD_ID="" DISCORD_SALON_ID="" SMS_FREE=""
 demander_une_fois PHOTOS DEMANDE_PHOTOS "Installer Immich : sauvegarde gratuite des photos du téléphone, comme Google Photos ? (o/n)" "o"
 PHOTOS=$(echo "$PHOTOS" | cut -c1 | tr '[:upper:]' '[:lower:]')
+MATTER=""
+demander_une_fois MATTER DEMANDE_MATTER "Installer le serveur Matter de Bêta : tes appareils Matter (Wi-Fi, Thread) pilotés sans Home Assistant ? (o/n)" "o"
+MATTER=$(echo "$MATTER" | cut -c1 | tr '[:upper:]' '[:lower:]')
 demander_une_fois DISCORD_JETON DEMANDE_DISCORD "Jeton d'un bot Discord pour piloter Bêta et recevoir les alertes (vide = non ; voir INSTALLATION.md)" "" secret
 if [ -n "$DISCORD_JETON" ]; then
   demander DISCORD_ID "Ton identifiant Discord (Discord › Paramètres › Avancés › Mode développeur, puis clic droit sur ton nom › Copier l'identifiant)" ""
@@ -327,6 +330,15 @@ if [ "$PHOTOS" = o ]; then
   mkdir -p "$(env_lire "$ENV_BETA" IMMICH_PHOTOS)" "$DEST/beta-nas/data/immich/postgres"
   ok "Immich : photos du téléphone dans $(env_lire "$ENV_BETA" IMMICH_PHOTOS)"
 fi
+if [ "$MATTER" = o ]; then
+  profil_ajouter matter
+  # Le serveur Matter n'écoute que le NAS et la passerelle Docker (celle que les conteneurs appellent host.docker.internal)
+  PASSERELLE=$(ip -4 -o addr show docker0 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1)
+  env_ecrire "$ENV_BETA" MATTER_IP_DOCKER "${PASSERELLE:-172.17.0.1}"
+  env_si_vide "$ENV_BETA" MATTER_URL "ws://host.docker.internal:$(env_lire "$ENV_BETA" MATTER_PORT | grep . || echo 5580)/ws"
+  mkdir -p "$DEST/beta-nas/data/matter"
+  ok "Serveur Matter : appareils à ajouter dans Bêta › Plus › Marques en direct › Matter"
+fi
 if [ -n "$DISCORD_JETON" ]; then
   env_ecrire "$ENV_BETA" DISCORD_TOKEN "$DISCORD_JETON"
   [ -n "$DISCORD_ID" ] && env_ecrire "$ENV_BETA" DISCORD_UTILISATEURS "${DISCORD_ID//[^0-9]/}=$PRENOM"
@@ -463,6 +475,7 @@ EOF
 echo "  ${G}Bêta home${N}         http://$IP:8800/home/  (maison, musique, Plex ; Alexa et HomeKit : boutons en haut)"
 echo "  ${G}Bêta Tool${N}         http://$IP:8080        (ta boîte à outils : onglet « Bêta Tool » de la barre)"
 a_profil photos && echo "  ${G}Photos (Immich)${N}   http://$IP:2283        (crée ton compte, puis appli « Immich » sur le téléphone : sauvegarde automatique)"
+a_profil matter && echo "  ${G}Matter${N}            http://$IP:8800/dev/  (Matter › colle le code de partage d'un appareil › Associer)"
 a_profil discord && echo "  ${G}Bot Discord${N}       tape /aide dans ton serveur Discord"
 echo "  ${G}Écran de veille${N}   http://$IP:8800/home/?veille=1&piece=$PIECE  (à ouvrir une fois sur l'écran de la tablette)"
 if [ "${HA_MDP_GENERE:-0}" = 1 ] && [ -z "${HA_ECHEC:-}" ]; then

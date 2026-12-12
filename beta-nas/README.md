@@ -499,7 +499,7 @@ Pour te séparer de Home Assistant petit à petit, Bêta parle directement aux a
 | MyLight Systems | cloud MyLight (mêmes identifiants que l'appli), comme dans Home Assistant | lecture : totaux solaires, compteur réseau, batterie virtuelle ; relais (ballon) |
 | Onkyo | local (port 60128) | marche, volume (plafonné), muet, source |
 | Philips TV | local, code à 4 chiffres affiché sur la TV | marche/veille, volume, muet, touches |
-| Matter (34 appareils) | via le Matter Server (port 5580) | marche, niveau, volets ; capteurs en lecture |
+| Matter (Wi-Fi, Thread) | serveur Matter de Bêta (`beta-matter`) ou celui de Home Assistant (port 5580) ; « Associer » avec un code de partage | marche, niveau, volets ; serrures et capteurs en lecture |
 | Somfy TaHoma | API locale (mode développeur + jeton) | volets, stores, lumières, prises |
 | Roborock | code reçu par e-mail, puis local si possible | nettoyer, pause, retour à la base, aspiration |
 | Segway Navimow | « Se connecter » (compte Navimow), cloud Segway | tondre, pause, reprendre, retour à la base |
@@ -534,6 +534,22 @@ borne d'envoyer énergie, puissance et courant toutes les 30 s (comme le fait l'
 serveur à la place de Home Assistant.
 
 Pas encore en direct : Music Assistant (existe en serveur autonome), Home Connect, PlayStation.
+
+### Serveur Matter de Bêta (`beta-matter`, profil `matter`)
+
+L'installateur propose une fois le **serveur Matter** (le « Matter Server » officiel de Home Assistant, en conteneur) :
+`COMPOSE_PROFILES=…,matter`, `MATTER_URL` et `MATTER_IP_DOCKER` sont écrits dans `.env`, et la marque Matter de la
+page `/dev` est déjà réglée (adresse vide = ce serveur). Il tourne en réseau « hôte » (découverte, IPv6) mais
+n'écoute que le NAS et la passerelle Docker : pas de mot de passe, donc jamais ouvert au reste du réseau.
+
+Ajouter un appareil : dans l'appli où il est déjà (Home Assistant, Maison d'Apple, Google Home, Alexa), ouvre-le ›
+**Partager** / « Autoriser l'association » : un code à 11 chiffres s'affiche. Dans Bêta › Plus › Marques en direct ›
+Matter, colle-le dans « Code » et touche **Associer** (jusqu'à 2 min). L'appareil reste aussi dans l'autre appli
+(multi-admin). Un appareil sorti de sa boîte s'ajoute d'abord avec le téléphone (le NAS n'a pas de Bluetooth), puis se
+partage. Thread : un routeur de bordure (HomePod, Apple TV, Nest Hub…) doit rester allumé et l'IPv6 actif sur le réseau.
+`data/matter` contient la « fabric » (les clés des appareils) : elle part dans la sauvegarde de la nuit, ne la supprime pas.
+Pour l'installer plus tard : `COMPOSE_PROFILES=…,matter`, `MATTER_URL=ws://host.docker.internal:5580/ws` et
+`MATTER_IP_DOCKER=` (adresse de `docker0`, `ip -4 addr show docker0`) dans `.env`, puis `docker compose up -d`.
 
 ## Mammouth AI (dans la discussion de Bêta IA)
 

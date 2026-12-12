@@ -150,7 +150,7 @@
       const champ = grand ? `<textarea class="b-champ" rows="4" ${attr}>${e(c.valeur)}</textarea>` : `<input class="b-champ" ${c.secret ? 'type="password"' : ""} value="${e(c.valeur)}" ${attr}>`;
       return `<label>${e(c.nom)}${c.secret && c.rempli ? " ✓" : ""}${champ}</label>`;
     }).join("");
-    const assoc = m.associer ? `<label>Code (si demandé) <input class="b-champ" name="__pin" inputmode="numeric" autocomplete="off" placeholder="${e(m.associer)}"></label>` : "";
+    const assoc = m.associer ? `<label>Code (si demandé) <input class="b-champ" name="__pin" ${m.cle === "matter" ? "" : 'inputmode="numeric"'} autocomplete="off" placeholder="${e(m.associer)}"></label>` : "";
     return `<form class="b-carte carte" data-marque="${e(m.cle)}">
       <h3 style="margin:0 0 4px">${e(m.nom)} ${lieu}${statut}</h3>
       <details ${m.configure && m.champs.length ? "" : "open"}><summary class="doux">Étapes</summary><ol>${m.etapes.map((x) => `<li>${e(x)}</li>`).join("")}</ol></details>

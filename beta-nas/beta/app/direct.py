@@ -19,6 +19,7 @@ import hashlib
 import hmac
 import json
 import logging
+import os
 import re
 import secrets
 import socket
@@ -628,31 +629,68 @@ CLUSTERS = {6: "Marche/arrêt", 8: "Niveau", 257: "Serrure", 258: "Volet", 513: 
 
 class Matter(Pilote):
     cle, nom = "matter", "Matter (Thread / Wi-Fi)"
-    champs = [{"id": "url", "nom": "Adresse du Matter Server", "requis": True, "aide": "ws://IP_DU_SERVEUR:5580/ws"}]
-    etapes = ["Aujourd'hui, tes 34 appareils Matter sont gérés par le « Matter Server » de Home Assistant : c'est lui qu'on interroge.",
-              "Home Assistant › Paramètres › Modules complémentaires › Matter Server › Configuration › Réseau : "
-              "remplis le port 5580, enregistre et redémarre le module.",
-              "Écris ici ws://IP_DE_HOME_ASSISTANT:5580/ws : les appareils apparaissent, sans passer par Home Assistant.",
-              "Pour te séparer de Home Assistant : lance le Matter Server seul dans Docker sur une machine du réseau, en reprenant "
-              "son dossier de données (la « fabric »), ou partage chaque appareil (« multi-admin ») vers lui. Le Thread a besoin "
-              "d'un routeur de bordure (HomePod, box, Nest…) qui reste sur le réseau."]
+    champs = [{"id": "url", "nom": "Adresse du Matter Server",
+               "aide": "vide = le serveur Matter de Bêta ; sinon ws://IP_DE_HOME_ASSISTANT:5580/ws"}]
+    associer_aide = "code d'appairage : 11 chiffres, ou MT:… du QR code"
+    etapes = ["Le serveur Matter de Bêta (conteneur beta-matter, installé par l'installateur) est déjà réglé : laisse l'adresse vide.",
+              "Ajouter un appareil déjà dans Home Assistant, l'app Maison d'Apple, Google Home ou Alexa : dans cette appli, ouvre l'appareil › "
+              "« Partager » / « Appareils et services connectés » / « Autoriser l'association » : elle affiche un code à 11 chiffres. "
+              "Colle-le dans « Code » et touche « Associer » (jusqu'à 2 min). L'appareil reste aussi dans l'autre appli (multi-admin).",
+              "Appareil sorti de sa boîte (Wi-Fi ou Thread) : ajoute-le d'abord avec ton téléphone (Apple Maison ou Google Home), puis partage-le comme "
+              "ci-dessus : le NAS n'a pas de Bluetooth pour le premier appairage.",
+              "Thread (Eve, Nanoleaf, Aqara…) : il faut un routeur de bordure allumé sur le réseau (HomePod, Apple TV, Nest Hub, box…) et l'IPv6 activé sur le réseau.",
+              "Pour garder le Matter Server de Home Assistant à la place : Home Assistant › Paramètres › Modules complémentaires › Matter Server › "
+              "Configuration › Réseau : port 5580, puis écris ws://IP_DE_HOME_ASSISTANT:5580/ws ici.",
+              "Serrures : lecture seule, jamais de commande depuis Bêta."]
 
-    async def _demander(self, commande: str, args: dict | None = None) -> Any:
+    @property
+    def url(self) -> str:
+        return self.conf.get("url") or os.environ.get("MATTER_URL", "")
+
+    @property
+    def configure(self) -> bool:
+        return bool(self.url)
+
+    @staticmethod
+    def code_appairage(brut: str) -> str:
+        """« 3497-011-2332 » -> « 34970112332 » ; « MT:Y.K90… » gardé tel quel."""
+        brut = (brut or "").strip()
+        if brut.upper().startswith("MT:"):
+            if not re.fullmatch(r"MT:[0-9A-Z.\-]{10,}", brut.upper()):
+                raise ErreurPilote("Code QR Matter illisible (il commence par MT: et fait une vingtaine de caractères)")
+            return "MT:" + brut[3:]
+        chiffres = re.sub(r"[\s\-.]", "", brut)
+        if not re.fullmatch(r"\d{11}|\d{21}", chiffres):
+            raise ErreurPilote("Code d'appairage Matter : 11 chiffres (ou 21), ou le texte MT:… du QR code")
+        return chiffres
+
+    async def associer(self, valeurs: dict) -> dict:
+        """Ajoute un appareil (déjà sur le réseau) au serveur Matter, avec son code d'appairage."""
+        code = self.code_appairage(valeurs.get("pin", ""))
+        noeud = await self._demander("commission_with_code", {"code": code, "network_only": True}, attente=180)
+        log.info("Matter : appareil ajouté (nœud %s)", (noeud or {}).get("node_id") if isinstance(noeud, dict) else noeud)
+        return {}  # rien à enregistrer : l'appareil est gardé par le serveur Matter
+
+    async def _demander(self, commande: str, args: dict | None = None, attente: float = 15) -> Any:
         import websockets  # déjà utilisé par Bêta
 
+        if not self.url:
+            raise ErreurPilote("Pas de serveur Matter : installe-le (installateur) ou écris l'adresse d'un Matter Server")
         try:
-            async with websockets.connect(self.conf["url"], open_timeout=5, max_size=2 ** 24) as ws:
+            async with websockets.connect(self.url, open_timeout=5, max_size=2 ** 24) as ws:
                 await asyncio.wait_for(ws.recv(), 5)  # infos du serveur
                 ident = secrets.token_hex(4)
                 await ws.send(json.dumps({"message_id": ident, "command": commande, "args": args or {}}))
                 while True:
-                    rep = json.loads(await asyncio.wait_for(ws.recv(), 15))
+                    rep = json.loads(await asyncio.wait_for(ws.recv(), attente))
                     if rep.get("message_id") == ident:
                         if "error_code" in rep:
                             raise ErreurPilote(f"Matter : {rep.get('details') or rep['error_code']}")
                         return rep.get("result")
-        except (OSError, asyncio.TimeoutError, websockets.exceptions.WebSocketException) as e:
-            raise ErreurPilote("Matter Server injoignable (port 5580 ouvert ?)") from e
+        except asyncio.TimeoutError as e:
+            raise ErreurPilote("Le serveur Matter ne répond pas à temps (appareil injoignable, code expiré ou réseau Thread absent ?)") from e
+        except (OSError, websockets.exceptions.WebSocketException) as e:
+            raise ErreurPilote("Matter Server injoignable (conteneur beta-matter démarré ? port 5580 ?)") from e
 
     @staticmethod
     def decrire(n: dict) -> dict:
