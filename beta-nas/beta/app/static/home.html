@@ -888,6 +888,53 @@
       <p style="margin:8px 0 0"><button class="bouton secondaire" type="button" id="qt-inv-creer">Créer le lien</button></p>
       <div id="qt-invites"></div>
     </section>
+    <section class="abonnement" aria-label="Courant et météo">
+      <div class="abo-tete"><h3>🔌 Coupure de courant et vigilance</h3></div>
+      <div class="abo-reglages">
+        <div class="abo-ligne"><span>Onduleur<small>coupure, batterie faible, retour du courant (intégration NUT de Home Assistant)</small></span><button class="interrupteur" type="button" role="switch" id="fy-onduleur" aria-label="Onduleur"></button></div>
+        <div class="abo-ligne"><span>Vigilance Météo-France orange et rouge<small>intégration Météo-France de Home Assistant</small></span><button class="interrupteur" type="button" role="switch" id="fy-vigilance" aria-label="Vigilance"></button></div>
+        <div class="abo-ligne sous"><span>Aussi la vigilance jaune</span><button class="interrupteur" type="button" role="switch" id="fy-jaune" aria-label="Vigilance jaune"></button></div>
+      </div>
+      <p class="doux" style="font-size:12px;margin:8px 0 4px">Volets à proposer de fermer en cas de vent, d'orages ou de canicule (un bouton dans l'alerte, rien sans ton clic) :</p>
+      <div class="rt-choix" id="fy-volets"></div>
+      <div class="doux" style="font-size:12px;margin-top:8px" id="fy-etat"></div>
+    </section>
+    <section class="abonnement" aria-label="Annonces et mots laissés">
+      <div class="abo-tete"><h3>📢 Annonces et mots laissés</h3></div>
+      <p class="doux" style="font-size:12px;margin:8px 0 4px">« Bêta, dis aux enfants de venir manger », « annonce dans le salon : on part », « laisse un mot à Léa : … » (dit quand elle rentre).
+        Range chaque enceinte dans sa pièce :</p>
+      <div id="fy-enceintes"></div>
+      <div class="abo-reglages">
+        <label class="abo-ligne"><span>Voix<small>entité tts de Home Assistant (Piper…)</small></span><select id="fy-tts" aria-label="Voix"></select></label>
+        <label class="abo-ligne sous"><span>Volume des annonces</span><select id="fy-volume" aria-label="Volume"></select></label>
+        <div class="abo-ligne"><span>Mots laissés<small>dits sur les enceintes quand la personne rentre</small></span><button class="interrupteur" type="button" role="switch" id="fy-mots" aria-label="Mots laissés"></button></div>
+      </div>
+      <p class="doux" style="font-size:12px;margin:8px 0 4px">Les enfants (« dis aux enfants… ») :</p>
+      <div class="rt-choix" id="fy-enfants"></div>
+      <div class="abo-reglages">
+        <label class="abo-ligne"><span>Annonce</span><input id="fy-annonce" placeholder="À table !" maxlength="300"></label>
+        <label class="abo-ligne sous"><span>Où</span><select id="fy-ou" aria-label="Où"></select></label>
+      </div>
+      <p style="margin:8px 0 0"><button class="bouton secondaire" type="button" id="fy-annoncer">📢 Annoncer</button></p>
+      <div id="fy-liste-mots"></div>
+    </section>
+    <section class="abonnement" aria-label="Temps d'écran">
+      <div class="abo-tete"><h3>🎮 Temps d'écran</h3><button class="interrupteur" type="button" role="switch" id="fy-ecran" aria-label="Temps d'écran"></button></div>
+      <p class="doux" style="font-size:12px;margin:8px 0 4px">Désactivé tant que tu ne l'allumes pas. Quelques minutes avant l'heure, Bêta le dit sur l'enceinte ; à l'heure, une notification propose « Couper » (rien n'est coupé sans clic).</p>
+      <div class="abo-reglages">
+        <label class="abo-ligne"><span>Console ou télé</span><select id="fy-ecran-entite" aria-label="Console"></select></label>
+        <label class="abo-ligne"><span>Heure de fin</span><input id="fy-ecran-heure" type="time" value="20:00"></label>
+        <label class="abo-ligne sous"><span>Prévenir avant</span><select id="fy-ecran-avance" aria-label="Avance"></select></label>
+        <label class="abo-ligne sous"><span>Dire dans</span><select id="fy-ecran-piece" aria-label="Pièce"></select></label>
+      </div>
+      <div class="rt-choix" id="fy-ecran-jours"></div>
+    </section>
+    <section class="abonnement" aria-label="Mises à jour">
+      <div class="abo-tete"><h3>⬆️ Mises à jour</h3><button class="interrupteur" type="button" role="switch" id="fy-maj" aria-label="Mises à jour"></button></div>
+      <p class="doux" style="font-size:12px;margin:8px 0 4px">Le dimanche, la liste des nouvelles versions (images à version figée de docker-compose.yml, Home Assistant, HACS…) avec les notes de version. Rien n'est installé tout seul.</p>
+      <p style="margin:8px 0 0"><button class="bouton secondaire" type="button" id="fy-maj-go">Vérifier maintenant</button></p>
+      <pre class="rt-rapport" id="fy-maj-texte" hidden></pre>
+    </section>
     <section class="abonnement" aria-label="Raccourci Siri">
       <div class="abo-tete"><h3>🎙 Dis Siri, Bêta</h3></div>
       <ol class="rt-siri">
@@ -2364,7 +2411,7 @@
     if (pageMedia) { afficherMusique(); chargerPlex(); if (["musique", "plex"].includes(h)) $(`vue-${h}`).scrollIntoView(); }
     if (vue === "automatisations") chargerAutos();
     if (vue === "energie") chargerEnergie();
-    if (vue === "routines") { chargerRoutines(); chargerQuotidien(); }
+    if (vue === "routines") { chargerRoutines(); chargerQuotidien(); chargerFoyer(); }
     if (vue === "android") ouvrirAndroid(); else fermerAndroid();
   }
   window.addEventListener("hashchange", ouvrirVue);
@@ -2675,6 +2722,91 @@
     if (cle) return reglerQuotidien({ [cle]: +t.value || 0 });
     if (t.id === "qt-cine-tv") return reglerQuotidien({ cinema_media: t.value });
     if (t.id === "qt-arrosage") return reglerQuotidien({ arrosage: t.value });
+  });
+
+  // ---------------------------------------------------------------- Courant, vigilance, annonces, mots laissés, temps d'écran, mises à jour
+  let fy = null;
+  const JOURS_COURTS = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
+  function lieuEnceinte(r, id) {
+    for (const [p, l] of Object.entries(r.annonce_pieces)) if (l.includes(id)) return "p:" + p;
+    for (const [p, l] of Object.entries(r.annonce_personnes)) if (l.includes(id)) return "n:" + p;
+    return "";
+  }
+  function afficherFoyer(d) {
+    fy = d;
+    const r = d.reglages;
+    const inter = (id, v) => { $(id).classList.toggle("on", !!v); $(id).setAttribute("aria-checked", v ? "true" : "false"); };
+    inter("fy-onduleur", r.onduleur); inter("fy-vigilance", r.vigilance); inter("fy-jaune", r.vigilance_jaune);
+    inter("fy-mots", r.mots); inter("fy-ecran", r.ecran); inter("fy-maj", r.mises_a_jour);
+    $("fy-volets").innerHTML = choixHTML(d.volets, new Set(r.vigilance_volets), "data-fy-vol");
+    const ond = d.onduleurs.map((o) => `${o.nom} : ${{ secteur: "sur secteur", batterie: "sur batterie", faible: "batterie faible" }[o.etat]}${o.charge != null ? ` (${Math.round(o.charge)} %)` : ""}`);
+    const vig = d.vigilances.map((v) => `vigilance ${v.couleur}`);
+    $("fy-etat").textContent = [...ond, ...vig].join(" · ") || "Aucun onduleur ni vigilance Météo-France trouvés dans Home Assistant.";
+    const lieux = [...d.pieces.map((p) => ["p:" + p, p]), ...d.personnes.map((n) => ["n:" + n, "Chambre de " + n])];
+    $("fy-enceintes").innerHTML = d.enceintes.length ? d.enceintes.map((m) => `<div class="rt-volet"><span>${e(m.nom)}${m.piece ? ` <small>· ${e(m.piece)}</small>` : ""}</span>
+      <select data-fy-enc="${e(m.id)}" aria-label="Pièce"><option value="">—</option>${lieux.map(([v, t]) => `<option value="${e(v)}" ${lieuEnceinte(r, m.id) === v ? "selected" : ""}>${e(t)}</option>`).join("")}</select></div>`).join("")
+      : `<div class="doux">Aucune enceinte (media_player) trouvée.</div>`;
+    $("fy-tts").innerHTML = `<option value="">automatique${d.voix[0] ? ` (${e(d.voix[0].nom)})` : ""}</option>` + options(d.voix.map((v) => v.id), r.annonce_tts, (id) => d.voix.find((v) => v.id === id).nom);
+    $("fy-volume").innerHTML = options([0, 30, 40, 50, 60, 70, 80], r.annonce_volume, (v) => v ? `${v} %` : "inchangé");
+    $("fy-enfants").innerHTML = d.personnes.length ? d.personnes.map((n) => `<button type="button" class="${r.annonce_enfants.includes(n) ? "actif" : ""}" data-fy-enf="${e(n)}">${e(n)}</button>`).join("") : `<div class="doux">Aucune personne dans Home Assistant.</div>`;
+    const ou = $("fy-ou").value || "partout";
+    $("fy-ou").innerHTML = [["partout", "Partout"], ["enfants", "Aux enfants"], ...Object.keys(r.annonce_pieces).map((p) => [p, p]), ...Object.keys(r.annonce_personnes).map((n) => [n, n])]
+      .map(([v, t]) => `<option value="${e(v)}" ${v === ou ? "selected" : ""}>${e(t)}</option>`).join("");
+    $("fy-liste-mots").innerHTML = d.mots.map((m) => `<div class="rt-volet"><span>💌 ${e(m.pour)} <small>${e(m.texte)}</small></span><button class="bouton secondaire" type="button" data-fy-mot="${e(m.id)}" aria-label="Effacer">✕</button></div>`).join("");
+    $("fy-ecran-entite").innerHTML = `<option value="">— choisir —</option>` + options(d.ecrans.map((x) => x.id), r.ecran_entite, (id) => d.ecrans.find((x) => x.id === id).nom);
+    $("fy-ecran-heure").value = r.ecran_heure;
+    $("fy-ecran-avance").innerHTML = options([0, 5, 10, 15, 30], r.ecran_avance, (v) => v ? `${v} min` : "non");
+    $("fy-ecran-piece").innerHTML = `<option value="">toutes les enceintes</option>` + options(Object.keys(r.annonce_pieces), r.ecran_piece, (v) => v);
+    $("fy-ecran-jours").innerHTML = JOURS_COURTS.map((j, i) => `<button type="button" class="${r.ecran_jours.includes(i) ? "actif" : ""}" data-fy-jour="${i}">${j}</button>`).join("");
+  }
+  async function chargerFoyer() {
+    try { afficherFoyer(await api("/v1/foyer")); } catch (err) { if (err.message !== "401") $("rt-etat").textContent = err.message; }
+  }
+  async function reglerFoyer(champs) {
+    $("rt-etat").textContent = "…";
+    try { afficherFoyer(await api("/v1/foyer", { method: "PUT", body: JSON.stringify(champs) })); $("rt-etat").textContent = "Enregistré ✓"; }
+    catch (err) { $("rt-etat").textContent = err.message; chargerFoyer(); }
+  }
+  $("vue-routines").addEventListener("click", async (ev) => {
+    if (!fy) return;
+    const t = ev.target.closest("button");
+    if (!t) return;
+    const r = fy.reglages;
+    if (t.dataset.fyVol) return reglerFoyer({ vigilance_volets: basculer(r.vigilance_volets, t.dataset.fyVol) });
+    if (t.dataset.fyEnf) return reglerFoyer({ annonce_enfants: basculer(r.annonce_enfants, t.dataset.fyEnf) });
+    if (t.dataset.fyJour) return reglerFoyer({ ecran_jours: basculer(r.ecran_jours, +t.dataset.fyJour) });
+    if (t.dataset.fyMot) { await api(`/v1/mots/${t.dataset.fyMot}`, { method: "DELETE" }); return chargerFoyer(); }
+    const inter = { "fy-onduleur": "onduleur", "fy-vigilance": "vigilance", "fy-jaune": "vigilance_jaune", "fy-mots": "mots", "fy-ecran": "ecran", "fy-maj": "mises_a_jour" }[t.id];
+    if (inter) return reglerFoyer({ [inter]: !r[inter] });
+    if (t.id === "fy-annoncer") {
+      const texte = $("fy-annonce").value.trim();
+      if (!texte) return;
+      try { $("rt-etat").textContent = (await api("/v1/annonce", { method: "POST", body: JSON.stringify({ texte, ou: $("fy-ou").value }) })).texte; $("fy-annonce").value = ""; }
+      catch (err) { $("rt-etat").textContent = err.message; }
+      return;
+    }
+    if (t.id === "fy-maj-go") {
+      $("fy-maj-texte").hidden = false; $("fy-maj-texte").textContent = "…";
+      try { $("fy-maj-texte").textContent = (await api("/v1/mises-a-jour")).texte; } catch (err) { $("fy-maj-texte").textContent = err.message; }
+    }
+  });
+  $("vue-routines").addEventListener("change", (ev) => {
+    if (!fy) return;
+    const t = ev.target, r = fy.reglages;
+    if (t.dataset.fyEnc) {
+      const pieces = Object.fromEntries(Object.entries(r.annonce_pieces).map(([k, l]) => [k, l.filter((x) => x !== t.dataset.fyEnc)]));
+      const gens = Object.fromEntries(Object.entries(r.annonce_personnes).map(([k, l]) => [k, l.filter((x) => x !== t.dataset.fyEnc)]));
+      if (t.value.startsWith("p:")) (pieces[t.value.slice(2)] ||= []).push(t.dataset.fyEnc);
+      if (t.value.startsWith("n:")) (gens[t.value.slice(2)] ||= []).push(t.dataset.fyEnc);
+      const garder = (o) => Object.fromEntries(Object.entries(o).filter(([, l]) => l.length));
+      return reglerFoyer({ annonce_pieces: garder(pieces), annonce_personnes: garder(gens) });
+    }
+    if (t.id === "fy-tts") return reglerFoyer({ annonce_tts: t.value });
+    if (t.id === "fy-volume") return reglerFoyer({ annonce_volume: +t.value });
+    if (t.id === "fy-ecran-entite") return reglerFoyer({ ecran_entite: t.value });
+    if (t.id === "fy-ecran-heure" && t.value) return reglerFoyer({ ecran_heure: t.value });
+    if (t.id === "fy-ecran-avance") return reglerFoyer({ ecran_avance: +t.value });
+    if (t.id === "fy-ecran-piece") return reglerFoyer({ ecran_piece: t.value });
   });
 
   // ---------------------------------------------------------------- Recharges : coût HC / HP, batterie chargée et utilisée

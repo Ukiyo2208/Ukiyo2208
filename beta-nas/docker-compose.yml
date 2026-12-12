@@ -93,6 +93,7 @@ services:
       - ./config:/config:ro
       - ./data/beta:/data # ce que Bêta enregistre (appareils partagés avec Alexa…)
       - ${SAUVEGARDE_DOSSIER:-./data/sauvegardes}:/sauvegardes:ro # état de la sauvegarde (tableau de bord, alertes)
+      - ./docker-compose.yml:/compose/docker-compose.yml:ro # versions figées des images (alerte « mises à jour » du dimanche)
     depends_on:
       - whisper
       - piper

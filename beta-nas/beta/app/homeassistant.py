@@ -189,6 +189,8 @@ class HomeAssistant:
                 area_id, piece, etage = piece_de.get(eid, ("", "", ""))
                 appareil = {"id": eid, "nom": nom, "etat": e.get("state"), "piece": piece, "piece_id": area_id,
                             "etage": etage, "attr": attributs_utiles(attr)}
+                if eid.endswith("weather_alert") or "_weather_alert" in eid:  # vigilance Météo-France : la couleur de chaque phénomène
+                    appareil["attr"]["vigilance"] = {k: v for k, v in attr.items() if isinstance(v, str) and v.lower() in ("vert", "jaune", "orange", "rouge")}
                 if "ec" in fiche or fiche.get("hb") or domaine == "update":  # réglage, diagnostic, caché, mise à jour
                     appareil["technique"] = True
                 appareils.append(appareil)

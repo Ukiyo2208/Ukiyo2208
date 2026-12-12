@@ -20,7 +20,8 @@ bp = Blueprint("commande", __name__)
 EXAMPLES = ["Ajoute du lait et des œufs à la liste de courses", "Rendez-vous chez le dentiste mardi à 14h30",
             "Rappelle-moi d'appeler le garage demain à 9h", "Ajoute « réparer le vélo » à la liste Maison", "Qu'est-ce que j'ai demain ?",
             "Où en sont mes colis ?", "Combien j'ai dépensé ce mois-ci ?", "Quel temps fait-il ?", "Résumé de ma journée",
-            "Retrouve ma dernière facture EDF", "Combien j'ai payé d'électricité l'an dernier ?", "Quand expire l'assurance de la voiture ?"]
+            "Retrouve ma dernière facture EDF", "Combien j'ai payé d'électricité l'an dernier ?", "Quand expire l'assurance de la voiture ?",
+            "Le lave-linge est en panne", "Est-ce que la télé est encore sous garantie ?"]
 
 
 def plain(s):
@@ -316,6 +317,90 @@ def papers_expire(user, t, today=None):
 
 # --- Compréhension ---------------------------------------------------------------------------------------------
 
+# Garantie : « le lave-linge est en panne », « garantie du frigo », « la télé est-elle encore sous garantie ? »
+_ART = r"(?:le |la |les |l'|mon |ma |mes |notre |nos |du |de la |de l'|des |de mon |de ma |de notre )?"
+GARANTIE_RE = [
+    re.compile(r"^(?:j'ai )?(?:un probleme avec |un souci avec )" + _ART + r"(.+?)$"),
+    re.compile(r"^" + _ART + r"(.+?) (?:est|sont|semble|semblent) (?:en panne|casse|cassee|casses|mort|morte|hs|foutu|foutue|en rade|en carafe)\b.*$"),
+    re.compile(r"^" + _ART + r"(.+?) (?:ne marche plus|ne marchent plus|ne fonctionne plus|ne fonctionnent plus|marche plus|fonctionne plus|ne demarre plus|ne s'allume plus|fuit)\b.*$"),
+    re.compile(r"^(?:quelle est |c'est quoi |jusqu'a quand (?:court |va |dure )?)?(?:la )?garantie " + _ART + r"(.+?)$"),
+    re.compile(r"^(?:est-ce que |est ce que )?" + _ART + r"(.+?) (?:est|sont|est-il|est-elle|sont-ils|sont-elles)(?: encore| toujours)? sous garantie$"),
+    re.compile(r"^(?:jusqu'a quand|quand) " + _ART + r"(.+?) (?:est|sont)(?:-il|-elle|-ils|-elles)? (?:garanti|garantie|garantis|garanties)$"),
+]
+
+
+def _fr(d):
+    return date.fromisoformat(d).strftime("%d/%m/%Y")
+
+
+def warranty(user, objet, today=None):
+    """Cherche l'objet dans l'Inventaire (garantie, achat, magasin, n° de série, facture) et sinon une facture dans Paperasse."""
+    import inventaire
+    today = today or date.today()
+    mots = [w for w in re.findall(r"[a-z0-9]+", plain(objet)) if w not in VIDES and len(w) > 1]
+    if not mots:
+        return None
+    racines = [w.rstrip("sx") for w in mots]
+    trouves = []
+    for it in inventaire.load()["items"]:
+        meta = plain(" ".join(str(it.get(k) or "") for k in ("name", "brand", "model", "category", "room")))
+        if all(r in meta for r in racines):
+            trouves.append(it)
+    if not trouves:
+        speech = f"Je ne trouve pas « {objet} » dans l'Inventaire."
+        r = {"speech": speech, "action": "warranty", "link": "#/inventaire"}
+        if settings.enabled("paperasse"):
+            import paperasse
+            factures = [d for d in paperasse.visibles(user) if d.get("status") == "filed" and "factur" in plain(d.get("type") or d.get("name") or "")
+                        and all(x in plain(" ".join(str(d.get(k) or "") for k in ("title", "name", "issuer")) + " " + paperasse.text(d["id"])[:6000]) for x in racines)]
+            factures.sort(key=lambda d: d.get("date") or "", reverse=True)
+            if factures:
+                d = factures[0]
+                quand = f" du {_fr(d['date'])}" if d.get("date") else ""
+                r = {"speech": speech + f" Mais j'ai une facture{quand}{' de ' + d['issuer'] if d.get('issuer') else ''} qui en parle : je te l'ouvre."
+                     + (_legale(d["date"], today) if d.get("date") else ""), "action": "warranty", "link": f"#/paperasse/doc/{d['id']}"}
+        return r
+    trouves.sort(key=lambda it: (bool(it.get("warranty")), it.get("bought") or ""), reverse=True)
+    it = trouves[0]
+    nom = " ".join(x for x in (it.get("name"), it.get("brand")) if x)
+    achat = (f", acheté le {_fr(it['bought'])}" if it.get("bought") else "") + (f" chez {it['shop']}" if it.get("shop") else "")
+    if it.get("warranty"):
+        w = date.fromisoformat(it["warranty"])
+        if w >= today:
+            reste = (w - today).days
+            duree = f"{reste} jours" if reste < 62 else f"environ {round(reste / 30.4)} mois"
+            phrase = f"Bonne nouvelle : {nom}{achat} est encore garanti jusqu'au {_fr(it['warranty'])}, soit {duree}."
+        else:
+            phrase = f"{nom}{achat} n'est plus garanti depuis le {_fr(it['warranty'])}."
+    elif it.get("bought"):
+        phrase = f"{nom}{achat} : je n'ai pas noté de garantie." + _legale(it["bought"], today)
+    else:
+        phrase = f"Je connais {nom}, mais sans date d'achat ni garantie."
+    if it.get("serial"):
+        phrase += f" Numéro de série : {it['serial']}."
+    if it.get("paper"):
+        phrase += " La facture est rangée dans Paperasse."
+    elif it.get("warranty") and date.fromisoformat(it["warranty"]) >= today:
+        phrase += " Garde la facture sous la main pour le service après-vente."
+    autres = len(trouves) - 1
+    if autres:
+        phrase += f" ({autres} autre{'s' if autres > 1 else ''} objet{'s' if autres > 1 else ''} correspond{'ent' if autres > 1 else ''} aussi.)"
+    return {"speech": phrase, "action": "warranty", "link": f"#/paperasse/doc/{it['paper']}" if it.get("paper") else f"#/inventaire/{it['id']}",
+            "item": {"id": it["id"], "name": it.get("name"), "warranty": it.get("warranty"), "bought": it.get("bought"), "shop": it.get("shop"), "serial": it.get("serial")}}
+
+
+def _legale(achat, today):
+    """Garantie légale de conformité : 2 ans pour un objet neuf acheté à un vendeur professionnel."""
+    a = date.fromisoformat(achat)
+    try:
+        fin = a.replace(year=a.year + 2)
+    except ValueError:
+        fin = a.replace(year=a.year + 2, day=28)
+    if fin >= today:
+        return f" S'il a été acheté neuf à un professionnel, la garantie légale de 2 ans court jusqu'au {fin.strftime('%d/%m/%Y')}."
+    return " La garantie légale de 2 ans est terminée."
+
+
 def run(user, raw):
     import datefr
     raw = re.sub(r"\s+", " ", str(raw or "")).strip(" .!?")[:500]
@@ -366,6 +451,16 @@ def run(user, raw):
             r = question(user, t)
             if r:
                 return r
+
+    # Garantie d'un appareil
+    if on("inventaire"):
+        for g_re in GARANTIE_RE:
+            m = g_re.search(t)
+            if m:
+                r = warranty(user, raw_group(raw, idx, m))
+                if r:
+                    return r
+                break
 
     # Retrouver un papier (avant les questions : « retrouve la facture de ma commande »)
     m = PAPIER_RE.search(t)

@@ -394,6 +394,42 @@ Bêta Tool relié (`BETA_TOOL_JETON`) et la personne reconnue : « ajoute du lai
 - **Bêta Tool** : tâches « chacun son tour » (la suivante passe à la personne d'après), rapport du NAS le dimanche soir,
   test de restauration d'un fichier au hasard le 1er dimanche du mois, alerte si une sauvegarde échoue.
 
+### La maison qui veille et qui parle
+
+Réglages dans **Bêta home › Options › Routines** (fichier `data/beta/foyer.json`).
+
+- **Coupure de courant** : avec l'intégration **NUT** de Home Assistant (onduleur branché en USB au NAS), alerte quand le NAS
+  passe sur batterie, quand la batterie est presque vide, et quand le courant revient. L'arrêt propre du NAS ne se fait pas
+  depuis Bêta (un conteneur ne doit pas éteindre l'hôte) : règle-le dans UGOS (Panneau de configuration › Matériel › UPS),
+  qui sait éteindre le NAS à X % de batterie et peut servir l'onduleur en réseau (NUT) à Home Assistant.
+- **Vigilance Météo-France** : avec l'intégration Météo-France de Home Assistant (capteur `…_weather_alert`), alerte en
+  orange et rouge (jaune en option), avec un conseil. Pour vent, orages ou canicule, l'alerte propose « Fermer les volets »
+  (les volets choisis ; jamais garage, portail ni portes) : rien ne bouge sans ton clic.
+- **Annonces** : « Bêta, dis aux enfants de venir manger » (→ « Venez manger ! » dans leurs chambres), « annonce dans le salon :
+  on part dans 5 minutes », « dis à Léo que le repas est prêt ». Par `tts.speak` de Home Assistant (Piper, Google Translate…).
+  Range chaque enceinte dans sa pièce ou la chambre de quelqu'un ; aussi un champ « Annoncer » et `POST /v1/annonce`.
+- **Mots laissés** : « laisse un mot à Léa : n'oublie pas ta clé » ; Bêta le dit sur les enceintes 2 minutes après le retour
+  de Léa (sa personne Home Assistant passe à « home »), ou quand on demande « qu'est-ce qu'on m'a laissé ? ».
+- **Temps d'écran** (désactivé par défaut) : console ou télé, heure de fin, jours. Quelques minutes avant, Bêta le dit sur
+  l'enceinte ; à l'heure, une notification propose « Couper » : rien n'est coupé sans clic.
+- **Connexions refusées** : 5 jetons faux en 10 minutes depuis une adresse d'Internet → 15 minutes de pause (réponse 429) et
+  une alerte. Depuis le réseau de la maison, seulement l'alerte (une par heure au plus). Pareil pour la page de connexion de
+  Bêta Tool (5 mots de passe ou codes faux → pause de 15 min et message aux administrateurs). Rien de définitif.
+- **Mises à jour** : le dimanche, la liste des nouvelles versions des images à version figée de `docker-compose.yml`
+  (Immich, Vaultwarden, OnlyOffice, wg-easy ; fichier monté en lecture seule dans Bêta) et des mises à jour signalées par
+  Home Assistant (entités `update.*` : Home Assistant, HACS, micrologiciels…), avec le lien des notes de version.
+  Les images en `latest` ou `stable` ne sont pas comparées (sans accès à Docker, Bêta ne connaît pas leur version installée).
+  La mise à jour reste à la main : `docker compose pull && docker compose up -d`.
+- **Bêta Tool** :
+  - **Médicaments** (Santé) : nom, dose, heures, jours, stock. Le rappel arrive avec « ✅ Fait » (une prise de moins au stock)
+    et « ⏰ Dans 1 h » ; alerte quand le stock passe sous le seuil.
+  - **Garantie** : « le lave-linge est en panne », « la télé est-elle encore sous garantie ? » (aussi à Bêta) cherche dans
+    l'Inventaire (date de garantie, achat, magasin, n° de série, facture) ; sinon une facture dans Paperasse, avec la garantie
+    légale de 2 ans.
+  - **Menu de la semaine** (Recettes › Menu, désactivé par défaut) : au jour et à l'heure choisis, des plats du carnet pour les
+    soirs de la semaine (favoris plus souvent, pas les plats des deux dernières semaines) ; les ingrédients ne vont sur la
+    liste de courses que quand tu touches « Ajouter à la liste ».
+
 ### La veille de la maison (toutes les 30 s, avec `HA_TOKEN`)
 
 Les messages partent sur Discord (`discord-bot` dans `NOTIFICATIONS`, conseillé : gratuit et sans limite) et, si

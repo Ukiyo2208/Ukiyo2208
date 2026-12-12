@@ -14,7 +14,10 @@
   « combien j'ai dépensé ce mois-ci ? », « combien j'ai payé d'électricité l'an dernier ? », « quand expire l'assurance ? » ;
 - mémoire : « retiens que le passeport est dans le tiroir du bureau », « où est le passeport ? », « oublie le passeport » ;
 - « mode cinéma », « fin du film » ;
-- « combien de kilomètres ce mois-ci ? » (carnet de la voiture), « combien de temps pour aller au travail ? ».
+- « combien de kilomètres ce mois-ci ? » (carnet de la voiture), « combien de temps pour aller au travail ? » ;
+- annonces : « dis aux enfants de venir manger », « annonce dans le salon : à table » ;
+- mots laissés : « laisse un mot à Léa : … », « qu'est-ce qu'on m'a laissé ? » ;
+- garantie (Bêta Tool › Inventaire) : « le lave-linge est en panne », « la télé est-elle sous garantie ? ».
 
 Ici on reconnaît seulement la demande (testable sans rien d'autre) ; main.py l'exécute.
 """
@@ -60,14 +63,23 @@ def _reconnaitre(texte: str) -> Intention | None:
     t = _simple(texte)
     if not t:
         return None
+    from .foyer import ANNONCE_RE, LIRE_MOTS_RE, MOT_RE
+    if MOT_RE.search(t):  # « laisse un mot à Léa : … »
+        return Intention("mot", DOMOTIQUE, action="laisser")
+    m = LIRE_MOTS_RE.search(t)
+    if m:  # « qu'est-ce qu'on m'a laissé ? », « des mots pour Léa ? »
+        return Intention("mot", DOMOTIQUE, action="lire", detail=(m.group("qui") or "").strip().title())
+    if any(rx.search(t) for rx in ANNONCE_RE):  # « dis aux enfants de venir manger », « annonce dans le salon : … »
+        return Intention("annonce", DOMOTIQUE)
     from .quotidien import comprendre_memoire
     memoire = comprendre_memoire(texte)
     papier_numerique = re.search(r"\b(factures?|fiches? de pai\w*|bulletins?|avis d|attestations?|releves?|quittances?|devis|contrats?|ordonnances?|colis)\b", t)
     if memoire and not (memoire[0] == "chercher" and papier_numerique):  # une facture, un colis : c'est Bêta Tool qui sait
         return Intention("memoire", PERSO, action=memoire[0], detail=memoire[1])
     if re.search(r"^combien (?:est-ce que |est ce que )?(?:j'ai|ai-je|on a|nous avons) ?(?:paye|regle|verse)\b|^quand (?:est-ce qu'|est ce qu')?(?:expire|expirent|se termine)|"
-                 r"date d'expiration|jusqu'a quand (?:est valable|est valide)", t):
-        return Intention("beta_tool", PERSO, texte=texte.strip())  # questions sur les papiers (Paperasse)
+                 r"date d'expiration|jusqu'a quand (?:est valable|est valide)|sous garantie|\bgarantie (?:du|de la|de l'|de mon|de ma|des)\b|"
+                 r"\b(?:est|sont) (?:en panne|casse|cassee|hs)\b|\b(?:ne marche|ne fonctionne|ne demarre|ne s'allume) plus\b", t):
+        return Intention("beta_tool", PERSO, texte=texte.strip())  # papiers (Paperasse) et garantie d'un appareil (Inventaire)
     if re.search(r"\b(mode|soiree) (cinema|film)\b|\b(lance|mets|active) (le )?(mode )?cinema\b|\bon (se )?regarde un film\b", t):
         fin = re.search(r"\b(fin|arrete|desactive|quitte|coupe|termine)\w*", t)
         return Intention("cinema", DOMOTIQUE, action="arreter" if fin else "lancer")

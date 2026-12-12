@@ -28,17 +28,51 @@ export function scale(line, k) {
 }
 
 export async function render(root, parts) {
-  if (parts[0] && parts[0] !== "courses") return detail(root, parts[0]);
-  const tab = parts[0] === "courses" ? "courses" : "recettes";
+  if (parts[0] && parts[0] !== "courses" && parts[0] !== "menu") return detail(root, parts[0]);
+  const tab = parts[0] === "courses" || parts[0] === "menu" ? parts[0] : "recettes";
   const [d, s] = await Promise.all([api("/api/recipes"), api("/api/shopping")]);
   cats = d.categories;
   const left = s.items.filter(i => !i.checked).length;
   root.innerHTML = pageHead("recettes", `<button class="btn ghost" id="rc-new">${icon("plus")}Nouvelle recette</button>`) + `
     <nav class="tabs"><a href="#/recettes" class="${tab === "recettes" ? "on" : ""}">${icon("utensils")}Recettes <span class="count">${d.recipes.length}</span></a>
-      <a href="#/recettes/courses" class="${tab === "courses" ? "on" : ""}">${icon("cart")}Liste de courses ${left ? `<span class="count">${left}</span>` : ""}</a></nav>
+      <a href="#/recettes/courses" class="${tab === "courses" ? "on" : ""}">${icon("cart")}Liste de courses ${left ? `<span class="count">${left}</span>` : ""}</a>
+      <a href="#/recettes/menu" class="${tab === "menu" ? "on" : ""}">${icon("calendar")}Menu</a></nav>
     <div id="rc-body"></div>`;
   $("#rc-new").onclick = () => edit(null);
+  if (tab === "menu") return menuView($("#rc-body"), await api("/api/menu"));
   tab === "courses" ? shoppingView($("#rc-body"), s) : list($("#rc-body"), d.recipes);
+}
+
+// --- Menu de la semaine (envoi automatique désactivé tant qu'on ne l'allume pas) ---
+const JOURS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
+function menuView(el, m) {
+  const sem = m.semaine;
+  el.innerHTML = `<div class="card"><div class="card-title">${icon("calendar")}Menu de la semaine</div>
+      <label class="check"><input type="checkbox" id="mn-actif" ${m.actif ? "checked" : ""}> Me proposer un menu chaque semaine</label>
+      <div class="row wrap"><label>le <select id="mn-jour">${JOURS.map((j, i) => `<option value="${i}" ${i === m.jour ? "selected" : ""}>${j.toLowerCase()}</option>`).join("")}</select></label>
+        <label>à <select id="mn-heure">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === m.heure ? "selected" : ""}>${h} h</option>`).join("")}</select></label>
+        <label><select id="mn-repas">${[1, 2, 3, 4, 5, 6, 7].map(n => `<option ${n === m.repas ? "selected" : ""}>${n}</option>`).join("")}</select> soirs</label></div>
+      <small class="meta">${m.actif ? "La proposition arrive en notification ; rien n'est ajouté aux courses sans toi." : "Désactivé : rien n'est envoyé. Tu peux quand même proposer un menu à la main."}</small>
+      <div class="row"><button class="btn" id="mn-go" ${m.nb_plats ? "" : "disabled"}>${icon("sparkles")}${sem ? "Proposer un autre menu" : "Proposer un menu"}</button></div>
+      ${m.nb_plats ? "" : `<small class="meta">Ajoute d'abord des recettes de la catégorie « Plat ».</small>`}</div>
+    ${sem ? `<div class="card"><div class="card-title">${icon("utensils")}Semaine du ${new Date(sem.debut + "T12:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}</div>
+      ${sem.plats.map(p => `<div class="bg-row"><span class="grow bg-lbl"><small class="meta">${JOURS[p.jour]}</small><a href="#/recettes/${p.id}"><b>${esc(p.titre)}</b></a></span>
+        <button class="icon-btn plain" data-autre="${p.jour}" title="Changer ce plat">${icon("refresh")}</button></div>`).join("")}</div>
+    <div class="card"><div class="card-title">${icon("cart")}Ingrédients à acheter</div>
+      ${m.manquants.length ? `${m.manquants.map((x, i) => `<label class="check"><input type="checkbox" data-ing="${i}" checked> ${esc(x.text)} <small class="meta">${esc(x.recipe)}</small></label>`).join("")}
+        <small class="meta">Décoche ce que tu as déjà dans les placards.</small><div class="row"><button class="btn" id="mn-add">${icon("plus")}Ajouter à la liste de courses</button></div>`
+        : `<small class="meta">Tout est déjà sur la liste de courses.</small>`}</div>` : ""}`;
+  const regler = async () => menuView(el, await api("/api/menu", { method: "PUT", json: { actif: $("#mn-actif").checked, jour: +$("#mn-jour").value, heure: +$("#mn-heure").value, repas: +$("#mn-repas").value } }));
+  ["#mn-actif", "#mn-jour", "#mn-heure", "#mn-repas"].forEach(s => { $(s).onchange = regler; });
+  $("#mn-go").onclick = async () => { try { menuView(el, await api("/api/menu/proposer", { method: "POST", json: {} })); } catch (e) { toast(e.message, "err"); } };
+  el.querySelectorAll("[data-autre]").forEach(b => { b.onclick = async () => menuView(el, await api("/api/menu/proposer", { method: "POST", json: { jour: +b.dataset.autre } })); });
+  $("#mn-add")?.addEventListener("click", async () => {
+    const items = [...el.querySelectorAll("[data-ing]:checked")].map(c => m.manquants[+c.dataset.ing].text);
+    if (!items.length) return toast("Rien de coché");
+    await api("/api/shopping", { json: { items, recipe: "Menu de la semaine" } });
+    toast(`${items.length} ingrédient${items.length > 1 ? "s" : ""} ajouté${items.length > 1 ? "s" : ""} à la liste de courses`);
+    menuView(el, await api("/api/menu"));
+  });
 }
 
 function list(el, all) {

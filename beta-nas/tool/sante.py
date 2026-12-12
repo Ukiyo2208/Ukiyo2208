@@ -6,7 +6,10 @@
 - Rendez-vous médicaux : ceux de l'Agenda (catégorie Santé ou mots comme dentiste, kiné…).
 - Ordonnances : celles déposées dans Paperasse, avec leur date de validité.
 - Remboursements : dépenses de santé et remboursements (Assurance maladie, mutuelle) repérés
-  dans le Budget et Paperasse, et le reste à charge de l'année."""
+  dans le Budget et Paperasse, et le reste à charge de l'année.
+- Médicaments : nom, dose, heures de prise, jours, stock. À l'heure, un rappel part avec les boutons
+  « ✅ Fait » (le stock baisse d'une prise) et « ⏰ Dans 1 h ». Quand le stock passe sous le seuil,
+  un message prévient qu'il faut repasser à la pharmacie."""
 
 import re
 import threading
@@ -25,7 +28,9 @@ VACCINES = ["Diphtérie-tétanos-polio (DTP)", "Coqueluche", "Rougeole-oreillons
 BLOOD = ["", "O+", "O−", "A+", "A−", "B+", "B−", "AB+", "AB−"]
 RDV = re.compile(r"m[ée]decin|docteur|\bdr\b|dentiste|kin[ée]|ophtalmo|orthoptiste|gyn[ée]co|p[ée]diatre|dermato|orthodont|ost[ée]o|radio|[ée]chographie|irm|scanner|labo|prise de sang|vaccin|h[ôo]pital|clinique|psy|orl|cardio|sage-femme|podologue|pharmacie|mammographie", re.I)
 REFUND = re.compile(r"cpam|ameli|assurance maladie|mutuelle|harmonie|mgen|malakoff|alan\b|swiss ?life|ag2r|apicil|mutualia|axa sant|generali sant|april sant|remb", re.I)
-EMPTY = {"members": [], "vaccines": []}
+EMPTY = {"members": [], "vaccines": [], "meds": []}
+HEURE = re.compile(r"^([01]?\d|2[0-3])[:h]([0-5]\d)$")
+RETARD_MAX = 15 * 60  # un rappel de médicament manqué (NAS éteint…) n'est plus envoyé au-delà de 15 min
 
 
 def key(user):
@@ -154,9 +159,118 @@ def loop():
             print("santé", e, flush=True)
 
 
+# --- Médicaments ----------------------------------------------------------------------------------------------------
+
+def _clean_med(f, old):
+    m = dict(old)
+    for k, n in (("name", 80), ("dose", 60), ("member", 20), ("note", 200)):
+        if k in f:
+            m[k] = str(f[k] or "").strip()[:n]
+    if "times" in f:
+        raw = f["times"] if isinstance(f["times"], list) else re.split(r"[,; ]+", str(f["times"] or ""))
+        heures = []
+        for h in raw:
+            h = str(h).strip()
+            if not h:
+                continue
+            x = HEURE.match(h)
+            if not x:
+                raise ValueError(f"Heure illisible : {h} (ex. 08:00)")
+            heures.append(f"{int(x[1]):02d}:{x[2]}")
+        m["times"] = sorted(set(heures))[:8]
+    if "days" in f:
+        m["days"] = sorted({int(j) for j in (f["days"] or []) if 0 <= int(j) <= 6}) or list(range(7))
+    for k, bas, haut in (("stock", 0, 9999), ("threshold", 0, 999), ("per", 1, 20)):
+        if k in f:
+            v = str(f[k] if f[k] is not None else "").strip()
+            m[k] = max(bas, min(haut, int(float(v)))) if v else None
+    if "active" in f:
+        m["active"] = bool(f["active"])
+    m.setdefault("days", list(range(7)))
+    m.setdefault("times", [])
+    m.setdefault("active", True)
+    m.setdefault("per", 1)
+    if not m.get("name"):
+        raise ValueError("Donne le nom du médicament")
+    if m.get("stock") is not None and (old.get("stock") is None or m["stock"] > old["stock"]):
+        m["alerted"] = False  # boîte rachetée : on pourra de nouveau prévenir
+    return m
+
+
+def prises_dues(d, maintenant):
+    """Prises à rappeler maintenant : [(médicament, "HH:MM")]. Marque chaque prise comme envoyée (une fois par jour)."""
+    jour, out = maintenant.date().isoformat(), []
+    for m in d.get("meds", []):
+        if not m.get("active", True) or maintenant.weekday() not in m.get("days", range(7)):
+            continue
+        envoyees = m.setdefault("sent", {})
+        for k in [k for k in envoyees if k != jour]:
+            del envoyees[k]
+        for h in m.get("times", []):
+            prevu = maintenant.replace(hour=int(h[:2]), minute=int(h[3:]), second=0, microsecond=0)
+            ecart = (maintenant - prevu).total_seconds()
+            if 0 <= ecart <= RETARD_MAX and h not in envoyees.get(jour, []):
+                envoyees.setdefault(jour, []).append(h)
+                out.append((m, h))
+    return out
+
+
+def _qui(d, m):
+    p = next((x for x in d.get("members", []) if x["id"] == m.get("member")), None)
+    return p["name"] if p and p["name"] != "Moi" else ""
+
+
+def texte_prise(d, m):
+    qui = _qui(d, m)
+    return f"{m['name']}" + (f" ({m['dose']})" if m.get("dose") else "") + (f" pour {qui}" if qui else "")
+
+
+def prise(user, mid):
+    """Bouton « Fait » d'un rappel : le stock baisse d'une prise ; renvoie le message de stock bas à envoyer, s'il y en a un."""
+    out = []
+
+    def go(d):
+        m = next((x for x in d.get("meds", []) if x["id"] == mid), None)
+        if not m or m.get("stock") is None:
+            return
+        m["stock"] = max(0, m["stock"] - (m.get("per") or 1))
+        m.setdefault("taken", []).append(time.time())
+        m["taken"] = m["taken"][-60:]
+        if m.get("threshold") is not None and m["stock"] <= m["threshold"] and not m.get("alerted"):
+            m["alerted"] = True
+            out.append(f"Il reste {m['stock']} prise(s) de {texte_prise(d, m)} : pense à passer à la pharmacie (ou à demander une ordonnance).")
+    store.update(key(user), EMPTY, go)
+    for t in out:
+        activity.log(user, "sante", t, "#/sante/medicaments", "warn", title="💊 Stock de médicament")
+    return out[0] if out else ""
+
+
+def med_loop():
+    import os
+    import relances
+    while True:
+        time.sleep(30)
+        try:
+            maintenant = datetime.now()
+            for name in os.listdir(store.path("sante")):
+                if not name.endswith(".json"):
+                    continue
+                user, dues = name[:-5], []
+
+                def go(d, dues=dues, maintenant=maintenant):
+                    dues.extend((texte_prise(d, m), m["id"], h) for m, h in prises_dues(d, maintenant))
+                if any(m.get("active", True) and m.get("times") for m in load(user).get("meds", [])):
+                    store.update(key(user), EMPTY, go)
+                for texte, mid, h in dues:
+                    relances.envoyer(user, "sante", f"{h} : {texte}", "#/sante/medicaments", "💊 Médicament", medoc=(user, mid))
+        except Exception as e:  # noqa: BLE001
+            print("médicaments", e, flush=True)
+
+
 def start():
     import os
     os.makedirs(store.path("sante"), exist_ok=True)
+    threading.Thread(target=med_loop, daemon=True).start()
     import journee
     journee.SOURCES["health"] = ("sante", brief)
     threading.Thread(target=loop, daemon=True).start()
@@ -172,7 +286,7 @@ def overview():
     year = int(request.args.get("year") or date.today().year)
     members = [m | {"age": age(m.get("birth")), "dtp": dtp_next(m, d["vaccines"]), "vaccines": sorted([v for v in d["vaccines"] if v["member"] == m["id"]], key=lambda v: v.get("date") or "", reverse=True)}
                for m in d["members"]]
-    return jsonify(members=members, due=due_list(d), appointments=appointments(user), prescriptions=pres, refund_docs=refunds,
+    return jsonify(members=members, meds=d.get("meds", []), due=due_list(d), appointments=appointments(user), prescriptions=pres, refund_docs=refunds,
                    money=money(user, year), year=year, vaccine_names=VACCINES, blood=BLOOD)
 
 
@@ -266,3 +380,34 @@ def add_appointment():
     r = agenda.write_event(g.user["name"], "personnel", {"title": str(f["title"])[:120], "start": start, "end": end, "allday": False, "location": str(f.get("location") or "")[:120],
                                                         "reminder": "120", "category": "Santé", "notes": str(f.get("notes") or "")[:500]})
     return jsonify(r)
+
+
+@bp.post("/api/sante/meds")
+def add_med():
+    user, f = g.user["name"], request.get_json(force=True)
+    m = _clean_med(f, {"id": uuid.uuid4().hex[:8]})
+
+    def go(d):
+        _ensure(d, user)
+        d.setdefault("meds", []).append(m)
+    store.update(key(user), EMPTY, go)
+    return jsonify(m)
+
+
+@bp.put("/api/sante/meds/<mid>")
+def edit_med(mid):
+    user, f = g.user["name"], request.get_json(force=True)
+
+    def go(d):
+        m = next((x for x in d.get("meds", []) if x["id"] == mid), None)
+        if not m:
+            raise ValueError("Médicament introuvable")
+        m.update(_clean_med(f, m))
+    store.update(key(user), EMPTY, go)
+    return jsonify(ok=True)
+
+
+@bp.delete("/api/sante/meds/<mid>")
+def del_med(mid):
+    store.update(key(g.user["name"]), EMPTY, lambda d: d.__setitem__("meds", [m for m in d.get("meds", []) if m["id"] != mid]))
+    return jsonify(ok=True)

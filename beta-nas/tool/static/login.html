@@ -51,7 +51,8 @@
     document.getElementById("code-form").hidden = false;
     document.querySelector(".code-input").focus();
     if (q.has("erreur")) document.getElementById("code-err").textContent = "Code incorrect, réessaie";
-  } else if (q.get("erreur") === "expire") document.getElementById("err").textContent = "Délai dépassé : reconnecte-toi";
+  } else if (q.get("erreur") === "bloque") document.getElementById("err").textContent = "Trop d'essais ratés : réessaie dans 15 minutes";
+  else if (q.get("erreur") === "expire") document.getElementById("err").textContent = "Délai dépassé : reconnecte-toi";
   else if (q.has("erreur")) document.getElementById("err").textContent = "Identifiant ou mot de passe incorrect";
   fetch("/api/auth/mode").then(r => r.json()).then(m => {
     if (m.mode === "open") return location.replace("/");

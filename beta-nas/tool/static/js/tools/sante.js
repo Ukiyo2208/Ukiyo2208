@@ -4,7 +4,7 @@ import { api } from "../state.js";
 import { pageHead } from "../main.js";
 
 let data = null, tab = "famille";
-const TABS = [["famille", "Famille", "users"], ["rdv", "Rendez-vous", "calendar"], ["ordonnances", "Ordonnances", "receipt"], ["remboursements", "Remboursements", "chart"]];
+const TABS = [["famille", "Famille", "users"], ["medicaments", "Médicaments", "bell"], ["rdv", "Rendez-vous", "calendar"], ["ordonnances", "Ordonnances", "receipt"], ["remboursements", "Remboursements", "chart"]];
 const dfr = d => d ? new Date(d.length > 10 ? d : d + "T12:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }) : "—";
 const eur = n => Number(n || 0).toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
 
@@ -15,7 +15,7 @@ export async function render(root, parts) {
   await load();
 }
 async function load(year) { data = await api(`/api/sante${year ? `?year=${year}` : ""}`); paint(); }
-function paint() { const el = $("#sa-body"); if (el) ({ famille, rdv, ordonnances, remboursements })[tab](el); }
+function paint() { const el = $("#sa-body"); if (el) ({ famille, medicaments, rdv, ordonnances, remboursements })[tab](el); }
 
 function famille(el) {
   el.innerHTML = `${data.due.length ? `<div class="card sa-due"><div class="card-title">${icon("bell")}Vaccins à prévoir</div>${data.due.map(x => `<div class="bg-row"><span class="grow bg-lbl"><b>${esc(x.name)}</b><small class="meta">${esc(x.member || "")}</small></span>
@@ -74,6 +74,45 @@ function vaccineForm(m) {
     e.preventDefault();
     try { await api("/api/sante/vaccines", { json: { ...Object.fromEntries([...new FormData(e.target)]), member: m.id } }); closePanel(); load(); } catch (err) { toast(err.message, "err"); }
   };
+}
+
+const JOURS = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
+function medicaments(el) {
+  const meds = data.meds || [];
+  const qui = id => (data.members.find(m => m.id === id) || {}).name || "";
+  el.innerHTML = `<div class="ot-top"><button class="btn" id="sa-addmed">${icon("plus")}Ajouter un médicament</button></div>
+    <div class="card">${meds.map(m => `<div class="bg-row" data-med="${m.id}"><span class="grow bg-lbl"><b>${esc(m.name)}${m.dose ? ` · ${esc(m.dose)}` : ""}</b>
+        <small class="meta">${qui(m.member) ? `<span>${esc(qui(m.member))}</span> · ` : ""}<span>${(m.times || []).map(esc).join(", ") || "pas d'heure"}</span>${(m.days || []).length < 7 ? ` · <span>${(m.days || []).map(j => JOURS[j]).join(" ")}</span>` : ""}${m.stock != null ? ` · <span>${m.stock} en stock</span>` : ""}</small></span>
+        ${m.stock != null && m.threshold != null && m.stock <= m.threshold ? `<span class="cx-st warn">Stock bas</span>` : ""}${m.active === false ? `<span class="cx-st">En pause</span>` : ""}
+        <button class="icon-btn plain" data-editmed title="Modifier">${icon("edit")}</button></div>`).join("") || `<small class="meta">Aucun médicament. Ajoute-en un pour recevoir un rappel à l'heure de la prise, avec les boutons « Fait » et « Dans 1 h ».</small>`}</div>
+    <p class="hint">${icon("bell")} À l'heure, un rappel part sur ton téléphone. « Fait » retire une prise du stock ; sous le seuil, tu es prévenu qu'il faut en racheter.</p>`;
+  $("#sa-addmed").onclick = () => medForm({});
+  el.onclick = e => { const r = e.target.closest("[data-med]"); if (r && e.target.closest("[data-editmed]")) medForm(meds.find(m => m.id === r.dataset.med)); };
+}
+
+function medForm(m) {
+  const jours = m.days || [0, 1, 2, 3, 4, 5, 6];
+  const md = modal(m.id ? m.name : "Ajouter un médicament", `<form>
+    <div class="grid2"><div><label class="field">Médicament</label><input type="text" name="name" value="${esc(m.name || "")}" required></div>
+      <div><label class="field">Dose</label><input type="text" name="dose" value="${esc(m.dose || "")}" placeholder="Ex. 1 comprimé"></div></div>
+    <div class="grid2"><div><label class="field">Pour</label><select name="member" style="width:100%">${data.members.map(p => `<option value="${p.id}" ${p.id === m.member ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></div>
+      <div><label class="field">Heures de prise</label><input type="text" name="times" value="${esc((m.times || []).join(", "))}" placeholder="08:00, 20:00"></div></div>
+    <label class="field">Jours</label><div class="row wrap">${JOURS.map((j, i) => `<label class="check"><input type="checkbox" name="day" value="${i}" ${jours.includes(i) ? "checked" : ""}> ${j}</label>`).join("")}</div>
+    <div class="grid2"><div><label class="field">Stock (prises restantes)</label><input type="number" min="0" name="stock" value="${m.stock ?? ""}" placeholder="Vide = pas suivi"></div>
+      <div><label class="field">Prévenir sous</label><input type="number" min="0" name="threshold" value="${m.threshold ?? ""}" placeholder="Ex. 5"></div></div>
+    <label class="check"><input type="checkbox" name="active" ${m.active === false ? "" : "checked"}> Rappels actifs</label>
+    <div class="modal-foot">${m.id ? `<button type="button" class="btn ghost danger" data-del>${icon("trash")}Supprimer</button>` : ""}<span class="grow"></span>
+      <button type="button" class="btn ghost" data-close>Annuler</button><button class="btn">${icon("check")}Enregistrer</button></div></form>`, { ic: "heart" });
+  const f = md.querySelector("form");
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const fd = new FormData(f);
+    const json = { name: fd.get("name"), dose: fd.get("dose"), member: fd.get("member"), times: fd.get("times"), stock: fd.get("stock"), threshold: fd.get("threshold"),
+      days: fd.getAll("day").map(Number), active: fd.get("active") === "on" };
+    try { await api(m.id ? `/api/sante/meds/${m.id}` : "/api/sante/meds", { method: m.id ? "PUT" : "POST", json }); closePanel(); load(); }
+    catch (err) { toast(err.message, "err"); }
+  };
+  md.querySelector("[data-del]")?.addEventListener("click", async () => { if (confirm(`Supprimer ${m.name} ?`)) { await api(`/api/sante/meds/${m.id}`, { method: "DELETE" }); closePanel(); load(); } });
 }
 
 function rdv(el) {

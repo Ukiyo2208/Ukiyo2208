@@ -1,15 +1,23 @@
 """Outil « Recettes » : carnet de recettes (import depuis un lien Marmiton, 750g,
 Cuisine AZ… grâce aux données schema.org que publient ces sites), portions
-ajustables, mode cuisine, et liste de courses partagée par toute la maison."""
+ajustables, mode cuisine, et liste de courses partagée par toute la maison.
+
+Menu de la semaine (désactivé par défaut, à allumer dans l'onglet « Menu ») : chaque semaine, au jour et à
+l'heure choisis, quelques plats du carnet sont proposés pour les soirs de la semaine (les favoris plus
+souvent, sans reprendre ceux des deux dernières semaines). Les ingrédients s'ajoutent à la liste de
+courses seulement quand on touche « Ajouter à la liste »."""
 
 import html
 import json
 import os
+import random
+import threading
 import re
 import time
 import urllib.parse
 import urllib.request
 import uuid
+from datetime import date, datetime, timedelta
 
 from flask import Blueprint, g, jsonify, request, send_file
 
@@ -356,3 +364,151 @@ def search(q, user):
 def count(user):
     return len(recipes()) or None
 
+
+
+# --- Menu de la semaine -----------------------------------------------------------
+
+MENU_KEY = "recettes-menu"
+MENU_VIDE = {"actif": False, "jour": 6, "heure": 17, "repas": 5, "semaine": None, "historique": [], "envoye": ""}
+JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+
+
+def menu_etat():
+    return {**MENU_VIDE, **store.load(MENU_KEY, MENU_VIDE)}
+
+
+def _candidates(toutes):
+    plats = [r for r in toutes if r.get("category") == "Plat"]
+    return plats or [r for r in toutes if r.get("category") not in ("Dessert", "Boisson", "Sauce", "Apéritif", "Petit-déjeuner")]
+
+
+def proposer(toutes, nb, historique=(), rng=None):
+    """nb plats différents, les favoris et les mieux notés plus souvent, en évitant les plats récents."""
+    rng = rng or random.Random()
+    cands = _candidates(toutes)
+    recents = set(historique)
+    choisis = []
+    for pool in ([r for r in cands if r["id"] not in recents], [r for r in cands if r["id"] in recents]):  # d'abord les plats pas faits récemment
+        while pool and len(choisis) < nb:
+            poids = [3 if r.get("favorite") else 1 + (r.get("rating") or 0) / 5 for r in pool]
+            r = rng.choices(pool, weights=poids)[0]
+            choisis.append(r)
+            pool.remove(r)
+    return choisis
+
+
+def _cle(ligne):
+    """« 200 g de farine » → « farine » (pour savoir si l'article est déjà sur la liste)."""
+    t = re.sub(r"^[\d\s.,/½¼¾⅓⅔-]+", "", ligne.lower())
+    t = re.sub(r"^(?:g|kg|mg|cl|ml|l|dl|cuill[eè]res?(?: à (?:soupe|café))?|c\.? ?à ?[sc]\.?|pinc[ée]es?|sachets?|bo[iî]tes?|tranches?|gousses?|brins?|bottes?|verres?|tasses?|pots?|morceaux?)\b\.?\s*", "", t)
+    t = re.sub(r"^(?:de |d'|du |des |de la |de l')", "", t.strip())
+    return re.split(r"[,(]", t)[0].strip()
+
+
+def ingredients_manquants(plats, articles):
+    """Ingrédients des plats choisis qui ne sont pas déjà sur la liste de courses (non cochés), sans doublon."""
+    deja = [_cle(i["text"]) for i in articles if not i.get("checked")]
+    out, vus = [], set()
+    for r in plats:
+        for ligne in r.get("ingredients", []):
+            k = _cle(ligne)
+            if not k or k in vus or any(k in d or d in k for d in deja if d):
+                continue
+            vus.add(k)
+            out.append({"text": ligne, "recipe": r["title"], "aisle": aisle_of(ligne)})
+    return out
+
+
+def nouvelle_semaine(etat, toutes, today=None, rng=None):
+    """Remplit etat["semaine"] avec les plats de la semaine qui commence (lundi suivant, ou ce lundi en semaine)."""
+    today = today or date.today()
+    debut = today + timedelta(days=7 - today.weekday()) if today.weekday() >= 5 else today - timedelta(days=today.weekday())
+    nb = max(1, min(7, int(etat.get("repas") or 5)))
+    plats = proposer(toutes, nb, etat.get("historique", []), rng)
+    etat["semaine"] = {"debut": debut.isoformat(), "plats": [{"jour": i, "id": r["id"], "titre": r["title"]} for i, r in enumerate(plats)]}
+    etat["historique"] = ([p["id"] for p in etat["semaine"]["plats"]] + list(etat.get("historique", [])))[:14]
+    return etat
+
+
+def phrase_menu(semaine):
+    return " · ".join(f"{JOURS[p['jour']][:3]}. {p['titre']}" for p in semaine["plats"])
+
+
+def menu_loop():
+    while True:
+        time.sleep(600)
+        try:
+            etat, maintenant = menu_etat(), datetime.now()
+            semaine = maintenant.date().isocalendar()[:2]
+            cle = f"{semaine[0]}-{semaine[1]}"
+            if not etat["actif"] or maintenant.weekday() != etat["jour"] or maintenant.hour < etat["heure"] or etat.get("envoye") == cle:
+                continue
+            toutes = list(recipes().values())
+            if not _candidates(toutes):
+                continue
+            nouvelle_semaine(etat, toutes, maintenant.date())
+            etat["envoye"] = cle
+            store.save(MENU_KEY, etat)
+            activity.log("*", "recettes", "Menu proposé : " + phrase_menu(etat["semaine"]) + ". Touche pour changer un plat ou ajouter les ingrédients aux courses.",
+                         "#/recettes/menu", title="🍽️ Menu de la semaine")
+        except Exception as e:  # noqa: BLE001
+            print("menu", e, flush=True)
+
+
+def start():
+    threading.Thread(target=menu_loop, daemon=True).start()
+
+
+def _menu_payload(etat):
+    toutes = recipes()
+    plats = [toutes[p["id"]] for p in (etat.get("semaine") or {}).get("plats", []) if p["id"] in toutes]
+    out = {k: etat[k] for k in ("actif", "jour", "heure", "repas", "semaine")}
+    out["manquants"] = ingredients_manquants(plats, shopping()["items"]) if plats else []
+    out["nb_plats"] = len(_candidates(list(toutes.values())))
+    return jsonify(out)
+
+
+@bp.get("/api/menu")
+def menu_get():
+    return _menu_payload(menu_etat())
+
+
+@bp.put("/api/menu")
+def menu_regler():
+    d = request.get_json(silent=True) or {}
+
+    def go(etat):
+        for k, v in MENU_VIDE.items():
+            etat.setdefault(k, v)
+        if "actif" in d:
+            etat["actif"] = bool(d["actif"])
+        for k, bas, haut in (("jour", 0, 6), ("heure", 0, 23), ("repas", 1, 7)):
+            if k in d:
+                etat[k] = max(bas, min(haut, int(d[k])))
+        return dict(etat)
+    return _menu_payload(store.update(MENU_KEY, MENU_VIDE, go))
+
+
+@bp.post("/api/menu/proposer")
+def menu_proposer():
+    """Nouveau menu tout de suite, ou un seul plat changé ({"jour": 2})."""
+    d = request.get_json(silent=True) or {}
+    toutes = list(recipes().values())
+    if not _candidates(toutes):
+        raise ValueError("Ajoute d'abord quelques plats à ton carnet de recettes")
+
+    def go(etat):
+        for k, v in MENU_VIDE.items():
+            etat.setdefault(k, v)
+        if "jour" in d and etat.get("semaine"):
+            plats = etat["semaine"]["plats"]
+            pris = [p["id"] for p in plats]
+            autre = proposer([r for r in toutes if r["id"] not in pris], 1, etat.get("historique", []))
+            if autre:
+                for p in plats:
+                    if p["jour"] == int(d["jour"]):
+                        p.update(id=autre[0]["id"], titre=autre[0]["title"])
+        else:
+            nouvelle_semaine(etat, toutes)
+        return dict(etat)
+    return _menu_payload(store.update(MENU_KEY, MENU_VIDE, go))

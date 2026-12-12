@@ -11,6 +11,7 @@ import secrets
 import time
 import uuid
 import json
+import os
 from contextlib import asynccontextmanager
 import dataclasses
 from dataclasses import dataclass
@@ -33,6 +34,7 @@ from . import alertes as alertes_, android as android_, borne as borne_, command
 from . import resume as resume_
 from . import routines as routines_
 from . import quotidien as quotidien_
+from . import foyer as foyer_
 from . import tarifs as tarifs_
 from . import pilotage as pilotage_
 from . import aiguillage, carte as carte_, https_local, direct as direct_, mammouth as mammouth_, ocpp_serveur
@@ -216,11 +218,25 @@ def depuis_la_maison(request: Request) -> bool:
     return etat["settings"].acces_local_libre and reseau_local(request)
 
 
+_garde = foyer_.Garde()
+
+
 def verifier_jeton(request: Request, identifiants: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> None:
-    """Pas de jeton à la maison ; hors du réseau local, le BETA_TOKEN est obligatoire."""
+    """Pas de jeton à la maison ; hors du réseau local, le BETA_TOKEN est obligatoire.
+    5 jetons faux en 10 min depuis une adresse d'Internet : 15 min de pause et une alerte (à la maison : l'alerte seulement)."""
     recu = identifiants.credentials if identifiants else ""
     if recu:
+        ip = foyer_.ip_client(request.client.host if request.client else "", request.headers)
+        attente = _garde.attente(ip)
+        if attente:
+            raise HTTPException(status_code=429, detail=f"Trop de jetons faux : réessaie dans {attente // 60 + 1} min",
+                                headers={"Retry-After": str(attente)})
         if not secrets.compare_digest(recu.encode(), etat["settings"].beta_token.encode()):
+            if _garde.echec(ip):
+                pause = "" if foyer_.Garde.locale(ip) else " Cette adresse est bloquée 15 minutes."
+                _envoyer(veille_.Message(f"refus:{ip}", "🔒 Connexions refusées",
+                                         f"{foyer_.Garde.ESSAIS} jetons faux en quelques minutes depuis {ip} ({request.url.path}).{pause} "
+                                         "Si ce n'est pas un appareil à toi resté avec un ancien jeton, change BETA_TOKEN.", niveau="attention"))
             raise HTTPException(status_code=401, detail="Jeton invalide")
         return
     if not depuis_la_maison(request):
@@ -797,7 +813,10 @@ async def _veiller(maintenant: datetime | None = None) -> None:
     async def quotidien():
         await _quotidien_veille(donnees, appareils, personnes, v, maintenant)
 
-    for etape in (piloter, borne_et_abonnement, voiture_et_soir, prechauffage, vacances, routines, quotidien):
+    async def foyer():
+        await _foyer_veille(appareils, personnes, maintenant)
+
+    for etape in (piloter, borne_et_abonnement, voiture_et_soir, prechauffage, vacances, routines, quotidien, foyer):
         try:
             await etape()
         except Exception as e:  # noqa: BLE001
@@ -910,7 +929,8 @@ async def _commander_borne(accepter: bool) -> str:
 
 # Alarme et voiture n'y sont pas : elles ne se commandent que sur la tablette de la maison (exiger_tablette).
 BOUTONS = re.compile(r"^(charge:(oui|non):[0-9a-f]{8}|lumieres:allumer:[a-z0-9_]{1,60}|lumieres:eteindre:tout|"
-                     r"camera:taire:camera\.[a-z0-9_]{1,80}|couper:switch\.[a-z0-9_]{1,80}|rappel:(fait|1h):[0-9a-f]{10}|arrosage:(arroser|sauter))$")
+                     r"camera:taire:camera\.[a-z0-9_]{1,80}|couper:switch\.[a-z0-9_]{1,80}|rappel:(fait|1h):[0-9a-f]{10}|arrosage:(arroser|sauter)|"
+                     r"vigilance:volets|ecran:couper)$")
 SENSIBLES = re.compile(r"^(voiture:|alarme:|android:)")
 
 
@@ -923,6 +943,8 @@ async def action_bouton(ident: str, par: str = "") -> str:
         raise HTTPException(status_code=404, detail="Bouton inconnu")
     if ident.startswith(("rappel:", "arrosage:")):
         return await _bouton_quotidien(ident, par)
+    if ident in ("vigilance:volets", "ecran:couper"):
+        return await _bouton_foyer(ident, par)
     if not ident.startswith("charge:"):
         return await _autre_bouton(ident, par)
     m = borne_.BOUTON.match(ident)
@@ -2849,6 +2871,274 @@ async def quotidien_regler(r: ReglageQuotidien):
     return await _etat_quotidien()
 
 
+# ---------------------------------------------------------------- la maison qui veille et qui parle : onduleur, vigilance,
+# annonces, mots laissés, temps d'écran, mises à jour (logique dans foyer.py)
+def _foyer() -> foyer_.Foyer:
+    if "foyer" not in etat:
+        etat["foyer"] = foyer_.Foyer.charger(Path(etat["settings"].donnees) / "foyer.json")
+    return etat["foyer"]
+
+
+_voix_cache: dict = {"t": 0.0, "liste": []}
+
+
+async def _voix_ha() -> list[dict]:
+    """Les voix (entités tts.*) de Home Assistant, gardées 10 minutes."""
+    if time.monotonic() - _voix_cache["t"] > 600 or not _voix_cache["liste"]:
+        try:
+            liste = await etat["routeur"].ha.etats(["tts"])
+        except (httpx.HTTPError, ValueError, KeyError):
+            liste = []
+        _voix_cache.update(t=time.monotonic(), liste=liste)
+    return _voix_cache["liste"]
+
+
+async def _annoncer(cibles: list[str], message: str) -> str | None:
+    """Dit le message sur les enceintes ; renvoie la raison si c'est impossible."""
+    r = _foyer().reglages
+    if not cibles:
+        return "Choisis d'abord les enceintes des pièces dans Bêta home › Options › Quotidien."
+    tts = r.annonce_tts or next((x["id"] for x in await _voix_ha()), "")
+    if not tts:
+        return "Home Assistant n'a pas de voix (entité tts) : ajoute par exemple l'intégration Piper ou Google Translate."
+    await _services_ha(foyer_.appel_annonce(r, tts, cibles, message))
+    return None
+
+
+def _toutes_enceintes(r: foyer_.ReglagesFoyer) -> list[str]:
+    return sorted({m for liste in list(r.annonce_pieces.values()) + list(r.annonce_personnes.values()) for m in liste})
+
+
+_maj_semaine: dict = {"cle": ""}
+
+
+async def _mises_a_jour(forcer: bool = False) -> str | None:
+    """Nouvelles versions des images figées dans docker-compose.yml (monté en lecture seule) et mises à jour de Home Assistant."""
+    f, s = _foyer(), etat["settings"]
+    try:
+        compose = await asyncio.to_thread(Path(os.environ.get("BETA_COMPOSE", "/compose/docker-compose.yml")).read_text, encoding="utf-8")
+    except OSError:
+        compose = ""
+    actuelles = {}
+    if s.immich_url:  # la version d'Immich réellement en service
+        try:
+            async with httpx.AsyncClient(timeout=8) as c:
+                r = await c.get(s.immich_url.rstrip("/") + "/api/server/version", headers={"x-api-key": s.immich_cle} if s.immich_cle else {})
+            if r.status_code == 200:
+                d = r.json()
+                actuelles["ghcr.io/immich-app/immich-server"] = f"v{d['major']}.{d['minor']}.{d['patch']}"
+        except (httpx.HTTPError, ValueError, KeyError):
+            pass
+    images = await foyer_.verifier_mises_a_jour(compose, actuelles) if compose else []
+    try:
+        appareils = (await _maison_brute()).get("appareils", [])
+    except HTTPException:
+        appareils = []
+    if forcer:
+        f.versions = {}
+    return foyer_.message_mises_a_jour(f, images, foyer_.mises_a_jour_ha(appareils))
+
+
+async def _foyer_veille(appareils: list[dict], personnes: list[dict], maintenant: datetime | None = None) -> None:
+    f, quand = _foyer(), maintenant or datetime.now()
+    jour, r = quand.date().isoformat(), f.reglages
+    # coupure de courant (onduleur)
+    if r.onduleur:
+        for cle, texte, niveau in foyer_.alertes_onduleur(f, foyer_.onduleurs(appareils)):
+            _envoyer(veille_.Message(cle, "🔌 Onduleur", texte, niveau=niveau))
+    # vigilance Météo-France
+    if r.vigilance:
+        for vg in foyer_.vigilances(appareils):
+            a = foyer_.alerte_vigilance(f, vg, jour)
+            if a:
+                boutons = [{"id": "vigilance:volets", "titre": "🪟 Fermer les volets"}] if a[1] else []
+                _envoyer(veille_.Message(f"vigilance:{vg['id']}", "⚠️ Vigilance Météo-France", a[0], boutons,
+                                         niveau="alerte" if vg["niveau"] >= 4 else "attention"))
+    # mots laissés : dits quand la personne rentre (2 min plus tard, le temps d'ouvrir la porte)
+    if r.mots and f.mots:
+        for p in foyer_.arrivees(f, personnes):
+            prenom = (p.get("nom") or "").split(" ")[0]
+            if not prenom or not foyer_.mots_pour(f, prenom):
+                continue
+            texte, _ = foyer_.lire_mots(f, prenom)
+            cibles = next((m for k, m in r.annonce_personnes.items() if quotidien_.simple(k) == quotidien_.simple(prenom)), None) or _toutes_enceintes(r)
+
+            async def dire(cibles=cibles, texte=texte, prenom=prenom):
+                await asyncio.sleep(120)
+                if await _annoncer(cibles, f"{prenom}, on t'a laissé un mot. {texte}"):
+                    _envoyer(veille_.Message(f"mot:{prenom}", f"💌 Pour {prenom}", texte))  # pas d'enceinte : en notification
+            _tache(dire(), "mot laissé")
+    else:
+        foyer_.arrivees(f, personnes)
+    # temps d'écran (seulement s'il est allumé dans les options)
+    etape = foyer_.etape_ecran(f, quand)
+    if etape:
+        nom = next((a.get("nom", r.ecran_entite) for a in appareils if a["id"] == r.ecran_entite), r.ecran_entite)
+        cibles = r.annonce_pieces.get(r.ecran_piece) or _toutes_enceintes(r)
+        if etape == "rappel":
+            await _annoncer(cibles, f"Plus que {r.ecran_avance} minutes d'écran.")
+        else:
+            await _annoncer(cibles, "C'est l'heure d'arrêter les écrans.")
+            _envoyer(veille_.Message("ecran", "🎮 Temps d'écran", f"Il est {r.ecran_heure.replace(':', 'h')} : c'est l'heure d'arrêter {nom}.",
+                                     [{"id": "ecran:couper", "titre": f"⏻ Couper {nom}"}]))
+    # mises à jour : le dimanche à partir de 10 h, une fois par semaine
+    semaine = "%d-%02d" % quand.isocalendar()[:2]
+    if r.mises_a_jour and quand.weekday() == 6 and quand.hour >= 10 and _maj_semaine["cle"] != semaine and f.une_fois("maj", semaine):
+        _maj_semaine["cle"] = semaine
+
+        async def verifier():
+            texte = await _mises_a_jour()
+            if texte:
+                _envoyer(veille_.Message("maj", "⬆️ Mises à jour", texte))
+        _tache(verifier(), "mises à jour")
+
+
+async def _bouton_foyer(ident: str, par: str) -> str:
+    """Fermer les volets choisis (vigilance) ou couper la console (temps d'écran) : seulement sur ton clic."""
+    r = _foyer().reglages
+    if ident == "vigilance:volets":
+        appels = foyer_.appels_volets(r, (await _maison_brute()).get("appareils", []))
+        if not appels:
+            return "Choisis d'abord les volets dans Bêta home › Options › Quotidien."
+        await _services_ha(appels)
+        _maison_cache["valeur"] = None
+        return f"🪟 {len(appels[0][2]['entity_id'])} volet(s) en train de se fermer."
+    appels = foyer_.appel_couper(r.ecran_entite)
+    if not appels:
+        return "Choisis d'abord la console ou la télé dans Bêta home › Options › Quotidien."
+    await _services_ha(appels)
+    _maison_cache["valeur"] = None
+    log.info("Temps d'écran : %s coupé par %s", r.ecran_entite, par or "?")
+    return "⏻ C'est coupé."
+
+
+async def _commande_foyer(intention: commandes.Intention) -> Resultat | None:
+    f = _foyer()
+    try:
+        personnes = (await _maison_brute()).get("personnes", [])
+    except HTTPException:
+        personnes = []
+    prenoms = [(p.get("nom") or "").split(" ")[0] for p in personnes if p.get("nom")]
+    if intention.type == "annonce":
+        a = foyer_.comprendre_annonce(intention.texte, f.reglages, prenoms + list(f.reglages.annonce_personnes))
+        if a is None:
+            return None
+        if "erreur" in a:
+            return Resultat(a["erreur"], "annonce")
+        refus = await _annoncer(a["cibles"], a["message"])
+        return Resultat(refus or f"C'est dit {a['ou']} : « {a['message']} »", "annonce")
+    if intention.action == "laisser":
+        compris = foyer_.comprendre_mot(intention.texte)
+        if not compris:
+            return Resultat("Dis par exemple « laisse un mot à Léa : n'oublie pas ta clé ».", "mot")
+        mot = foyer_.laisser_mot(f, *compris)
+        return Resultat(f"C'est noté, je le dirai à {mot['pour']} en rentrant.", "mot")
+    texte, _ = foyer_.lire_mots(f, intention.detail or None)
+    return Resultat(texte, "mot")
+
+
+class ReglageFoyer(BaseModel):
+    onduleur: bool | None = None
+    vigilance: bool | None = None
+    vigilance_jaune: bool | None = None
+    vigilance_volets: list[str] | None = None
+    annonce_tts: str | None = None
+    annonce_pieces: dict[str, list[str]] | None = None
+    annonce_personnes: dict[str, list[str]] | None = None
+    annonce_enfants: list[str] | None = None
+    annonce_volume: int | None = None
+    mots: bool | None = None
+    ecran: bool | None = None
+    ecran_entite: str | None = None
+    ecran_heure: str | None = None
+    ecran_jours: list[int] | None = None
+    ecran_avance: int | None = None
+    ecran_piece: str | None = None
+    mises_a_jour: bool | None = None
+
+
+async def _etat_foyer() -> dict:
+    f = _foyer()
+    try:
+        donnees = await _maison_brute()
+    except HTTPException:
+        donnees = {}
+    appareils = donnees.get("appareils", [])
+    def choix(dom: str) -> list[dict]:
+        return [{"id": a["id"], "nom": a.get("nom", a["id"]), "piece": a.get("piece", "")} for a in appareils
+                if a["id"].startswith(dom) and not a.get("technique") and not quotidien_.INTERDITS.search(f"{a['id']} {a.get('nom', '')}")
+                and (a.get("attr") or {}).get("device_class") not in ("garage", "gate", "door")]
+    return {"reglages": dataclasses.asdict(f.reglages), "voix": await _voix_ha(),
+            "enceintes": choix("media_player."), "volets": choix("cover."),
+            "ecrans": choix("switch.") + choix("media_player.") + choix("input_boolean."),
+            "personnes": [(p.get("nom") or "").split(" ")[0] for p in donnees.get("personnes", []) if p.get("nom")],
+            "pieces": sorted({a.get("piece") for a in appareils if a.get("piece")}),
+            "onduleurs": foyer_.onduleurs(appareils), "vigilances": foyer_.vigilances(appareils),
+            "mots": [{k: m[k] for k in ("id", "pour", "texte", "ts")} for m in f.mots]}
+
+
+@app.get("/v1/foyer", dependencies=[Depends(verifier_jeton)])
+async def foyer_etat():
+    return await _etat_foyer()
+
+
+@app.put("/v1/foyer", dependencies=[Depends(verifier_jeton)])
+async def foyer_regler(r: ReglageFoyer):
+    try:
+        _foyer().regler(r.model_dump())
+    except (ValueError, TypeError, KeyError) as e:
+        raise HTTPException(status_code=400, detail=str(e) or "Réglage invalide") from e
+    return await _etat_foyer()
+
+
+class Annonce(BaseModel):
+    texte: str
+    ou: str = "partout"  # pièce, prénom, « enfants » ou « partout »
+
+
+@app.post("/v1/annonce", dependencies=[Depends(verifier_jeton)])
+async def annonce(a: Annonce):
+    """Une annonce sur les enceintes (« À table ! » dans toute la maison)."""
+    r, texte = _foyer().reglages, a.texte.strip()[:300]
+    if not texte:
+        raise HTTPException(status_code=400, detail="Quel message ?")
+    cibles, pour, genre = foyer_._cibles(a.ou, r, list(r.annonce_personnes))
+    refus = await _annoncer(cibles or [], texte)
+    if refus:
+        raise HTTPException(status_code=400, detail=refus)
+    return {"texte": f"C'est dit {foyer_.phrase_ou(pour, genre)} : « {texte} »", "pour": pour}
+
+
+class MotLaisse(BaseModel):
+    pour: str
+    texte: str
+
+
+@app.post("/v1/mots", dependencies=[Depends(verifier_jeton)])
+async def mot_laisser(m: MotLaisse):
+    try:
+        return foyer_.laisser_mot(_foyer(), m.pour, m.texte)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.delete("/v1/mots/{ident}", dependencies=[Depends(verifier_jeton)])
+async def mot_effacer(ident: str):
+    f = _foyer()
+    avant = len(f.mots)
+    f.mots = [m for m in f.mots if m["id"] != ident]
+    f.enregistrer()
+    if len(f.mots) == avant:
+        raise HTTPException(status_code=404, detail="Mot inconnu")
+    return {"ok": True}
+
+
+@app.get("/v1/mises-a-jour", dependencies=[Depends(verifier_jeton)])
+async def mises_a_jour():
+    """Vérifie tout de suite les nouvelles versions (rien n'est installé : la mise à jour reste à faire à la main)."""
+    return {"texte": await _mises_a_jour(forcer=True) or "Tout est à jour (pour les images à version figée et Home Assistant)."}
+
+
 # --- mémoire perso (Bêta IA › Mémoire)
 class Note(BaseModel):
     texte: str
@@ -3173,6 +3463,8 @@ async def _commandes_beta(intention: commandes.Intention, capacites: set) -> Res
         return await _commande_nouvelle(intention)
     if intention.type in ("memoire", "cinema", "carnet", "trajet"):
         return await _commande_quotidien(intention)
+    if intention.type in ("annonce", "mot"):
+        return await _commande_foyer(intention)
     if intention.type == "appareil":
         donnees = await _maison_brute()
         cible = commandes.choisir_entite(intention, donnees.get("appareils", []), intention.texte or "")

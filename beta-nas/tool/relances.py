@@ -26,13 +26,15 @@ def boutons(rid):
     return [{"id": f"rappel:fait:{rid}", "titre": "✅ Fait"}, {"id": f"rappel:1h:{rid}", "titre": "⏰ Dans 1 h"}]
 
 
-def creer(user, tool, texte, lien, titre, tache=None, maintenant=None):
+def creer(user, tool, texte, lien, titre, tache=None, maintenant=None, medoc=None):
     """Mémorise un rappel envoyé et renvoie ses boutons. tache : (id de liste, id de tâche) à cocher avec « Fait »."""
     maintenant = maintenant or time.time()
     rid = uuid.uuid4().hex[:10]
     item = {"user": user, "tool": tool, "text": texte, "link": lien, "title": titre, "ts": maintenant, "due": None, "done": False}
     if tache:
         item["tache"] = list(tache)
+    if medoc:  # (compte, id du médicament) : « Fait » fait baisser le stock
+        item["medoc"] = list(medoc)
 
     def go(d):
         d["items"] = {k: v for k, v in d["items"].items() if maintenant - v.get("ts", 0) < GARDE}
@@ -41,9 +43,9 @@ def creer(user, tool, texte, lien, titre, tache=None, maintenant=None):
     return boutons(rid)
 
 
-def envoyer(user, tool, texte, lien, titre, tache=None, kind="ok"):
+def envoyer(user, tool, texte, lien, titre, tache=None, kind="ok", medoc=None):
     """activity.log avec les boutons « Fait » / « Dans 1 h »."""
-    return activity.log(user, tool, texte, lien, kind, title=titre, boutons=creer(user, tool, texte, lien, titre, tache))
+    return activity.log(user, tool, texte, lien, kind, title=titre, boutons=creer(user, tool, texte, lien, titre, tache, medoc=medoc))
 
 
 def agir(rid, action, par="", maintenant=None):
@@ -61,6 +63,9 @@ def agir(rid, action, par="", maintenant=None):
             item.update(done=True, done_at=maintenant, done_by=par, due=None)
             if item.get("tache"):
                 _cocher(*item["tache"], item["user"])
+            if item.get("medoc"):
+                import sante
+                sante.prise(*item["medoc"])
         else:
             item["due"] = maintenant + DELAI
         store.update(KEY, EMPTY, lambda d: d["items"].__setitem__(rid, item))

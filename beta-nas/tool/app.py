@@ -73,6 +73,7 @@ import roots
 import sante
 import nas
 import recherche
+import garde
 import relances
 import prix
 import extension
@@ -193,19 +194,46 @@ def auth_mode():
     return jsonify(mode=auth.mode(), site=settings.get()["site_name"])
 
 
+def _ip():
+    return garde.ip_client(request.remote_addr, request.headers.get("X-Forwarded-For", ""))
+
+
+def _refus(ip, nom, quoi):
+    """Échec de connexion : alerte aux administrateurs au 5e essai raté en 10 min (et blocage de 15 min depuis Internet)."""
+    if garde.echec(ip):
+        bloque = "" if garde.locale(ip) else " Cette adresse est bloquée 15 minutes."
+        texte = f"{garde.ESSAIS} {quoi} faux en quelques minutes depuis {ip}" + (f" (compte « {nom[:40]} »)" if nom else "") + f".{bloque}"
+        for u in auth.users() or [{"name": "admin", "role": "admin"}]:
+            if u.get("role") == "admin":
+                activity.log(u["name"], "reglages", texte, "#/reglages/profil", "err", title="🔒 Connexions refusées")
+
+
 @app.post("/login")
 def login():
-    result = auth.login(request.form.get("username", ""), request.form.get("password", ""))
+    ip = _ip()
+    if garde.attente(ip):
+        return redirect("/login?erreur=bloque")
+    nom = request.form.get("username", "")
+    result = auth.login(nom, request.form.get("password", ""))
     if result == "code":
         return redirect("/login?etape=code")
-    return redirect("/" if result else "/login?erreur=1")
+    if result:
+        garde.reussite(ip)
+        return redirect("/")
+    _refus(ip, nom, "mots de passe")
+    return redirect("/login?erreur=1")
 
 
 @app.post("/login/code")
 def login_code():
+    ip = _ip()
+    if garde.attente(ip):
+        return redirect("/login?erreur=bloque")
     left = auth.login_code(request.form.get("code", ""))
     if left is False:
+        _refus(ip, (session.get("pending") or {}).get("name", ""), "codes de double authentification")
         return redirect("/login?etape=code&erreur=1" if session.get("pending") else "/login?erreur=expire")
+    garde.reussite(ip)
     if left is not True:  # un code de secours vient d'être utilisé
         activity.log(session["user"], "reglages",
                      f"Code de secours utilisé : il t'en reste {left}", "#/reglages/profil", "err")
@@ -739,6 +767,7 @@ if __name__ == "__main__":
     nas.start()
     prix.start()
     relances.start()
+    recipes.start()
     mounts = {}
     dav = agenda.radicale_app()
     if dav:  # serveur CalDAV des agendas (synchronisation des téléphones)
