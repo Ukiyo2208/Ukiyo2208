@@ -301,6 +301,9 @@
   .rt-choix button { border: 1px solid var(--bord); background: rgba(255, 255, 255, .05); color: inherit; border-radius: 999px; padding: 5px 10px; font: inherit; font-size: 13px; cursor: pointer; }
   .rt-choix button.actif { background: linear-gradient(135deg, #2f8bff, #22c1c3); border-color: transparent; color: #fff; }
   .rt-rapport { white-space: pre-wrap; font: inherit; font-size: 14px; margin: 8px 0 0; padding: 10px; border-radius: 10px; background: rgba(0, 0, 0, .25); }
+  .rt-carnet { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0; } .rt-carnet th, .rt-carnet td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--bord); }
+  .rt-carnet th { color: var(--doux); font-weight: 500; }
+  #vue-routines .abo-ligne input { background: rgba(0, 0, 0, .35); border: 1px solid var(--bord); border-radius: 10px; padding: 6px 8px; color: inherit; font: inherit; min-width: 0; }
   .rt-siri { margin: 8px 0 0; padding-left: 20px; font-size: 14px; display: grid; gap: 6px; } .rt-siri code { word-break: break-all; }
   /* ---------- abonnement et délestage (Énergie) ---------- */
   .abonnement { margin: 14px 0 0; border: 1px solid var(--bord); border-radius: 14px; padding: 12px 14px; background: rgba(10, 18, 56, .35); }
@@ -618,7 +621,7 @@
                 <input type="checkbox" id="tout-afficher"> Entités techniques</label>
               <button class="bouton secondaire" id="ajouter-camera">+ Caméra</button>
               <button class="bouton secondaire" id="mode-partage">Choisir ce que voient Alexa et HomeKit</button>
-              <a class="bouton secondaire" href="#routines">Routines : volets, oublis, J'arrive, Siri</a>
+              <a class="bouton secondaire" href="#routines">Routines : volets, cinéma, trajets, invités, Siri</a>
               <a class="bouton secondaire" href="/dev/">Mode dev : marques en direct</a>
             </div></details>
         </div>
@@ -828,6 +831,62 @@
       </div>
       <p style="margin:8px 0 0"><button class="bouton secondaire" type="button" id="rt-voir-rapport">Voir le mois dernier</button></p>
       <pre class="rt-rapport" id="rt-texte-rapport" hidden></pre>
+    </section>
+    <section class="abonnement" aria-label="Mode cinéma">
+      <div class="abo-tete"><h3>🍿 Mode cinéma</h3><span><button class="bouton" type="button" id="qt-cine-go">Lancer</button>
+        <button class="bouton secondaire" type="button" id="qt-cine-fin">Fin du film</button></span></div>
+      <p class="doux" style="font-size:12px;margin:8px 0 4px">Lumières à tamiser (ou dis « Bêta, mode cinéma ») :</p>
+      <div class="rt-choix" id="qt-cine-lum"></div>
+      <label class="abo-ligne sous"><span>Luminosité</span><select id="qt-cine-pct" aria-label="Luminosité"></select></label>
+      <p class="doux" style="font-size:12px;margin:8px 0 4px">Volets à fermer (jamais garage, portail ni portes) :</p>
+      <div class="rt-choix" id="qt-cine-vol"></div>
+      <label class="abo-ligne sous"><span>Télé<small>allumée, sur l'appli Plex si elle est dans ses sources</small></span><select id="qt-cine-tv" aria-label="Télé"></select></label>
+    </section>
+    <section class="abonnement" aria-label="Trajets habituels">
+      <div class="abo-tete"><h3>🚗 Trajets habituels</h3><span class="doux" id="qt-trafic"></span></div>
+      <p class="doux" style="font-size:12px;margin:8px 0 4px">Le matin, Bêta te prévient s'il faut partir plus tôt à cause des bouchons, et le dit dans le résumé.</p>
+      <div id="qt-trajets"></div>
+      <div class="abo-reglages">
+        <label class="abo-ligne"><span>Nom</span><input id="qt-tr-nom" placeholder="Travail, École…" maxlength="30"></label>
+        <label class="abo-ligne"><span>Adresse</span><input id="qt-tr-adr" placeholder="Rechercher une adresse" list="qt-tr-sugg"></label>
+        <datalist id="qt-tr-sugg"></datalist>
+        <label class="abo-ligne"><span>Départ habituel<small>du lundi au vendredi</small></span><input id="qt-tr-h" type="time" value="08:00"></label>
+        <label class="abo-ligne sous"><span>Prévenir à partir de</span><select id="qt-seuil" aria-label="Retard"></select></label>
+      </div>
+      <p style="margin:8px 0 0"><button class="bouton secondaire" type="button" id="qt-tr-ajout">+ Ajouter ce trajet</button></p>
+    </section>
+    <section class="abonnement" aria-label="Carnet de la voiture">
+      <div class="abo-tete"><h3>📒 Carnet de la voiture</h3><span class="doux" id="qt-compteur"></span></div>
+      <div id="qt-carnet"></div>
+      <div class="abo-reglages">
+        <label class="abo-ligne"><span>Révision tous les<small>0 = pas suivi</small></span><input id="qt-rev" type="number" min="0" step="1000" style="width:110px"> km</label>
+        <label class="abo-ligne"><span>Dernière révision à</span><input id="qt-rev-der" type="number" min="0" step="100" style="width:110px"> km</label>
+      </div>
+    </section>
+    <section class="abonnement" aria-label="Jardin et maison">
+      <div class="abo-tete"><h3>🌱 Jardin, Wi-Fi, courses, souvenirs</h3></div>
+      <div class="abo-reglages">
+        <label class="abo-ligne"><span>Terre trop sèche sous<small>capteurs d'humidité des plantes ; le matin, avec la pluie prévue</small></span><select id="qt-plantes" aria-label="Seuil"></select></label>
+        <label class="abo-ligne"><span>Arrosage<small>Bêta propose « Arroser » ou « Pas d'arrosage aujourd'hui » : rien sans ton clic</small></span><select id="qt-arrosage" aria-label="Arrosage"></select></label>
+        <label class="abo-ligne sous"><span>Durée d'un arrosage</span><select id="qt-arr-min" aria-label="Minutes"></select></label>
+        <div class="abo-ligne"><span>Nouvel appareil sur le Wi-Fi<small>une alerte seulement, rien n'est bloqué</small></span><button class="interrupteur" type="button" role="switch" id="qt-wifi" aria-label="Wi-Fi"></button></div>
+        <div class="abo-ligne"><span>Liste de courses au supermarché<small>quand quelqu'un entre dans une zone « magasin » de Home Assistant</small></span><button class="interrupteur" type="button" role="switch" id="qt-courses" aria-label="Courses"></button></div>
+        <div class="abo-ligne"><span>Souvenirs Immich sur la tablette<small>les photos « il y a N ans » en fond de la veille (clé IMMICH_CLE)</small></span><button class="interrupteur" type="button" role="switch" id="qt-souvenirs" aria-label="Souvenirs"></button></div>
+      </div>
+      <div class="doux" style="font-size:12px;margin-top:8px" id="qt-plantes-etat"></div>
+    </section>
+    <section class="abonnement" aria-label="Accès invité">
+      <div class="abo-tete"><h3>🔑 Accès invité</h3></div>
+      <p class="doux" style="font-size:12px;margin:8px 0 4px">Un lien à envoyer (baby-sitter, amis) : seulement les lumières choisies et l'image de la sonnette, jusqu'à la fin choisie.
+        Jamais l'alarme, les serrures, le garage ni le portail.</p>
+      <div class="abo-reglages">
+        <label class="abo-ligne"><span>Pour</span><input id="qt-inv-nom" placeholder="Prénom" maxlength="40"></label>
+        <label class="abo-ligne"><span>Pendant</span><select id="qt-inv-h"><option value="4">4 heures</option><option value="24">1 jour</option><option value="48" selected>2 jours</option><option value="168">1 semaine</option></select></label>
+        <label class="abo-ligne"><span>Sonnette</span><select id="qt-inv-cam"></select></label>
+      </div>
+      <div class="rt-choix" id="qt-inv-lum"></div>
+      <p style="margin:8px 0 0"><button class="bouton secondaire" type="button" id="qt-inv-creer">Créer le lien</button></p>
+      <div id="qt-invites"></div>
     </section>
     <section class="abonnement" aria-label="Raccourci Siri">
       <div class="abo-tete"><h3>🎙 Dis Siri, Bêta</h3></div>
@@ -2305,7 +2364,7 @@
     if (pageMedia) { afficherMusique(); chargerPlex(); if (["musique", "plex"].includes(h)) $(`vue-${h}`).scrollIntoView(); }
     if (vue === "automatisations") chargerAutos();
     if (vue === "energie") chargerEnergie();
-    if (vue === "routines") chargerRoutines();
+    if (vue === "routines") { chargerRoutines(); chargerQuotidien(); }
     if (vue === "android") ouvrirAndroid(); else fermerAndroid();
   }
   window.addEventListener("hashchange", ouvrirVue);
@@ -2493,7 +2552,7 @@
     const inter = ev.target.closest(".interrupteur");
     if (inter && rt) {
       const cle = { "rt-volets": "volets_auto", "rt-oublis": "oublis", "rt-nuit": "arrivee_lumieres_nuit", "rt-arrivee-auto": "arrivee_auto", "rt-rapport": "rapport_mois" }[inter.id];
-      return reglerRoutines({ [cle]: !rt.reglages[cle] });
+      if (cle) return reglerRoutines({ [cle]: !rt.reglages[cle] });
     }
     const choix = ev.target.closest("[data-arrivee]");
     if (choix && rt) {
@@ -2515,6 +2574,107 @@
     }
     const cle = { "rt-temp": "volets_temperature", "rt-pos": "volets_position", "rt-oublis-min": "oublis_minutes" }[t.id];
     if (cle) reglerRoutines({ [cle]: +t.value });
+  });
+
+  // ---------------------------------------------------------------- Vie quotidienne : cinéma, trajets, carnet, jardin, invités
+  let qt = null;
+  const invLum = new Set();
+  const choixHTML = (liste, choisis, attr) => liste.length ? liste.map((c) => `<button type="button" class="${choisis.has(c.id) ? "actif" : ""}" ${attr}="${e(c.id)}">${e(c.nom)}${c.piece ? ` <small>· ${e(c.piece)}</small>` : ""}</button>`).join("") : `<div class="doux">Rien trouvé dans Home Assistant.</div>`;
+  const options = (vals, actuel, texte) => vals.map((v) => `<option value="${e(v)}" ${String(v) === String(actuel) ? "selected" : ""}>${e(texte(v))}</option>`).join("");
+  function afficherQuotidien(d) {
+    qt = d;
+    const r = d.reglages;
+    $("qt-cine-lum").innerHTML = choixHTML(d.lumieres, new Set(r.cinema_lumieres), "data-cine-lum");
+    $("qt-cine-vol").innerHTML = choixHTML(d.volets, new Set(r.cinema_volets), "data-cine-vol");
+    $("qt-cine-pct").innerHTML = options([0, 5, 10, 15, 25, 40], r.cinema_luminosite, (v) => v ? `${v} %` : "éteintes");
+    $("qt-cine-tv").innerHTML = `<option value="">—</option>` + options(d.medias.map((m) => m.id), r.cinema_media, (id) => d.medias.find((m) => m.id === id).nom);
+    $("qt-seuil").innerHTML = options([5, 10, 15, 20, 30], r.trafic_seuil, (v) => `${v} min de retard`);
+    $("qt-trafic").textContent = d.trafic ? "trafic TomTom ✓" : "sans clé TOMTOM_CLE : durée sans trafic";
+    $("qt-trajets").innerHTML = r.trajets.map((t, i) => `<div class="rt-volet"><span>${e(t.nom)} <small>${e(t.adresse || "")} · départ ${e(t.heure)}</small></span>
+      <button class="bouton secondaire" type="button" data-tr-suppr="${i}" aria-label="Supprimer">✕</button></div>`).join("");
+    const c = d.carnet;
+    $("qt-compteur").textContent = c.compteur != null ? `${c.compteur.toLocaleString("fr-FR")} km` + (c.revision ? ` · révision dans ${Math.max(0, c.revision.reste).toLocaleString("fr-FR")} km` : "") : "kilométrage inconnu (FordPass)";
+    const lignes = c.mois.filter((m) => m.km != null || m.recharges);
+    $("qt-carnet").innerHTML = lignes.length ? `<table class="rt-carnet"><tr><th>Mois</th><th>km</th><th>Recharges</th><th>€ / 100 km</th><th>kWh / 100 km</th></tr>`
+      + lignes.map((m) => `<tr><td>${new Date(m.mois + "-01").toLocaleDateString("fr-FR", { month: "short", year: "2-digit" })}</td><td>${m.km ?? "—"}</td>
+        <td>${m.recharges} · ${euros(m.euros)}</td><td>${m.euros_100km != null ? euros(m.euros_100km) : "—"}</td><td>${m.kwh_100km ?? "—"}</td></tr>`).join("") + "</table>"
+      : `<div class="doux">Le carnet se remplit tout seul : kilométrage relevé chaque jour, recharges de la borne.</div>`;
+    $("qt-rev").value = r.revision_km || 0; $("qt-rev-der").value = r.revision_derniere_km || 0;
+    $("qt-plantes").innerHTML = options([10, 15, 20, 25, 30, 40], r.plantes_seuil, (v) => `${v} %`);
+    $("qt-arrosage").innerHTML = `<option value="">— aucun —</option>` + options(d.arrosages.map((a) => a.id), r.arrosage, (id) => d.arrosages.find((a) => a.id === id).nom);
+    $("qt-arr-min").innerHTML = options([5, 10, 15, 20, 30], r.arrosage_minutes, (v) => `${v} min`);
+    $("qt-plantes-etat").textContent = d.plantes.length ? "Plantes : " + d.plantes.map((p) => `${p.nom} ${Math.round(p.valeur)} %`).join(" · ") : "Aucun capteur d'humidité de plante trouvé.";
+    for (const [id, cle] of [["qt-wifi", "wifi_alerte"], ["qt-courses", "courses_magasin"], ["qt-souvenirs", "souvenirs"]]) {
+      $(id).classList.toggle("on", !!r[cle]); $(id).setAttribute("aria-checked", r[cle] ? "true" : "false");
+    }
+    $("qt-inv-cam").innerHTML = `<option value="">— pas de caméra —</option>` + options(d.cameras.map((x) => x.id), $("qt-inv-cam").value, (id) => d.cameras.find((x) => x.id === id).nom);
+    $("qt-inv-lum").innerHTML = choixHTML(d.lumieres, invLum, "data-inv-lum");
+    $("qt-invites").innerHTML = d.invites.map((i) => `<div class="rt-volet"><span>${e(i.nom)} <small>jusqu'au ${new Date(i.fin * 1000).toLocaleString("fr-FR", { weekday: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</small></span>
+      <button class="bouton secondaire" type="button" data-inv-lien="${e(i.jeton)}">Copier le lien</button><button class="bouton secondaire" type="button" data-inv-suppr="${e(i.jeton)}">Révoquer</button></div>`).join("");
+  }
+  async function chargerQuotidien() {
+    try { afficherQuotidien(await api("/v1/quotidien")); } catch (err) { if (err.message !== "401") $("rt-etat").textContent = err.message; }
+  }
+  async function reglerQuotidien(champs) {
+    $("rt-etat").textContent = "…";
+    try { afficherQuotidien(await api("/v1/quotidien", { method: "PUT", body: JSON.stringify(champs) })); $("rt-etat").textContent = "Enregistré ✓"; }
+    catch (err) { $("rt-etat").textContent = err.message; chargerQuotidien(); }
+  }
+  const basculer = (liste, id) => { const s = new Set(liste); s.has(id) ? s.delete(id) : s.add(id); return [...s]; };
+  let suggestions = [];
+  $("qt-tr-adr").addEventListener("input", async (ev) => {
+    const q = ev.target.value.trim();
+    if (q.length < 4) return;
+    try { suggestions = (await api(`/v1/carte/recherche?q=${encodeURIComponent(q)}`)).resultats || []; } catch { suggestions = []; }
+    $("qt-tr-sugg").innerHTML = suggestions.slice(0, 6).map((r) => `<option value="${e(r.nom + (r.adresse ? ", " + r.adresse : ""))}">`).join("");
+  });
+  $("vue-routines").addEventListener("click", async (ev) => {
+    if (!qt) return;
+    const t = ev.target.closest("button");
+    if (!t) return;
+    const r = qt.reglages;
+    if (t.dataset.cineLum) return reglerQuotidien({ cinema_lumieres: basculer(r.cinema_lumieres, t.dataset.cineLum) });
+    if (t.dataset.cineVol) return reglerQuotidien({ cinema_volets: basculer(r.cinema_volets, t.dataset.cineVol) });
+    if (t.dataset.invLum) { invLum.has(t.dataset.invLum) ? invLum.delete(t.dataset.invLum) : invLum.add(t.dataset.invLum); return afficherQuotidien(qt); }
+    if (t.dataset.trSuppr) return reglerQuotidien({ trajets: r.trajets.filter((_, i) => i !== +t.dataset.trSuppr) });
+    if (t.dataset.invSuppr) { await api(`/v1/invites/${t.dataset.invSuppr}`, { method: "DELETE" }); return chargerQuotidien(); }
+    if (t.dataset.invLien) {
+      const lien = `${location.origin}/invite/${t.dataset.invLien}`;
+      try { await navigator.clipboard.writeText(lien); $("rt-etat").textContent = "Lien copié ✓"; } catch { prompt("Lien à envoyer :", lien); }
+      return;
+    }
+    const inter = { "qt-wifi": "wifi_alerte", "qt-courses": "courses_magasin", "qt-souvenirs": "souvenirs" }[t.id];
+    if (inter) return reglerQuotidien({ [inter]: !r[inter] });
+    if (t.id === "qt-cine-go" || t.id === "qt-cine-fin") {
+      $("rt-etat").textContent = "…";
+      try { $("rt-etat").textContent = (await api("/v1/cinema", { method: "POST", body: JSON.stringify({ allumer: t.id === "qt-cine-go" }) })).texte; }
+      catch (err) { $("rt-etat").textContent = err.message; }
+      return;
+    }
+    if (t.id === "qt-tr-ajout") {
+      const adr = $("qt-tr-adr").value.trim();
+      const lieu = suggestions.find((x) => adr === x.nom + (x.adresse ? ", " + x.adresse : "")) || suggestions[0];
+      if (!lieu) { $("rt-etat").textContent = "Choisis une adresse dans la liste."; return; }
+      await reglerQuotidien({ trajets: [...r.trajets, { nom: $("qt-tr-nom").value.trim() || "Travail", adresse: adr, lat: lieu.lat, lon: lieu.lon, heure: $("qt-tr-h").value || "08:00", jours: [0, 1, 2, 3, 4] }] });
+      $("qt-tr-nom").value = ""; $("qt-tr-adr").value = "";
+      return;
+    }
+    if (t.id === "qt-inv-creer") {
+      try {
+        const inv = await api("/v1/invites", { method: "POST", body: JSON.stringify({ nom: $("qt-inv-nom").value.trim() || "Invité", heures: +$("qt-inv-h").value, lumieres: [...invLum], camera: $("qt-inv-cam").value }) });
+        try { await navigator.clipboard.writeText(inv.lien); $("rt-etat").textContent = "Lien créé et copié ✓"; } catch { prompt("Lien à envoyer :", inv.lien); }
+        invLum.clear(); $("qt-inv-nom").value = "";
+        chargerQuotidien();
+      } catch (err) { $("rt-etat").textContent = err.message; }
+    }
+  });
+  $("vue-routines").addEventListener("change", (ev) => {
+    const t = ev.target;
+    const cle = { "qt-cine-pct": "cinema_luminosite", "qt-seuil": "trafic_seuil", "qt-plantes": "plantes_seuil", "qt-arr-min": "arrosage_minutes",
+                  "qt-rev": "revision_km", "qt-rev-der": "revision_derniere_km" }[t.id];
+    if (cle) return reglerQuotidien({ [cle]: +t.value || 0 });
+    if (t.id === "qt-cine-tv") return reglerQuotidien({ cinema_media: t.value });
+    if (t.id === "qt-arrosage") return reglerQuotidien({ arrosage: t.value });
   });
 
   // ---------------------------------------------------------------- Recharges : coût HC / HP, batterie chargée et utilisée

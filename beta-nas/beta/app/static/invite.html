@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Bêta · accès invité</title>
+<style>
+  :root { color-scheme: dark; --fond: #0b1030; --carte: rgba(255, 255, 255, .07); --bord: rgba(255, 255, 255, .14); --doux: rgba(255, 255, 255, .65); }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; font-family: Inter, system-ui, -apple-system, sans-serif; color: #fff;
+    background: radial-gradient(circle at 20% 0%, #23306e, var(--fond) 60%); padding: 20px 16px 40px; }
+  main { max-width: 520px; margin: 0 auto; }
+  h1 { font-size: 24px; font-weight: 600; margin: 8px 0 4px; }
+  .doux { color: var(--doux); font-size: 14px; }
+  .carte { background: var(--carte); border: 1px solid var(--bord); border-radius: 18px; padding: 16px; margin-top: 16px; }
+  .carte h2 { font-size: 16px; margin: 0 0 10px; }
+  .lumiere { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid var(--bord); }
+  .lumiere:first-of-type { border-top: 0; }
+  button { border: 0; border-radius: 999px; padding: 9px 16px; font: inherit; font-weight: 600; cursor: pointer; color: #fff; background: rgba(255, 255, 255, .12); min-width: 96px; }
+  button.on { background: linear-gradient(135deg, #ffb347, #ff7a59); color: #1b1200; }
+  img { width: 100%; border-radius: 12px; display: block; background: #000; min-height: 120px; }
+  .erreur { color: #ff9b9b; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="titre">Bienvenue</h1>
+  <p class="doux" id="fin">…</p>
+  <section class="carte" id="carte-lumieres" hidden><h2>💡 Lumières</h2><div id="lumieres"></div></section>
+  <section class="carte" id="carte-camera" hidden><h2>🔔 Sonnette</h2><img id="camera" alt="Image de la sonnette"><p class="doux" style="margin:8px 0 0">L'image se met à jour toute seule.</p></section>
+  <p class="doux" style="margin-top:20px;font-size:12px">Accès limité, prévu par la famille. Il s'arrête tout seul à la date indiquée.</p>
+</main>
+<script>
+  const base = location.pathname.replace(/\/$/, "");
+  const $ = (id) => document.getElementById(id);
+  const e = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  let camera = false;
+  async function charger() {
+    try {
+      const r = await fetch(`${base}/etat`);
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "Lien expiré");
+      const d = await r.json();
+      $("titre").textContent = `Bonjour ${d.nom} 👋`;
+      $("fin").textContent = "Accès jusqu'au " + new Date(d.fin * 1000).toLocaleString("fr-FR", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+      $("carte-lumieres").hidden = !d.lumieres.length;
+      $("lumieres").innerHTML = d.lumieres.map((l) => `<div class="lumiere"><span>${e(l.nom)}</span>
+        <button type="button" class="${l.etat === "on" ? "on" : ""}" data-id="${e(l.id)}" data-on="${l.etat === "on" ? 1 : 0}">${l.etat === "on" ? "Allumée" : "Éteinte"}</button></div>`).join("");
+      camera = d.camera;
+      $("carte-camera").hidden = !camera;
+    } catch (err) {
+      $("titre").textContent = "Accès terminé";
+      $("fin").innerHTML = `<span class="erreur">${e(err.message)}</span>`;
+      $("carte-lumieres").hidden = $("carte-camera").hidden = true;
+      camera = false;
+    }
+  }
+  $("lumieres").addEventListener("click", async (ev) => {
+    const b = ev.target.closest("button[data-id]");
+    if (!b) return;
+    b.disabled = true;
+    await fetch(`${base}/lumiere`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: b.dataset.id, allumer: b.dataset.on !== "1" }) }).catch(() => {});
+    setTimeout(charger, 800);
+  });
+  function image() { if (camera && !document.hidden) $("camera").src = `${base}/camera.jpg?t=${Date.now()}`; }
+  charger().then(image);
+  setInterval(image, 4000);
+  setInterval(charger, 30000);
+</script>
+</body>
+</html>

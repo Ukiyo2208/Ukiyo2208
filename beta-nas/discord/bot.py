@@ -202,7 +202,7 @@ def boutons(liste: list[dict]) -> discord.ui.View | None:
     vue = discord.ui.View(timeout=None)
     for b in liste[:5]:
         ident = str(b.get("id") or "")[:90]
-        style = discord.ButtonStyle.success if ":oui:" in ident else discord.ButtonStyle.danger if ":non:" in ident else discord.ButtonStyle.secondary
+        style = discord.ButtonStyle.success if ":oui:" in ident or ":fait:" in ident else discord.ButtonStyle.danger if ":non:" in ident else discord.ButtonStyle.secondary
         vue.add_item(discord.ui.Button(label=str(b.get("titre") or "OK")[:80], style=style, custom_id=PREFIXE_BOUTON + ident))
     return vue
 

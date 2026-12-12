@@ -51,6 +51,30 @@ async def commande_beta_tool(url: str, jeton: str, texte: str) -> str | None:
         return None
 
 
+async def courses_beta_tool(url: str, jeton: str) -> list[dict] | None:
+    """La liste de courses partagée de Bêta Tool : [{"text", "aisle"}]."""
+    try:
+        async with httpx.AsyncClient(timeout=8) as client:
+            r = await client.get(f"{url}/api/v1/courses", headers={"Authorization": f"Bearer {jeton}"})
+            r.raise_for_status()
+            return (r.json() or {}).get("items") or []
+    except (httpx.HTTPError, ValueError) as e:
+        log.info("Bêta Tool indisponible pour la liste de courses : %s", e)
+        return None
+
+
+async def rappel_beta_tool(url: str, jeton: str, rid: str, action: str, par: str = "") -> str | None:
+    """Bouton « Fait » ou « Dans 1 h » sous un rappel de Bêta Tool."""
+    try:
+        async with httpx.AsyncClient(timeout=8) as client:
+            r = await client.post(f"{url}/api/v1/rappels/{rid}", json={"action": action, "par": par}, headers={"Authorization": f"Bearer {jeton}"})
+            d = r.json() if r.content else {}
+            return d.get("message") or d.get("error")
+    except (httpx.HTTPError, ValueError) as e:
+        log.info("Bêta Tool indisponible pour le rappel : %s", e)
+        return None
+
+
 def _nombre(v):
     try:
         return float(v)
@@ -63,7 +87,7 @@ def _poubelle(titre: str) -> str:
 
 
 def composer(maison: dict, groupes: list[dict], outil: dict | None, alertes: list, energie_hier: dict | None,
-             perso: bool = False, maintenant: datetime | None = None) -> dict:
+             perso: bool = False, maintenant: datetime | None = None, voiture: dict | None = None, trajet: str = "") -> dict:
     """Le texte du résumé et ses morceaux (pour l'écran). `perso` : la personne est reconnue (agenda, tâches)."""
     maintenant = maintenant or datetime.now().astimezone()
     h = maintenant.hour
@@ -115,6 +139,15 @@ def composer(maison: dict, groupes: list[dict], outil: dict | None, alertes: lis
         if etat and re.search(r"finish|termin|end|complete|fini|done", str(etat.get("etat")), re.I):
             morceaux.append(f"{g['nom']} a terminé, pense à le vider.")
 
+    # briefing : la voiture et le trajet habituel
+    champs = (voiture or {}).get("champs") or {}
+    batterie = _nombre((champs.get("batterie") or {}).get("etat"))
+    if batterie is not None:
+        autonomie = _nombre((champs.get("autonomie") or {}).get("etat"))
+        morceaux.append(f"La voiture est à {round(batterie)} %" + (f", {round(autonomie)} kilomètres d'autonomie" if autonomie else "")
+                        + (", pense à la brancher." if batterie < 30 else "."))
+    if trajet:
+        morceaux.append(trajet)
     if alertes:
         morceaux.append("Cette nuit : " + " ; ".join(a.message.rstrip(".") for a in alertes[:3]) + ".")
     if energie_hier and energie_hier.get("kwh"):

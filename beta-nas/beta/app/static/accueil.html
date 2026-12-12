@@ -195,12 +195,29 @@
       </form>
     </div>
     <div class="petite large">
+      <h2><span class="pastille-ico">🧠</span>Mémoire de Bêta<span class="doux" id="mem-nb" style="margin-left:auto;font-size:12px"></span></h2>
+      <p class="doux" style="font-size:12px;margin:0 0 8px">Dis « retiens que le passeport est dans le tiroir du bureau », puis « où est le passeport ? ». Gardé sur le NAS, rien d'autre.</p>
+      <form class="mem-ajout" id="form-mem"><input id="mem-texte" placeholder="Retenir…  ex. : la clé de la cave est sur le clou" maxlength="500" aria-label="À retenir">
+        <button class="petit-bouton">Retenir</button></form>
+      <input id="mem-cherche" class="mem-cherche" placeholder="Chercher dans la mémoire" aria-label="Chercher">
+      <ul class="mem-liste" id="mem-liste"></ul>
+    </div>
+    <div class="petite large">
       <h2><span class="pastille-ico">🧰</span>Bêta Tool<a id="lien-tool" href="#">Tous les outils ›</a></h2>
       <div class="outils" id="outils"></div>
     </div>
   </div>
 </div>
 
+<style>
+  .mem-ajout { display: flex; gap: 8px; margin-bottom: 8px; } .mem-ajout input, .mem-cherche { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, .15); background: rgba(0, 0, 0, .25); color: inherit; font: inherit; }
+  .mem-cherche { width: 100%; box-sizing: border-box; margin-bottom: 6px; }
+  .mem-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 260px; overflow: auto; }
+  .mem-liste li { display: flex; gap: 8px; align-items: center; font-size: 14px; padding: 6px 8px; border-radius: 10px; background: rgba(255, 255, 255, .04); }
+  .mem-liste li span { flex: 1; min-width: 0; } .mem-liste li small { opacity: .6; font-size: 11px; }
+  .mem-liste button { background: none; border: 0; color: inherit; opacity: .6; cursor: pointer; font-size: 15px; } .mem-liste button:hover { opacity: 1; }
+</style>
 <script>
   const $ = (id) => document.getElementById(id);
   const e = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -364,6 +381,31 @@
   // ---------------------------------------------------------------- Cartes : services, papiers, outils
   const NOMS_SERVICES = { home_assistant: "Home Assistant", ollama: "IA locale", whisper: "Écoute", piper: "Voix", presence: "Présence", paperasse: "Bêta Tool" };
   const NOMS_TACHES = { comprendre: "comprendre", conversation: "discussion", automatisations: "automatisations" };
+  // ---------------------------------------------------------------- Mémoire perso
+  async function chargerMemoire() {
+    try {
+      const q = $("mem-cherche").value.trim();
+      const { notes } = await api(`/v1/memoire${q ? `?q=${encodeURIComponent(q)}` : ""}`);
+      $("mem-nb").textContent = q ? "" : `${notes.length} note${notes.length > 1 ? "s" : ""}`;
+      $("mem-liste").innerHTML = notes.length ? notes.map((n) => `<li><span>${e(n.texte)}<br><small>${new Date(n.quand * 1000).toLocaleDateString("fr-FR")}</small></span>
+        <button type="button" data-oublier="${e(n.id)}" title="Oublier" aria-label="Oublier">🗑</button></li>`).join("")
+        : `<li class="doux"><span>${q ? "Rien trouvé." : "Rien pour l'instant."}</span></li>`;
+    } catch (_) { /* hors connexion */ }
+  }
+  $("form-mem").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const t = $("mem-texte").value.trim();
+    if (!t) return;
+    try { await api("/v1/memoire", { method: "POST", body: JSON.stringify({ texte: t }) }); $("mem-texte").value = ""; chargerMemoire(); } catch (err) { alert(err.message); }
+  });
+  $("mem-cherche").addEventListener("input", () => chargerMemoire());
+  $("mem-liste").addEventListener("click", async (ev) => {
+    const b = ev.target.closest("[data-oublier]");
+    if (!b) return;
+    await api(`/v1/memoire/${b.dataset.oublier}`, { method: "DELETE" }).catch(() => {});
+    chargerMemoire();
+  });
+
   async function chargerCartes() {
     try {
       const d = await api("/v1/stats");
@@ -399,7 +441,7 @@
   function demarrer() {
     $("connexion").hidden = true; $("app").hidden = false;
     saluer(); afficherMode(); afficherFil();
-    chargerMammouth(); chargerCartes(); afficherOutils();
+    chargerMammouth(); chargerCartes(); afficherOutils(); chargerMemoire();
     setInterval(() => { if (!document.hidden) chargerCartes(); }, 15000);
     if (matchMedia("(min-width: 701px)").matches) $("texte").focus({ preventScroll: true });
   }

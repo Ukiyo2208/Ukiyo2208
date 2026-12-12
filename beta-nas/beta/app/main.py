@@ -32,6 +32,7 @@ from . import cameras as cameras_
 from . import alertes as alertes_, android as android_, borne as borne_, commandes, confiance as confiance_, electricite as electricite_, modes as modes_, veille as veille_, energie as energie_, maison, nas, notifications
 from . import resume as resume_
 from . import routines as routines_
+from . import quotidien as quotidien_
 from . import tarifs as tarifs_
 from . import pilotage as pilotage_
 from . import aiguillage, carte as carte_, https_local, direct as direct_, mammouth as mammouth_, ocpp_serveur
@@ -793,7 +794,10 @@ async def _veiller(maintenant: datetime | None = None) -> None:
     async def routines():
         await _routines_veille(donnees, appareils, personnes, maintenant, mesures)
 
-    for etape in (piloter, borne_et_abonnement, voiture_et_soir, prechauffage, vacances, routines):
+    async def quotidien():
+        await _quotidien_veille(donnees, appareils, personnes, v, maintenant)
+
+    for etape in (piloter, borne_et_abonnement, voiture_et_soir, prechauffage, vacances, routines, quotidien):
         try:
             await etape()
         except Exception as e:  # noqa: BLE001
@@ -906,7 +910,7 @@ async def _commander_borne(accepter: bool) -> str:
 
 # Alarme et voiture n'y sont pas : elles ne se commandent que sur la tablette de la maison (exiger_tablette).
 BOUTONS = re.compile(r"^(charge:(oui|non):[0-9a-f]{8}|lumieres:allumer:[a-z0-9_]{1,60}|lumieres:eteindre:tout|"
-                     r"camera:taire:camera\.[a-z0-9_]{1,80}|couper:switch\.[a-z0-9_]{1,80})$")
+                     r"camera:taire:camera\.[a-z0-9_]{1,80}|couper:switch\.[a-z0-9_]{1,80}|rappel:(fait|1h):[0-9a-f]{10}|arrosage:(arroser|sauter))$")
 SENSIBLES = re.compile(r"^(voiture:|alarme:|android:)")
 
 
@@ -917,6 +921,8 @@ async def action_bouton(ident: str, par: str = "") -> str:
         raise HTTPException(status_code=403, detail="🔒 " + _refus_tablette("alarme" if ident.startswith("alarme") else "voiture"))
     if not BOUTONS.match(ident or ""):
         raise HTTPException(status_code=404, detail="Bouton inconnu")
+    if ident.startswith(("rappel:", "arrosage:")):
+        return await _bouton_quotidien(ident, par)
     if not ident.startswith("charge:"):
         return await _autre_bouton(ident, par)
     m = borne_.BOUTON.match(ident)
@@ -2601,6 +2607,373 @@ async def routines_rapport(envoyer: bool = False):
     return {"texte": texte}
 
 
+# ---------------------------------------------------------------- vie quotidienne : mémoire, cinéma, souvenirs, trajets,
+# carnet de la voiture, Wi-Fi, invités, plantes, courses (logique dans quotidien.py)
+def _quotidien() -> quotidien_.Quotidien:
+    if "quotidien" not in etat:
+        etat["quotidien"] = quotidien_.Quotidien.charger(Path(etat["settings"].donnees) / "quotidien.json")
+    return etat["quotidien"]
+
+
+def _memoire() -> quotidien_.Memoire:
+    if "memoire" not in etat:
+        etat["memoire"] = quotidien_.Memoire.charger(Path(etat["settings"].donnees) / "memoire.json")
+    return etat["memoire"]
+
+
+async def _duree_trajet(t: dict, depart: dict | None) -> dict | None:
+    """Durée avec trafic (TomTom) ; sinon celle du calcul d'itinéraire du NAS (sans trafic)."""
+    if not depart or depart.get("lat") is None:
+        return None
+    s: cfg.Settings = etat["settings"]
+    d = await quotidien_.duree_tomtom(s.trafic_cle, (depart["lat"], depart["lon"]), (t["lat"], t["lon"]))
+    if d:
+        return d | {"trafic": True}
+    try:
+        it = await _carte().itineraire([(depart["lat"], depart["lon"]), (t["lat"], t["lon"])])
+    except Exception:  # noqa: BLE001
+        return None
+    return {"minutes": round(it["minutes"]), "sans_trafic": round(it["minutes"]), "retard": 0, "km": it.get("km"), "trafic": False} if it.get("minutes") else None
+
+
+async def _pluie_du_jour() -> float | None:
+    return ((await _outil_du_jour()).get("weather") or {}).get("rain")
+
+
+async def _quotidien_veille(donnees: dict, appareils: list[dict], personnes: list[dict], v: dict | None,
+                            maintenant: datetime | None = None) -> None:
+    q, quand = _quotidien(), maintenant or datetime.now()
+    jour, r = quand.date().isoformat(), q.reglages
+    # carnet de la voiture : le compteur une fois par jour, et la révision
+    km = veille_._nombre(((v or {}).get("champs", {}).get("kilometrage") or {}).get("etat"))
+    quotidien_.noter_km(q, km, jour)
+    texte = quotidien_.alerte_revision(q, km)
+    if texte:
+        _envoyer(veille_.Message("revision", "🔧 Entretien de la voiture", texte))
+    # nouvel appareil sur le Wi-Fi (alerte seulement, rien n'est bloqué)
+    if r.wifi_alerte:
+        for a in quotidien_.nouveaux_traceurs(q, appareils):
+            _envoyer(veille_.Message(f"wifi:{a['id']}", "📶 Nouvel appareil sur le réseau",
+                                     f"{a.get('nom', a['id'])} vient d'apparaître ({a['id']}). Si tu ne le connais pas, change le mot de passe du Wi-Fi.",
+                                     niveau="attention"))
+    # courses : quelqu'un arrive au supermarché
+    s: cfg.Settings = etat["settings"]
+    for p in quotidien_.arrivees_magasin(q, personnes):
+        if r.courses_magasin and s.beta_tool_jeton:
+            articles = await resume_.courses_beta_tool(s.beta_tool_url, s.beta_tool_jeton)
+            texte = quotidien_.message_courses(p.get("nom", "Quelqu'un"), p["zone"], articles or [])
+            if texte:
+                _envoyer(veille_.Message(f"courses:{p['id']}", "🛒 Liste de courses", texte))
+    # l'arrosage coupé hier pour la pluie est rétabli le lendemain matin
+    if q.arrosage_a_retablir and q.arrosage_a_retablir != jour and quand.hour >= 5:
+        entite = r.arrosage
+        q.arrosage_a_retablir = ""
+        q.enregistrer()
+        if entite.split(".", 1)[0] in ("switch", "input_boolean"):
+            await _services_ha([(entite.split(".", 1)[0], "turn_on", {"entity_id": entite})])
+    # le matin : plantes et arrosage (une fois), trajets habituels
+    if 7 <= quand.hour < 10 and q.une_fois_par_jour("plantes", jour):
+        conseil = quotidien_.conseil_arrosage(await _pluie_du_jour(), quotidien_.plantes_seches(appareils, r.plantes_seuil), r.arrosage)
+        if conseil:
+            _envoyer(veille_.Message("arrosage", "🌱 Jardin", conseil[0], conseil[1]))
+    for t in quotidien_.trajets_a_verifier(r, quand):
+        if not q.une_fois_par_jour(f"trajet:{t['nom']}", jour):
+            continue
+        d = await _duree_trajet(t, donnees.get("domicile"))
+        texte = quotidien_.message_trajet(t, d, r.trafic_seuil) if d and d.get("trafic") else None
+        if texte:
+            _envoyer(veille_.Message(f"trajet:{t['nom']}", "🚗 Pars plus tôt", texte, niveau="attention"))
+
+
+async def _bouton_quotidien(ident: str, par: str) -> str:
+    """Boutons « Fait » / « Dans 1 h » des rappels de Bêta Tool, et ceux de l'arrosage (seulement sur ton clic)."""
+    s: cfg.Settings = etat["settings"]
+    if ident.startswith("rappel:"):
+        _, action, rid = ident.split(":")
+        if not s.beta_tool_jeton:
+            return "Bêta Tool n'est pas relié (BETA_TOOL_JETON)."
+        return await resume_.rappel_beta_tool(s.beta_tool_url, s.beta_tool_jeton, rid, action, par) or "Bêta Tool ne répond pas."
+    q = _quotidien()
+    entite = q.reglages.arrosage
+    if not entite:
+        return "Choisis d'abord l'arrosage dans Bêta home › Options › Quotidien."
+    domaine = entite.split(".", 1)[0]
+    if ident == "arrosage:sauter":
+        if domaine == "valve":
+            await _services_ha([("valve", "close_valve", {"entity_id": entite})])
+            return "⏸ Arrosage fermé."
+        await _services_ha([(domaine, "turn_off", {"entity_id": entite})])
+        q.arrosage_a_retablir = datetime.now().date().isoformat()
+        q.enregistrer()
+        return "⏸ Pas d'arrosage aujourd'hui : je le remets en route demain matin."
+    minutes = q.reglages.arrosage_minutes
+    await _services_ha([("valve", "open_valve", {"entity_id": entite}) if domaine == "valve" else (domaine, "turn_on", {"entity_id": entite})])
+
+    async def arreter():
+        await asyncio.sleep(minutes * 60)
+        await _services_ha([("valve", "close_valve", {"entity_id": entite}) if domaine == "valve" else (domaine, "turn_off", {"entity_id": entite})])
+    _tache(arreter(), "fin de l'arrosage")
+    return f"🚿 J'arrose {minutes} min."
+
+
+async def _commande_quotidien(intention: commandes.Intention) -> Resultat:
+    t = intention.type
+    if t == "memoire":
+        m, quoi = _memoire(), intention.detail
+        if intention.action == "retenir":
+            try:
+                note = m.retenir(quoi)
+            except ValueError as e:
+                return Resultat(str(e), "memoire")
+            return Resultat(f"C'est noté : {note['texte'].rstrip('.')}.", "memoire")
+        if intention.action == "oublier":
+            partis = m.oublier(quoi)
+            return Resultat(f"J'ai oublié : {partis[0]['texte'].rstrip('.')}." if len(partis) == 1 else
+                            f"J'ai oublié {len(partis)} choses." if partis else "Je n'avais rien retenu là-dessus.", "memoire")
+        reponse = quotidien_.reponse_memoire(m.chercher(quoi))
+        if reponse:
+            return Resultat(reponse, "memoire")
+        try:  # « où est papa ? » : la position de la personne
+            personnes = (await _maison_brute()).get("personnes", [])
+        except HTTPException:
+            personnes = []
+        cible = next((p for p in personnes if quotidien_.simple(p.get("nom", "")).split(" ")[0] in quotidien_.simple(quoi).split()), None)
+        if cible:
+            lieu = {"home": "à la maison", "not_home": "pas à la maison"}.get(cible.get("etat"), f"à {cible.get('etat')}")
+            return Resultat(f"{cible['nom']} est {lieu}.", "memoire")
+        s: cfg.Settings = etat["settings"]
+        if s.beta_tool_jeton:  # un papier, un colis : Bêta Tool sait peut-être
+            reponse = await resume_.commande_beta_tool(s.beta_tool_url, s.beta_tool_jeton, intention.texte)
+            if reponse and not reponse.startswith("Je n'ai pas compris"):
+                return Resultat(reponse, "beta_tool")
+        return Resultat("Je ne sais pas. Dis-moi « retiens que… » la prochaine fois, et je m'en souviendrai.", "memoire")
+    if t == "cinema":
+        try:
+            r = await cinema(Cinema(allumer=intention.action != "arreter"))
+        except HTTPException as e:
+            return Resultat(str(e.detail), "refus")
+        return Resultat(r["texte"], "cinema")
+    if t == "carnet":
+        c = quotidien_.carnet(_quotidien(), _veille().charges)
+        if c["compteur"] is None:
+            return Resultat("Je n'ai pas encore le kilométrage de la voiture (capteur odomètre de FordPass).", "carnet")
+        m = c["mois"][0]
+        texte = f"Compteur : {c['compteur']} kilomètres."
+        if m["km"] is not None:
+            texte += f" Ce mois-ci, {m['km']} kilomètres"
+            texte += f", {_fr(m['euros_100km'], 2)} euros aux 100 kilomètres" if m.get("euros_100km") else ""
+            texte += "."
+        if c["revision"]:
+            texte += f" Prochaine révision dans {max(0, c['revision']['reste'])} kilomètres."
+        return Resultat(texte, "carnet")
+    if t == "trajet":
+        trajets = _quotidien().reglages.trajets
+        if not trajets:
+            return Resultat("Ajoute d'abord tes trajets habituels dans Bêta home › Options › Quotidien.", "trajet")
+        voulu = quotidien_.simple(intention.detail)
+        cible = next((x for x in trajets if voulu and quotidien_.simple(x["nom"]) in voulu), trajets[0])
+        try:
+            domicile = (await _maison_brute()).get("domicile")
+        except HTTPException:
+            domicile = None
+        d = await _duree_trajet(cible, domicile)
+        return Resultat(quotidien_.phrase_trajet(cible, d) if d else "Je n'arrive pas à calculer le trajet.", "trajet")
+    return Resultat("Je n'ai pas compris.", "erreur")
+
+
+class Cinema(BaseModel):
+    allumer: bool = True
+
+
+@app.post("/v1/cinema", dependencies=[Depends(verifier_jeton)])
+async def cinema(c: Cinema):
+    """Mode cinéma : lumières tamisées, volets fermés (jamais garage, portail ni portes), Plex sur la télé."""
+    r = _quotidien().reglages
+    appels = quotidien_.appels_cinema(r, (await _maison_brute()).get("appareils", []), c.allumer)
+    if not appels:
+        raise HTTPException(status_code=400, detail="Choisis les lumières, les volets et la télé du mode cinéma dans Bêta home › Options › Quotidien.")
+    await _services_ha(appels)
+    _maison_cache["valeur"] = None
+    return {"texte": ("Bonne séance ! 🍿" if c.allumer else "Fin de la séance, je rallume doucement."), "appels": len(appels)}
+
+
+class ReglageQuotidien(BaseModel):
+    cinema_lumieres: list[str] | None = None
+    cinema_luminosite: int | None = None
+    cinema_volets: list[str] | None = None
+    cinema_media: str | None = None
+    cinema_appli: str | None = None
+    souvenirs: bool | None = None
+    trajets: list[dict] | None = None
+    trafic_seuil: int | None = None
+    revision_km: int | None = None
+    revision_derniere_km: int | None = None
+    wifi_alerte: bool | None = None
+    plantes_seuil: int | None = None
+    arrosage: str | None = None
+    arrosage_minutes: int | None = None
+    courses_magasin: bool | None = None
+
+
+async def _etat_quotidien() -> dict:
+    q = _quotidien()
+    try:
+        appareils = (await _maison_brute()).get("appareils", [])
+    except HTTPException:
+        appareils = []
+    def choix(dom: str, filtrer: bool = True) -> list[dict]:  # volets et interrupteurs : jamais garage, portail, portes, serrures
+        return [{"id": a["id"], "nom": a.get("nom", a["id"]), "piece": a.get("piece", "")} for a in appareils
+                if a["id"].startswith(dom) and not a.get("technique")
+                and not (filtrer and (quotidien_.INTERDITS.search(f"{a['id']} {a.get('nom', '')}")
+                                      or (a.get("attr") or {}).get("device_class") in ("garage", "gate", "door")))]
+    s: cfg.Settings = etat["settings"]
+    return {"reglages": dataclasses.asdict(q.reglages), "lumieres": choix("light.", False), "volets": choix("cover."),
+            "medias": choix("media_player.", False), "cameras": choix("camera.", False),
+            "arrosages": choix("switch.") + choix("valve.") + choix("input_boolean."),
+            "plantes": quotidien_.plantes_seches(appareils, 101), "carnet": quotidien_.carnet(q, _veille().charges),
+            "traceurs": len(q.traceurs), "trafic": bool(s.trafic_cle), "immich": bool(s.immich_cle),
+            "invites": [{k: i[k] for k in ("jeton", "nom", "fin", "lumieres", "camera")} for i in q.invites if i["fin"] > time.time()]}
+
+
+@app.get("/v1/quotidien", dependencies=[Depends(verifier_jeton)])
+async def quotidien_etat():
+    return await _etat_quotidien()
+
+
+@app.put("/v1/quotidien", dependencies=[Depends(verifier_jeton)])
+async def quotidien_regler(r: ReglageQuotidien):
+    try:
+        _quotidien().regler(r.model_dump())
+    except (ValueError, TypeError, KeyError) as e:
+        raise HTTPException(status_code=400, detail=str(e) or "Réglage invalide") from e
+    return await _etat_quotidien()
+
+
+# --- mémoire perso (Bêta IA › Mémoire)
+class Note(BaseModel):
+    texte: str
+
+
+@app.get("/v1/memoire", dependencies=[Depends(verifier_jeton)])
+async def memoire_liste(q: str = ""):
+    m = _memoire()
+    return {"notes": m.chercher(q) if q else m.notes}
+
+
+@app.post("/v1/memoire", dependencies=[Depends(verifier_jeton)])
+async def memoire_ajouter(n: Note):
+    try:
+        return _memoire().retenir(n.texte)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.delete("/v1/memoire/{ident}", dependencies=[Depends(verifier_jeton)])
+async def memoire_effacer(ident: str):
+    if not _memoire().oublier(ident if re.fullmatch(r"[0-9a-f]{8}", ident) else "§"):
+        raise HTTPException(status_code=404, detail="Note inconnue")
+    return {"ok": True}
+
+
+# --- souvenirs Immich (fond d'écran de la tablette murale)
+_souvenirs_cache: dict = {}
+
+
+@app.get("/v1/souvenirs", dependencies=[Depends(verifier_jeton)])
+async def souvenirs():
+    """Les photos « il y a N ans aujourd'hui » d'Immich (la veille de la tablette les affiche en fond)."""
+    s: cfg.Settings = etat["settings"]
+    if not (s.immich_cle and _quotidien().reglages.souvenirs):
+        return {"photos": []}
+    jour = datetime.now().date().isoformat()
+    if _souvenirs_cache.get("jour") != jour or time.time() - _souvenirs_cache.get("t", 0) > 3600:
+        _souvenirs_cache.update(jour=jour, t=time.time(), photos=await quotidien_.souvenirs_immich(s.immich_url, s.immich_cle))
+    return {"photos": [{"id": p["id"], "legende": quotidien_.legende_souvenir(p["annees"]), "url": f"/v1/souvenirs/{p['id']}.jpg"}
+                       for p in _souvenirs_cache["photos"]]}
+
+
+@app.get("/v1/souvenirs/{ident}.jpg", dependencies=[Depends(verifier_jeton)], include_in_schema=False)
+async def souvenir_image(ident: str):
+    s: cfg.Settings = etat["settings"]
+    if not re.fullmatch(r"[0-9a-f-]{36}", ident) or ident not in {p["id"] for p in _souvenirs_cache.get("photos", [])}:
+        raise HTTPException(status_code=404, detail="Photo inconnue")  # seulement les souvenirs du jour, pas toute la photothèque
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            r = await client.get(f"{s.immich_url}/api/assets/{ident}/thumbnail", params={"size": "preview"}, headers={"x-api-key": s.immich_cle})
+            r.raise_for_status()
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=502, detail="Immich ne répond pas") from e
+    return Response(r.content, media_type=r.headers.get("content-type", "image/jpeg"), headers={"Cache-Control": "max-age=86400"})
+
+
+# --- accès invité : un lien qui expire, limité à quelques lumières et à la sonnette
+class Invite(BaseModel):
+    nom: str = "Invité"
+    heures: float = 48
+    lumieres: list[str] = []
+    camera: str = ""
+
+
+@app.post("/v1/invites", dependencies=[Depends(verifier_jeton)])
+async def invite_creer(i: Invite, request: Request):
+    try:
+        inv = quotidien_.creer_invite(_quotidien(), i.nom, i.heures, i.lumieres, i.camera)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return inv | {"lien": f"{str(request.base_url).rstrip('/')}/invite/{inv['jeton']}"}
+
+
+@app.delete("/v1/invites/{jeton}", dependencies=[Depends(verifier_jeton)])
+async def invite_revoquer(jeton: str):
+    if not quotidien_.revoquer_invite(_quotidien(), jeton):
+        raise HTTPException(status_code=404, detail="Lien inconnu")
+    return {"ok": True}
+
+
+def _invite(jeton: str) -> dict:
+    inv = quotidien_.invite_valide(_quotidien(), jeton)
+    if not inv:
+        raise HTTPException(status_code=404, detail="Ce lien a expiré ou n'existe pas.")
+    return inv
+
+
+@app.get("/invite/{jeton}", include_in_schema=False)
+async def page_invite(jeton: str):
+    _invite(jeton)
+    return HTMLResponse((STATIQUE / "invite.html").read_text(encoding="utf-8"), headers={"Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex"})
+
+
+@app.get("/invite/{jeton}/etat", include_in_schema=False)
+async def invite_etat(jeton: str):
+    inv = _invite(jeton)
+    appareils = {a["id"]: a for a in (await _maison_brute()).get("appareils", [])}
+    return {"nom": inv["nom"], "fin": inv["fin"], "camera": bool(inv["camera"]),
+            "lumieres": [{"id": e, "nom": appareils[e].get("nom", e), "etat": appareils[e].get("etat")} for e in inv["lumieres"] if e in appareils]}
+
+
+class LumiereInvite(BaseModel):
+    id: str
+    allumer: bool
+
+
+@app.post("/invite/{jeton}/lumiere", include_in_schema=False)
+async def invite_lumiere(jeton: str, l: LumiereInvite):
+    inv = _invite(jeton)
+    if l.id not in inv["lumieres"]:  # seulement les lumières choisies pour ce lien
+        raise HTTPException(status_code=403, detail="Lumière non autorisée")
+    await _services_ha([("light", "turn_on" if l.allumer else "turn_off", {"entity_id": l.id})])
+    _maison_cache["valeur"] = None
+    return {"ok": True}
+
+
+@app.get("/invite/{jeton}/camera.jpg", include_in_schema=False)
+async def invite_camera(jeton: str):
+    inv = _invite(jeton)
+    if not inv["camera"]:
+        raise HTTPException(status_code=404, detail="Pas de caméra pour ce lien")
+    return await image_camera(inv["camera"])
+
+
 class Arrivee(BaseModel):
     minutes: float | None = None
     auto: bool = False  # déclenché par le guidage, sans bouton touché
@@ -2710,7 +3083,14 @@ async def _resume(perso: bool) -> dict:
         hier = (await _energie())["resume"]["hier"]
     except Exception:
         hier = None
-    r = resume_.composer(donnees, groupes, outil, alertes, hier, perso)
+    v = maison.voiture(donnees.get("voiture", []), s.voiture_nom)
+    trajet = ""
+    maintenant = datetime.now()
+    prochains = [t for t in _quotidien().reglages.trajets if maintenant.weekday() in t.get("jours", []) and t["heure"] > maintenant.strftime("%H:%M")]
+    if prochains and maintenant.hour < 11:  # le matin : combien de temps pour aller au travail
+        d = await _duree_trajet(prochains[0], donnees.get("domicile"))
+        trajet = quotidien_.phrase_trajet(prochains[0], d) if d else ""
+    r = resume_.composer(donnees, groupes, outil, alertes, hier, perso, voiture=v, trajet=trajet)
     if injoignable:  # pas de « tout est calme » quand Bêta ne voit pas la maison
         r["morceaux"] = [injoignable if m == "Tout est calme à la maison." else m for m in r["morceaux"]]
         if injoignable not in r["morceaux"]:
@@ -2791,6 +3171,8 @@ async def _commandes_beta(intention: commandes.Intention, capacites: set) -> Res
         return Resultat(texte, "energie")
     if intention.type in ("charges", "borne", "alarme", "modes", "coucher"):
         return await _commande_nouvelle(intention)
+    if intention.type in ("memoire", "cinema", "carnet", "trajet"):
+        return await _commande_quotidien(intention)
     if intention.type == "appareil":
         donnees = await _maison_brute()
         cible = commandes.choisir_entite(intention, donnees.get("appareils", []), intention.texte or "")

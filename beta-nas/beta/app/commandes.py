@@ -11,7 +11,10 @@
 - « mets le déshumidificateur à 50 % », « allume l'humidificateur » ;
 - Bêta Tool : « ajoute du lait à la liste de courses », « rappelle-moi d'appeler le garage demain à 9h »,
   « rendez-vous chez le dentiste mardi à 14h », « qu'est-ce que j'ai demain ? », « où en sont mes colis ? »,
-  « combien j'ai dépensé ce mois-ci ? ».
+  « combien j'ai dépensé ce mois-ci ? », « combien j'ai payé d'électricité l'an dernier ? », « quand expire l'assurance ? » ;
+- mémoire : « retiens que le passeport est dans le tiroir du bureau », « où est le passeport ? », « oublie le passeport » ;
+- « mode cinéma », « fin du film » ;
+- « combien de kilomètres ce mois-ci ? » (carnet de la voiture), « combien de temps pour aller au travail ? ».
 
 Ici on reconnaît seulement la demande (testable sans rien d'autre) ; main.py l'exécute.
 """
@@ -33,6 +36,7 @@ class Intention:
     action: str = ""
     valeur: float | None = None
     texte: str = ""
+    detail: str = ""  # mémoire : ce qu'il faut retenir, chercher ou oublier ; trajet : la destination
 
 
 def _simple(texte: str) -> str:
@@ -56,6 +60,25 @@ def _reconnaitre(texte: str) -> Intention | None:
     t = _simple(texte)
     if not t:
         return None
+    from .quotidien import comprendre_memoire
+    memoire = comprendre_memoire(texte)
+    papier_numerique = re.search(r"\b(factures?|fiches? de pai\w*|bulletins?|avis d|attestations?|releves?|quittances?|devis|contrats?|ordonnances?|colis)\b", t)
+    if memoire and not (memoire[0] == "chercher" and papier_numerique):  # une facture, un colis : c'est Bêta Tool qui sait
+        return Intention("memoire", PERSO, action=memoire[0], detail=memoire[1])
+    if re.search(r"^combien (?:est-ce que |est ce que )?(?:j'ai|ai-je|on a|nous avons) ?(?:paye|regle|verse)\b|^quand (?:est-ce qu'|est ce qu')?(?:expire|expirent|se termine)|"
+                 r"date d'expiration|jusqu'a quand (?:est valable|est valide)", t):
+        return Intention("beta_tool", PERSO, texte=texte.strip())  # questions sur les papiers (Paperasse)
+    if re.search(r"\b(mode|soiree) (cinema|film)\b|\b(lance|mets|active) (le )?(mode )?cinema\b|\bon (se )?regarde un film\b", t):
+        fin = re.search(r"\b(fin|arrete|desactive|quitte|coupe|termine)\w*", t)
+        return Intention("cinema", DOMOTIQUE, action="arreter" if fin else "lancer")
+    if re.search(r"\bfin du film\b|\ble film est fini\b", t):
+        return Intention("cinema", DOMOTIQUE, action="arreter")
+    if re.search(r"\b(kilometres?|km|kilometrage|compteur)\b.*\b(mois|annee|voiture|fait|parcouru)|\bcarnet de (la )?voiture\b|\bcout (au|aux|par) (km|kilometre|100)", t):
+        return Intention("carnet", LIBRE)
+    m = re.search(r"\b(?:combien de temps|temps de trajet|bouchons?|trafic|embouteillages?)\b.*?\b(?:pour (?:aller )?(?:au|a la|a l'|a|chez)|jusqu'(?:au|a la|a))\s+(.+)$", t) \
+        or re.search(r"\b(?:bouchons?|trafic|embouteillages?)\b", t)
+    if m:
+        return Intention("trajet", LIBRE, detail=m.group(1) if m.lastindex else "")
     if re.search(r"\b(resume|quoi de neuf|programme du jour|ma journee|briefing)\b", t):
         return Intention("resume", LIBRE)
     if re.search(r"\b(derniere|dernieres|mes|des)\s+(re)?charges?\b", t) and re.search(r"\b(cout\w*|combien|prix|bilan|kwh)\b", t):

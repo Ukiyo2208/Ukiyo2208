@@ -151,6 +151,9 @@ class Settings:
     # Bêta Tool (résumé du matin, agenda, courses, colis à la voix) : jeton « assistant » créé dans Bêta Tool
     beta_tool_url: str = "http://beta-tool:8080"
     beta_tool_jeton: str = ""
+    immich_url: str = ""  # souvenirs « il y a N ans » en fond d'écran de la tablette
+    immich_cle: str = ""  # clé d'API Immich (lecture : asset.read, memory.read)
+    trafic_cle: str = ""  # clé TomTom (gratuite) pour le trafic des trajets habituels
     # Sauvegardes (conteneur beta-sauvegarde) : dossier lu pour l'état et les alertes
     sauvegardes: str = "/sauvegardes"
     immich: bool = False  # photos du téléphone sauvegardées par Immich (port 2283), lien sur l'accueil
@@ -247,6 +250,9 @@ def charger(chemin_config: str | None = None) -> Settings:
         prix_kwh=float(_env("PRIX_KWH", "0.2516").replace(",", ".") or 0.2516),
         beta_tool_url=_env("BETA_TOOL_URL", Settings.beta_tool_url).rstrip("/"),
         beta_tool_jeton=_env("BETA_TOOL_JETON"),
+        immich_url=_env("IMMICH_URL", "http://immich-server:2283").rstrip("/"),
+        immich_cle=_env("IMMICH_CLE"),
+        trafic_cle=_env("TOMTOM_CLE"),
         sauvegardes=_env("BETA_SAUVEGARDES", Settings.sauvegardes),
         immich="photos" in _env("COMPOSE_PROFILES").replace(" ", "").split(","),
     )

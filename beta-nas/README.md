@@ -375,6 +375,25 @@ Bêta Tool relié (`BETA_TOOL_JETON`) et la personne reconnue : « ajoute du lai
 « rappelle-moi d'appeler le garage demain à 9h », « rendez-vous chez le dentiste mardi à 14h »,
 « qu'est-ce que j'ai demain ? », « où en sont mes colis ? », « combien j'ai dépensé ce mois-ci ? ».
 
+### La vie de tous les jours
+
+- **Mémoire perso** : « retiens que le passeport est dans le tiroir du bureau », « où est le passeport ? », « oublie le passeport ».
+  Gardée sur le NAS (`data/beta/memoire.json`), visible et effaçable dans Bêta IA › Mémoire. « Où est papa ? » donne la zone Home Assistant.
+- **Briefing du matin** : le résumé dit aussi la batterie de la voiture et le temps de trajet habituel.
+- **Rappels avec boutons** : les rappels de l'agenda et les tâches du jour arrivent sur Discord et l'appli Home Assistant avec
+  « ✅ Fait » (coche la tâche) et « ⏰ Dans 1 h ». Poubelles : rappel la veille au soir (réglable dans Ma journée).
+- **Papiers** : « combien j'ai payé d'électricité l'an dernier ? », « quand expire l'assurance ? ». Les échéances (30 et 7 jours avant)
+  existaient déjà dans Paperasse. Le 2 du mois, le récap des abonnements (total, nouveaux, hausses).
+- **Scan par photo** : le Scanner de Bêta Tool ou un raccourci (`POST /api/v1/paperasse/scan`, champ `file`) ; une notification dit où le papier est rangé.
+- **Bêta home › Options › Routines** : mode cinéma (« Bêta, mode cinéma »), trajets habituels (alerte « pars plus tôt » avec une clé
+  `TOMTOM_CLE` gratuite), carnet de la voiture (km, €/100 km, kWh/100 km, révision), plantes et arrosage (Bêta propose, tu valides),
+  nouvel appareil sur le Wi-Fi (alerte seulement), liste de courses quand quelqu'un entre dans une zone « magasin », accès invité.
+- **Accès invité** : un lien `/invite/…` qui expire, limité aux lumières choisies et à l'image de la sonnette. Jamais alarme, serrures,
+  garage ni portail. Hors de la maison, le lien ne marche qu'avec une adresse publique (VPN ou tunnel).
+- **Souvenirs** : avec `IMMICH_CLE`, la veille de la tablette affiche les photos « il y a N ans » d'Immich en fond.
+- **Bêta Tool** : tâches « chacun son tour » (la suivante passe à la personne d'après), rapport du NAS le dimanche soir,
+  test de restauration d'un fichier au hasard le 1er dimanche du mois, alerte si une sauvegarde échoue.
+
 ### La veille de la maison (toutes les 30 s, avec `HA_TOKEN`)
 
 Les messages partent sur Discord (`discord-bot` dans `NOTIFICATIONS`, conseillé : gratuit et sans limite) et, si
