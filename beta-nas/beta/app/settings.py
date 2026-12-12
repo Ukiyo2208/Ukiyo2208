@@ -77,6 +77,10 @@ class Settings:
     mammouth_api_key: str = ""  # Mammouth AI (onglet de Bêta home) ; sinon la clé collée dans la page
     google_places_key: str = ""  # Bêta Map : entreprises et disponibilité des bornes (Google Places, facultatif)
     openchargemap_key: str = ""  # Bêta Map : bornes d'Open Charge Map (facultatif)
+    # Bêta Map hébergée sur le NAS (profil « carte ») : vides = services IGN en ligne
+    carte_valhalla_url: str = ""  # itinéraires (Valhalla), ex. http://carte-itineraires:8002
+    carte_photon_url: str = ""  # recherche d'adresses et de lieux (Photon), ex. http://carte-recherche:2322
+    carte_tuiles_url: str = ""  # fond de carte OpenStreetMap (tileserver-gl), ex. http://carte-tuiles:8080
     claude_model: str = "claude-opus-5-5"
 
     langue: str = "fr"
@@ -192,6 +196,9 @@ def charger(chemin_config: str | None = None) -> Settings:
         mammouth_api_key=_env("MAMMOUTH_API_KEY"),
         google_places_key=_env("GOOGLE_PLACES_KEY"),
         openchargemap_key=_env("OPENCHARGEMAP_KEY"),
+        carte_valhalla_url=_env("CARTE_VALHALLA_URL").rstrip("/"),
+        carte_photon_url=_env("CARTE_PHOTON_URL").rstrip("/"),
+        carte_tuiles_url=_env("CARTE_TUILES_URL").rstrip("/"),
         ocpp_port=int(_env("OCPP_PORT", "9100") or 0),
         claude_model=_env("CLAUDE_MODEL", Settings.claude_model),
         presence_url=_env("PRESENCE_URL", Settings.presence_url).rstrip("/"),

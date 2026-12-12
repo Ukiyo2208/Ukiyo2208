@@ -127,3 +127,94 @@ def test_routes_positions_et_envoi(monkeypatch, tmp_path):
         assert c.get("/v1/carte/itineraire?de=abc&a=1,2").status_code == 400
         r = c.post("/v1/carte/envoyer", json={"nom": "Gare", "lat": 45.76, "lon": 4.86, "km": 3.2, "minutes": 9}).json()
         assert r["ok"] and "google.com/maps" in envois[0][1]["lien"] and envois[0][1]["boutons"][1]["titre"] == "Waze"
+
+
+# ------------------------------------------------------------ Bêta Map hébergée sur le NAS (Valhalla, Photon, tileserver-gl)
+
+def _encoder(points, precision=6):
+    out, plat, plon = [], 0, 0
+    for lat, lon in points:
+        for v, prec in ((round(lat * 10 ** precision), plat), (round(lon * 10 ** precision), plon)):
+            d = v - prec
+            d = ~(d << 1) if d < 0 else d << 1
+            while d >= 0x20:
+                out.append(chr((0x20 | (d & 0x1F)) + 63))
+                d >>= 5
+            out.append(chr(d + 63))
+        plat, plon = round(lat * 10 ** precision), round(lon * 10 ** precision)
+    return "".join(out)
+
+
+def test_decoder_polyline():
+    pts = [(45.75, 4.85), (45.751234, 4.849876), (46.0, 5.0)]
+    assert carte.decoder_polyline(_encoder(pts)) == pts
+    assert carte.decoder_polyline("_p~iF~ps|U_ulLnnqC_mqNvxq`@", 5) == [(38.5, -120.2), (40.7, -120.95), (43.252, -126.453)]
+
+
+def _nas(req: httpx.Request, panne: bool = False) -> httpx.Response:
+    u = req.url
+    if u.host.startswith("valhalla"):
+        if panne:
+            raise httpx.ConnectError("refusé")
+        corps = json.loads(req.content)
+        assert corps["costing"] == "auto" and corps["directions_options"]["language"] == "fr-FR"
+        assert corps["locations"][0] == {"lat": 45.75, "lon": 4.85} and corps["costing_options"]["auto"]["shortest"] is True
+        return httpx.Response(200, json={"trip": {"summary": {"length": 12.4, "time": 1110}, "legs": [
+            {"shape": _encoder([(45.75, 4.85), (45.8, 4.9)]), "maneuvers": [{"instruction": "Tournez à gauche sur Rue Neuve.", "length": 0.3, "time": 30}]},
+            {"shape": _encoder([(45.8, 4.9), (46.0, 5.0)]), "maneuvers": [{"instruction": "Vous êtes arrivé.", "length": 0, "time": 0}]}]}})
+    if u.host.startswith("photon"):
+        if panne:
+            raise httpx.ConnectError("refusé")
+        assert u.params["lang"] == "fr" and u.params["lat"] == "45.75"
+        return httpx.Response(200, json={"features": [
+            {"geometry": {"coordinates": [4.851, 45.751]}, "properties": {"housenumber": "12", "street": "Rue de la Paix", "postcode": "69002",
+                                                                         "city": "Lyon", "osm_key": "place", "osm_value": "house"}},
+            {"geometry": {"coordinates": [4.86, 45.76]}, "properties": {"name": "Boulangerie du Coin", "street": "Rue Neuve", "city": "Lyon",
+                                                                       "osm_key": "shop", "osm_value": "bakery"}}]})
+    if u.host.startswith("tuiles"):
+        assert u.path == "/styles/basic-preview/256/5/16/11.png"
+        return httpx.Response(200, content=b"\x89PNG")
+    return _gestion(req)
+
+
+def _carte_nas(panne=False):
+    client = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: _nas(r, panne)))
+    return carte.Carte("", "", client, valhalla="http://valhalla:8002/", photon="http://photon:2322", tuiles="http://tuiles:8080")
+
+
+def test_nas_itineraire_recherche_et_fond():
+    c = _carte_nas()
+    conf = c.config()
+    assert conf["fond_defaut"] == "osm" and list(conf["fonds"])[0] == "osm" and conf["nas"] == {"itineraires": True, "recherche": True, "tuiles": True}
+    t = asyncio.run(c.itineraire([MAISON, (45.8, 4.9), (46.0, 5.0)], plus_court=True))
+    assert t["km"] == 12.4 and t["minutes"] == 18.5 and "Valhalla" in t["source"] and "secours" not in t
+    assert t["geometrie"]["coordinates"] == [[4.85, 45.75], [4.9, 45.8], [5.0, 46.0]]  # point commun des étapes non répété
+    assert t["consignes"][0] == {"texte": "Tournez à gauche sur Rue Neuve.", "km": 0.3, "min": 0.5}
+    r = asyncio.run(c.rechercher("paix", MAISON))
+    assert r["sources"] == {"nas": "ok"}
+    adresse, lieu = r["resultats"]
+    assert adresse["nom"] == "12 Rue de la Paix" and adresse["adresse"] == "69002 Lyon" and adresse["type"] == "adresse"
+    assert lieu["nom"] == "Boulangerie du Coin" and lieu["type"] == "lieu" and lieu["categorie"] == "bakery" and lieu["adresse"] == "Rue Neuve, Lyon"
+    assert asyncio.run(c.tuile(5, 16, 11)) == b"\x89PNG"
+    with pytest.raises(carte.ErreurCarte):
+        asyncio.run(c.tuile(5, 40, 11))
+
+
+def test_nas_en_panne_l_ign_prend_le_relais():
+    c = _carte_nas(panne=True)
+    t = asyncio.run(c.itineraire([MAISON, (45.8, 4.9), (46.0, 5.0)]))
+    assert t["source"] == "IGN Géoplateforme" and "NAS indisponibles" in t["secours"] and t["km"] == 12.4
+    r = asyncio.run(c.rechercher("paix", MAISON))
+    assert r["sources"]["nas"].startswith("indisponible") and r["sources"]["ign"] == "ok" and r["resultats"]
+
+
+def test_route_tuiles_sans_jeton(monkeypatch, tmp_path):
+    from app import main
+    for k, v in {"BETA_TOKEN": "secret", "BETA_CONFIG": str(tmp_path / "absent.yaml"), "OLLAMA_URL": "http://127.0.0.1:9",
+                 "ALERTES": "non", "BETA_DONNEES": str(tmp_path / "donnees")}.items():
+        monkeypatch.setenv(k, v)
+    with TestClient(main.app) as client:
+        main.etat["carte"] = _carte_nas()
+        r = client.get("/carte/tuiles/5/16/11.png")
+        assert r.status_code == 200 and r.content == b"\x89PNG" and r.headers["content-type"] == "image/png"
+        assert client.get("/carte/tuiles/5/99/11.png").status_code == 404

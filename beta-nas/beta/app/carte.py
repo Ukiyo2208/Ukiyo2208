@@ -9,6 +9,14 @@ Tout passe par Bêta (le navigateur et l'appli ne voient jamais les clés), avec
   (evChargeOptions) et, si OPENCHARGEMAP_KEY, Open Charge Map ;
 - carburants : prix-carburants du gouvernement (flux instantané, mis à jour toutes les 10 min), sans clé.
 Une source qui ne répond pas est signalée (« sources ») sans faire échouer les autres.
+
+Hébergement complet sur le NAS (profil Docker « carte », données OpenStreetMap de la France) :
+- itinéraires : Valhalla (CARTE_VALHALLA_URL), consignes en français ;
+- recherche : Photon (CARTE_PHOTON_URL) ;
+- fond de carte : tuiles construites par planetiler et dessinées par tileserver-gl (CARTE_TUILES_URL),
+  servies à la page par Bêta (/carte/tuiles/z/x/y.png).
+Le NAS passe en premier ; s'il ne répond pas (construction en cours, conteneur arrêté), Bêta repasse sur l'IGN.
+Bornes et carburants restent en ligne : ce sont des données en direct.
 """
 
 from __future__ import annotations
@@ -38,6 +46,11 @@ FONDS = {
     "cadastre": {"nom": "Cadastre", "url": WMTS.format(couche="CADASTRALPARCELS.PARCELLAIRE_EXPRESS", format="image/png"), "max": 19,
                  "calque": True},
 }
+# Fond hébergé sur le NAS : la page demande les tuiles à Bêta, qui les prend chez tileserver-gl
+TUILES_STYLE = "basic-preview"  # style fourni avec tileserver-gl pour les tuiles OpenMapTiles de planetiler
+FOND_NAS = {"nom": "OpenStreetMap (NAS)", "url": "/carte/tuiles/{z}/{x}/{y}.png", "max": 20,
+            "attribution": "© OpenStreetMap, OpenMapTiles"}
+
 # Pour l'appli iOS (MapLibre) : le style vectoriel officiel du Plan IGN
 STYLE_VECTORIEL = GEOPF + "/annexes/ressources/vectorTiles/styles/PLAN.IGN/standard.json"
 
@@ -86,14 +99,44 @@ def liens_navigation(lat: float, lon: float, nom: str = "") -> dict[str, str]:
 
 
 class Carte:
-    def __init__(self, google_cle: str = "", ocm_cle: str = "", client: httpx.AsyncClient | None = None):
+    def __init__(self, google_cle: str = "", ocm_cle: str = "", client: httpx.AsyncClient | None = None,
+                 valhalla: str = "", photon: str = "", tuiles: str = ""):
         self.google_cle, self.ocm_cle = google_cle, ocm_cle
+        self.valhalla, self.photon, self.tuiles = (u.rstrip("/") for u in (valhalla, photon, tuiles))
         self.http = client or httpx.AsyncClient(timeout=12, headers={"User-Agent": "BetaMap/1.0"})
         self._cache: dict[str, tuple[float, Any]] = {}
 
     def config(self) -> dict:
-        return {"fonds": FONDS, "style_vectoriel": STYLE_VECTORIEL,
+        fonds = ({"osm": FOND_NAS} if self.tuiles else {}) | FONDS
+        return {"fonds": fonds, "fond_defaut": "osm" if self.tuiles else "plan", "style_vectoriel": STYLE_VECTORIEL,
+                "nas": {"itineraires": bool(self.valhalla), "recherche": bool(self.photon), "tuiles": bool(self.tuiles)},
                 "sources": {"ign": True, "carburants": True, "irve": True, "google": bool(self.google_cle), "openchargemap": bool(self.ocm_cle)}}
+
+    async def etat_nas(self) -> dict:
+        """Les services de carte du NAS répondent-ils ? (une construction peut durer des heures)"""
+        async def essai(url: str, chemin: str) -> str:
+            if not url:
+                return "non installé"
+            try:
+                r = await self.http.get(url + chemin, timeout=4)
+                return "ok" if r.status_code < 500 else f"répond {r.status_code}"
+            except httpx.HTTPError as e:
+                return f"injoignable ({type(e).__name__}) : peut-être en construction"
+        noms = ("itineraires", "recherche", "tuiles")
+        etats = await asyncio.gather(essai(self.valhalla, "/status"), essai(self.photon, "/api?q=paris&limit=1"),
+                                     essai(self.tuiles, "/health"))
+        return dict(zip(noms, etats))
+
+    async def tuile(self, z: int, x: int, y: int) -> bytes:
+        """Une tuile du fond OpenStreetMap hébergé sur le NAS (PNG 256 px)."""
+        if not self.tuiles:
+            raise ErreurCarte("Fond de carte du NAS non installé")
+        if not (0 <= z <= 20 and 0 <= x < 2 ** z and 0 <= y < 2 ** z):
+            raise ErreurCarte("Tuile hors de la carte")
+        r = await self.http.get(f"{self.tuiles}/styles/{TUILES_STYLE}/256/{z}/{x}/{y}.png")
+        if r.status_code >= 400:
+            raise ErreurCarte(f"tuiles du NAS : réponse {r.status_code}")
+        return r.content
 
     async def _json(self, cle: str, duree: float, appel) -> Any:
         """Petit cache (les mêmes bornes, les mêmes prix, pendant quelques minutes)."""
@@ -115,10 +158,14 @@ class Carte:
         texte = texte.strip()[:200]
         if len(texte) < 2:
             return {"resultats": [], "sources": {}}
-        taches = {"ign": self._recherche_ign(texte, pres, limite)}
+        taches = {"nas": self._recherche_photon(texte, pres, limite)} if self.photon else {"ign": self._recherche_ign(texte, pres, limite)}
         if self.google_cle:
             taches["google"] = self._recherche_google(texte, pres, limite)
         resultats, sources = await self._ensemble(taches)
+        if sources.get("nas", "ok") != "ok":  # le NAS ne répond pas : l'IGN prend le relais
+            secours, s2 = await self._ensemble({"ign": self._recherche_ign(texte, pres, limite)})
+            resultats += secours
+            sources.update(s2)
         if pres:
             for r in resultats:
                 r["distance_km"] = distance_km(pres, (r["lat"], r["lon"]))
@@ -150,6 +197,25 @@ class Carte:
                         "type": "lieu" if poi else "adresse", "categorie": ", ".join(p.get("category", [])) if isinstance(p.get("category"), list) else ""})
         return out
 
+    async def _recherche_photon(self, texte: str, pres, limite: int) -> list[dict]:
+        params: dict[str, Any] = {"q": texte, "limit": limite, "lang": "fr"}
+        if pres:
+            params.update(lat=pres[0], lon=pres[1])
+        d = await self._json(f"photon:{params}", 3600, lambda: self.http.get(f"{self.photon}/api", params=params))
+        out = []
+        for f in d.get("features", []):
+            lon, lat = f["geometry"]["coordinates"][:2]
+            p = f.get("properties", {})
+            rue = " ".join(str(x) for x in (p.get("housenumber"), p.get("street")) if x)
+            ville = " ".join(str(x) for x in (p.get("postcode"), p.get("city")) if x)
+            cle = p.get("osm_key", "")
+            lieu = bool(p.get("name")) and cle not in ("place", "highway", "boundary", "building")
+            nom = p.get("name") or rue or ville
+            adresse = ", ".join(x for x in (rue if rue != nom else "", ville if ville != nom else "") if x)
+            out.append({"nom": nom, "adresse": adresse, "lat": lat, "lon": lon, "source": "nas",
+                        "type": "lieu" if lieu else "adresse", "categorie": str(p.get("osm_value", "")).replace("_", " ") if lieu else ""})
+        return out
+
     def _google(self, chemin: str, corps: dict, champs: str = GOOGLE_CHAMPS):
         return lambda: self.http.post(f"{PLACES}:{chemin}", json=corps,
                                       headers={"X-Goog-Api-Key": self.google_cle, "X-Goog-FieldMask": champs})
@@ -176,6 +242,38 @@ class Carte:
             raise ErreurCarte("Il faut un départ et une arrivée")
         if len(etapes) > 12:
             raise ErreurCarte("12 étapes au maximum")
+        if self.valhalla:
+            try:
+                return await self._itineraire_valhalla(etapes, profil, plus_court)
+            except (httpx.HTTPError, ErreurCarte, KeyError, ValueError, TypeError) as e:
+                trajet = await self._itineraire_ign(etapes, profil, plus_court)
+                trajet["secours"] = f"Itinéraires du NAS indisponibles ({_court(e)}) : trajet calculé par l'IGN"
+                return trajet
+        return await self._itineraire_ign(etapes, profil, plus_court)
+
+    async def _itineraire_valhalla(self, etapes, profil: str, plus_court: bool) -> dict:
+        costing = "pedestrian" if profil == "pied" else "auto"
+        corps: dict[str, Any] = {"locations": [{"lat": a, "lon": o} for a, o in etapes], "costing": costing,
+                                 "directions_options": {"language": "fr-FR", "units": "kilometers"}}
+        if plus_court and costing == "auto":
+            corps["costing_options"] = {"auto": {"shortest": True}}
+        d = await self._json(f"vh:{corps}", 600, lambda: self.http.post(f"{self.valhalla}/route", json=corps))
+        trip = d["trip"]
+        coords: list[list[float]] = []
+        consignes = []
+        for jambe in trip.get("legs", []):
+            points = decoder_polyline(jambe.get("shape", ""), 6)
+            coords.extend([lon, lat] for lat, lon in (points[1:] if coords else points))
+            for m in jambe.get("maneuvers", []):
+                consignes.append({"texte": m.get("instruction", ""), "km": _nb(m.get("length")),
+                                  "min": round(_nb(m.get("time")) / 60, 1) if _nb(m.get("time")) is not None else None})
+        resume = trip.get("summary", {})
+        temps = _nb(resume.get("time"))
+        return {"geometrie": {"type": "LineString", "coordinates": coords}, "km": _nb(resume.get("length")),
+                "minutes": round(temps / 60, 1) if temps is not None else None, "profil": profil, "consignes": consignes,
+                "liens": liens_navigation(*etapes[-1]), "source": "Valhalla (NAS, OpenStreetMap)"}
+
+    async def _itineraire_ign(self, etapes, profil: str, plus_court: bool) -> dict:
         ll = lambda p: f"{p[1]},{p[0]}"  # noqa: E731 : la Géoplateforme veut « lon,lat »
         params = {"resource": "bdtopo-osrm", "start": ll(etapes[0]), "end": ll(etapes[-1]),
                   "profile": "pedestrian" if profil == "pied" else "car", "optimization": "shortest" if plus_court else "fastest",
@@ -313,6 +411,27 @@ class Carte:
 
     async def fermer(self) -> None:
         await self.http.aclose()
+
+
+def decoder_polyline(texte: str, precision: int = 6) -> list[tuple[float, float]]:
+    """Décode une polyligne encodée (format Google, précision 6 chez Valhalla) en [(lat, lon), …]."""
+    points, index, lat, lon, facteur = [], 0, 0, 0, 10 ** precision
+    while index < len(texte):
+        valeurs = []
+        for _ in range(2):
+            decalage = resultat = 0
+            while True:
+                b = ord(texte[index]) - 63
+                index += 1
+                resultat |= (b & 0x1F) << decalage
+                decalage += 5
+                if b < 0x20:
+                    break
+            valeurs.append(~(resultat >> 1) if resultat & 1 else resultat >> 1)
+        lat += valeurs[0]
+        lon += valeurs[1]
+        points.append((lat / facteur, lon / facteur))
+    return points
 
 
 def _court(e: BaseException) -> str:

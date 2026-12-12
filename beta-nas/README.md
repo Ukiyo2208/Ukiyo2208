@@ -574,6 +574,8 @@ Une source qui ne répond pas est signalée sous la liste, les autres continuent
 
 | API | Rôle |
 |---|---|
+| `GET /carte/tuiles/{z}/{x}/{y}.png` | fond OpenStreetMap hébergé sur le NAS (sans jeton : données publiques) |
+| `GET /v1/carte/nas` | état des services de carte du NAS (ok, en construction…) |
 | `GET /v1/carte/config` | fonds de carte IGN, style vectoriel du Plan IGN (pour MapLibre dans l'appli iOS), sources actives |
 | `GET /v1/carte/positions` | maison, personnes (téléphones), voiture |
 | `GET /v1/carte/recherche?q=…&pres=lat,lon` | adresses, lieux, entreprises |
@@ -584,8 +586,33 @@ Une source qui ne répond pas est signalée sous la liste, les autres continuent
 
 Pour l'appli iOS : MapKit (Apple) fait la recherche d'entreprises et la navigation guidée gratuitement dans l'appli
 (`MKLocalSearch`, `MKDirections`), sans clé côté serveur ; ou MapLibre avec le style vectoriel IGN ci-dessus.
-Plus tard, tout héberger sur le NAS est possible (Valhalla pour les trajets, Photon pour la recherche, tuiles
-OpenStreetMap) : comptez plusieurs Go de données pour la France.
+
+### Bêta Map hébergée sur le NAS (profil `carte`)
+
+L'installateur le propose (« Héberger Bêta Map sur le NAS ») : fond de carte, recherche et itinéraires de **toute la
+France** calculés par le NAS à partir d'OpenStreetMap, sans passer par l'IGN. Quatre conteneurs, joints seulement
+par Bêta (aucun port ouvert) :
+
+| Conteneur | Projet libre | Rôle | Première fois |
+|---|---|---|---|
+| `beta-carte-tuiles-construction` | planetiler | construit `data/carte/tuiles/france.mbtiles` puis s'arrête | 1 à 3 h, ~10 Go le temps de la construction |
+| `beta-carte-tuiles` | tileserver-gl | dessine le fond « OpenStreetMap (NAS) » | attend les tuiles |
+| `beta-carte-itineraires` | Valhalla | trajets voiture et à pied, consignes en français | télécharge la France (~4,5 Go) puis 1 à 4 h de graphe |
+| `beta-carte-recherche` | Photon | adresses et lieux | télécharge l'index tout prêt de la France (quelques Go) |
+
+Prévoir **~35 Go libres** pendant la construction (~25 Go ensuite) et au moins 6 Go de mémoire. Les conteneurs
+téléchargent eux-mêmes les **données** (Geofabrik, index Photon), jamais de programme en plus des images Docker.
+En attendant (ou si un service s'arrête), Bêta reste sur l'IGN : la page le dit sous **Trajet** (« Sur le NAS : … »),
+et `GET /v1/carte/nas` donne l'état de chaque service. Le fond « 🏠 OpenStreetMap (NAS) » devient le fond par défaut
+(les fonds IGN restent au choix). Bornes et prix des carburants restent en ligne : ce sont des données en direct.
+
+Réglages dans `.env` (écrits par l'installateur) : `CARTE_VALHALLA_URL`, `CARTE_PHOTON_URL`, `CARTE_TUILES_URL`
+(vides = IGN), `CARTE_RAM_TUILES` (mémoire Java de planetiler, ex. `3g`), `CARTE_THREADS` (processeurs de Valhalla :
+baisser si le NAS rame). Suivre la construction : `docker logs -f beta-carte-tuiles-construction` et
+`docker logs -f beta-carte-itineraires`. Mettre la carte à jour : supprimer `data/carte/tuiles/france.mbtiles`
+(tuiles) ou le dossier `data/carte/itineraires/valhalla_tiles*` et le `.osm.pbf` (trajets), puis
+`docker compose up -d` ; Photon se met à jour seul chaque mois. Le dossier `data/carte` ne va pas dans la sauvegarde
+de la nuit : tout se reconstruit.
 
 ## Mammouth AI (dans la discussion de Bêta IA)
 

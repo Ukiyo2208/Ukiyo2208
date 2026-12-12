@@ -137,6 +137,74 @@ services:
       - TZ=${TZ:-Europe/Paris}
     restart: unless-stopped
 
+  # Bêta Map hébergée sur le NAS (COMPOSE_PROFILES=…,carte) : fond de carte, recherche et itinéraires de toute la
+  # France à partir d'OpenStreetMap, sans dépendre de l'IGN. Les données (pas de programmes) sont téléchargées par
+  # les conteneurs eux-mêmes. Prévoir ~30 Go dans data/carte et une première construction de plusieurs heures :
+  # en attendant (ou si un service s'arrête), Bêta continue avec l'IGN. Rien n'est ouvert sur le réseau : seul Bêta
+  # parle à ces services. Bornes et prix des carburants restent en ligne (données en direct).
+
+  # 1) Construit une fois les tuiles de la France (planetiler, ~1 à 3 h) puis s'arrête ; relancé, il voit qu'elles
+  #    existent et s'arrête aussitôt. Pour les refaire (données plus récentes) : supprimer data/carte/tuiles/france.mbtiles.
+  carte-tuiles-construction:
+    profiles: ["carte"]
+    image: ghcr.io/onthegomap/planetiler:latest
+    container_name: beta-carte-tuiles-construction
+    environment:
+      - JAVA_TOOL_OPTIONS=-Xmx${CARTE_RAM_TUILES:-3g}
+    volumes:
+      - ./data/carte/tuiles:/data
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        if [ -s /data/france.mbtiles ]; then echo "Tuiles de la France déjà construites"; exit 0; fi
+        java --enable-native-access=ALL-UNNAMED -cp @/app/jib-classpath-file com.onthegomap.planetiler.Main \
+          --area=france --download --storage=mmap --force --output=/data/construction.mbtiles \
+          && mv /data/construction.mbtiles /data/france.mbtiles && rm -rf /data/sources /data/tmp \
+          && echo "Tuiles prêtes"
+    restart: "no"
+
+  # 2) Dessine le fond de carte à partir de ces tuiles (tileserver-gl) ; attend tranquillement qu'elles existent.
+  carte-tuiles:
+    profiles: ["carte"]
+    image: maptiler/tileserver-gl:latest
+    container_name: beta-carte-tuiles
+    volumes:
+      - ./data/carte/tuiles:/data:ro
+    entrypoint: ["bash", "-c"]
+    command:
+      - |
+        while [ ! -s /data/france.mbtiles ]; do echo "En attente des tuiles (construction en cours)…"; sleep 300; done
+        exec /usr/src/app/docker-entrypoint.sh --file /data/france.mbtiles --port 8080
+    restart: unless-stopped
+
+  # 3) Itinéraires voiture et à pied, consignes en français (Valhalla). Télécharge la France (~4,5 Go) puis
+  #    construit son graphe (1 à 4 h selon le NAS) avant de répondre. CARTE_THREADS : baisser si le NAS rame.
+  carte-itineraires:
+    profiles: ["carte"]
+    image: ghcr.io/valhalla/valhalla-scripted:latest
+    container_name: beta-carte-itineraires
+    environment:
+      - tile_urls=https://download.geofabrik.de/europe/france-latest.osm.pbf
+      - server_threads=${CARTE_THREADS:-2}
+      - use_tiles_ignore_pbf=True
+      - build_elevation=False
+    volumes:
+      - ./data/carte/itineraires:/custom_files
+    restart: unless-stopped
+
+  # 4) Recherche d'adresses et de lieux (Photon) : télécharge l'index tout prêt de la France, vérifié chaque mois.
+  carte-recherche:
+    profiles: ["carte"]
+    image: rtuszik/photon-docker:latest
+    container_name: beta-carte-recherche
+    environment:
+      - REGION=fr
+      - UPDATE_STRATEGY=SEQUENTIAL # pas de double espace disque ; pendant la mise à jour, Bêta cherche via l'IGN
+      - UPDATE_INTERVAL=720h
+    volumes:
+      - ./data/carte/recherche:/photon/data
+    restart: unless-stopped
+
   # Ponts Alexa (Matter, sans skill) et HomeKit (app Maison d'Apple) : les appareils de Home Assistant choisis
   # dans Bêta home › Alexa / HomeKit, chacun sa liste. Réseau « hôte » obligatoire (découverte locale) ;
   # Alexa a aussi besoin de l'IPv6 sur le réseau. Codes et QR d'appairage : dans Bêta home.

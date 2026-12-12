@@ -174,6 +174,9 @@ PHOTOS=$(echo "$PHOTOS" | cut -c1 | tr '[:upper:]' '[:lower:]')
 MATTER=""
 demander_une_fois MATTER DEMANDE_MATTER "Installer le serveur Matter de Bêta : tes appareils Matter (Wi-Fi, Thread) pilotés sans Home Assistant ? (o/n)" "o"
 MATTER=$(echo "$MATTER" | cut -c1 | tr '[:upper:]' '[:lower:]')
+CARTE=""
+demander_une_fois CARTE DEMANDE_CARTE "Héberger Bêta Map sur le NAS (carte, recherche et itinéraires de la France, ~30 Go, construction de quelques heures) ? (o/n)" "o"
+CARTE=$(echo "$CARTE" | cut -c1 | tr '[:upper:]' '[:lower:]')
 demander_une_fois DISCORD_JETON DEMANDE_DISCORD "Jeton d'un bot Discord pour piloter Bêta et recevoir les alertes (vide = non ; voir INSTALLATION.md)" "" secret
 if [ -n "$DISCORD_JETON" ]; then
   demander DISCORD_ID "Ton identifiant Discord (Discord › Paramètres › Avancés › Mode développeur, puis clic droit sur ton nom › Copier l'identifiant)" ""
@@ -339,6 +342,27 @@ if [ "$MATTER" = o ]; then
   mkdir -p "$DEST/beta-nas/data/matter"
   ok "Serveur Matter : appareils à ajouter dans Bêta › Plus › Marques en direct › Matter"
 fi
+if [ "$CARTE" = o ]; then
+  profil_ajouter carte
+  mkdir -p "$DEST/beta-nas/data/carte/tuiles" "$DEST/beta-nas/data/carte/itineraires" "$DEST/beta-nas/data/carte/recherche"
+  # Bêta parle aux services de carte par le réseau Docker ; tant qu'ils construisent, il reste sur l'IGN
+  env_si_vide "$ENV_BETA" CARTE_VALHALLA_URL "http://carte-itineraires:8002"
+  env_si_vide "$ENV_BETA" CARTE_PHOTON_URL "http://carte-recherche:2322"
+  env_si_vide "$ENV_BETA" CARTE_TUILES_URL "http://carte-tuiles:8080"
+  # Mémoire et processeurs prêtés aux constructions, selon le NAS (modifiables dans .env)
+  RAM_GO=$(awk '/MemTotal/ {printf "%d", $2/1024/1024}' /proc/meminfo 2>/dev/null)
+  if [ "${RAM_GO:-0}" -ge 12 ]; then env_si_vide "$ENV_BETA" CARTE_RAM_TUILES 4g
+  elif [ "${RAM_GO:-0}" -ge 7 ]; then env_si_vide "$ENV_BETA" CARTE_RAM_TUILES 3g
+  else env_si_vide "$ENV_BETA" CARTE_RAM_TUILES 2g; fi
+  COEURS=$(nproc 2>/dev/null || echo 2)
+  env_si_vide "$ENV_BETA" CARTE_THREADS "$(( COEURS > 3 ? COEURS / 2 : 1 ))"
+  LIBRE_GO=$(df -Pk "$DEST/beta-nas/data/carte" 2>/dev/null | awk 'NR==2 {printf "%d", $4/1024/1024}')
+  if [ "${LIBRE_GO:-0}" -lt 35 ]; then
+    avertir "Bêta Map : seulement ${LIBRE_GO:-?} Go libres là où est installé Bêta ; il en faut ~35 pendant la construction."
+  fi
+  [ "${RAM_GO:-0}" -lt 6 ] && avertir "Bêta Map : ${RAM_GO:-?} Go de mémoire, la construction risque d'être très lente (l'IGN reste utilisé en attendant)."
+  ok "Bêta Map sur le NAS : construction lancée en fond (quelques heures) ; suivi dans Bêta Map › Trajet, ou : docker logs -f beta-carte-itineraires"
+fi
 if [ -n "$DISCORD_JETON" ]; then
   env_ecrire "$ENV_BETA" DISCORD_TOKEN "$DISCORD_JETON"
   [ -n "$DISCORD_ID" ] && env_ecrire "$ENV_BETA" DISCORD_UTILISATEURS "${DISCORD_ID//[^0-9]/}=$PRENOM"
@@ -475,6 +499,7 @@ EOF
 echo "  ${G}Bêta home${N}         http://$IP:8800/home/  (maison, musique, Plex ; Alexa et HomeKit : boutons en haut)"
 echo "  ${G}Bêta Tool${N}         http://$IP:8080        (ta boîte à outils : onglet « Bêta Tool » de la barre)"
 a_profil photos && echo "  ${G}Photos (Immich)${N}   http://$IP:2283        (crée ton compte, puis appli « Immich » sur le téléphone : sauvegarde automatique)"
+a_profil carte && echo "  ${G}Bêta Map${N}          http://$IP:8800/carte/  (hébergée sur le NAS ; IGN en attendant la fin de la construction)"
 a_profil matter && echo "  ${G}Matter${N}            http://$IP:8800/dev/  (Matter › colle le code de partage d'un appareil › Associer)"
 a_profil discord && echo "  ${G}Bot Discord${N}       tape /aide dans ton serveur Discord"
 echo "  ${G}Écran de veille${N}   http://$IP:8800/home/?veille=1&piece=$PIECE  (à ouvrir une fois sur l'écran de la tablette)"

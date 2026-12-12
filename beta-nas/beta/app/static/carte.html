@@ -131,6 +131,7 @@
       <p class="doux" style="margin:4px 0 8px;font-size:12px">Astuce : un appui long (ou clic droit) sur la carte choisit l'arrivée.</p>
       <button class="bouton" id="calculer" type="button" disabled>Calculer le trajet</button>
       <div id="trajet"></div>
+      <p class="sources" id="etat-nas" hidden></p>
     </section>
 
     <section class="vue" id="vue-bornes">
@@ -201,9 +202,9 @@
   }
   function preparerFonds() {
     const F = config.fonds;
-    for (const [id, f] of Object.entries(F)) fonds[id] = L.tileLayer(f.url, { maxZoom: f.max, maxNativeZoom: Math.min(f.max, 19), attribution: ATTRIB, opacity: f.calque ? .7 : 1 });
-    $("fonds").innerHTML = Object.entries(F).map(([id, f]) => `<button type="button" title="${e(f.nom)}" ${f.calque ? `data-calque="${id}"` : `data-fond="${id}"`}>${f.calque ? "▦" : id === "photo" ? "🛰" : "🗺"}<span class="txt"> ${e(f.nom)}</span></button>`).join("");
-    choisirFond(F[lire("betamap_fond")] && !F[lire("betamap_fond")].calque ? lire("betamap_fond") : "plan");
+    for (const [id, f] of Object.entries(F)) fonds[id] = L.tileLayer(f.url, { maxZoom: f.max, maxNativeZoom: Math.min(f.max, 19), attribution: f.attribution ? e(f.attribution) : ATTRIB, opacity: f.calque ? .7 : 1 });
+    $("fonds").innerHTML = Object.entries(F).map(([id, f]) => `<button type="button" title="${e(f.nom)}" ${f.calque ? `data-calque="${id}"` : `data-fond="${id}"`}>${f.calque ? "▦" : id === "photo" ? "🛰" : id === "osm" ? "🏠" : "🗺"}<span class="txt"> ${e(f.nom)}</span></button>`).join("");
+    choisirFond(F[lire("betamap_fond")] && !F[lire("betamap_fond")].calque ? lire("betamap_fond") : (config.fond_defaut || "plan"));
   }
   $("fonds").addEventListener("click", (ev) => {
     const f = ev.target.closest("[data-fond]"), c = ev.target.closest("[data-calque]");
@@ -262,7 +263,7 @@
       const r = await api(`/v1/carte/recherche?q=${encodeURIComponent(q)}&pres=${centre()}`);
       if ($("q").value.trim() !== q) return;
       lieux = r.resultats;
-      $("sources-recherche").textContent = `Sources : ${Object.entries(r.sources).map(([n, s]) => `${{ ign: "IGN (adresses, lieux)", google: "Google (entreprises)" }[n] || n} ${s === "ok" ? "✓" : "— " + s}`).join(" · ")}${config?.sources.google ? "" : " · ajoute GOOGLE_PLACES_KEY pour les entreprises"}`;
+      $("sources-recherche").textContent = `Sources : ${Object.entries(r.sources).map(([n, s]) => `${{ nas: "NAS (adresses, lieux)", ign: "IGN (adresses, lieux)", google: "Google (entreprises)" }[n] || n} ${s === "ok" ? "✓" : "— " + s}`).join(" · ")}${config?.sources.google ? "" : " · ajoute GOOGLE_PLACES_KEY pour les entreprises"}`;
     } catch (err) { lieux = []; $("sources-recherche").textContent = err.message; }
     afficherLieux(true);
   }
@@ -346,7 +347,7 @@
           <a class="bouton secondaire" href="${e(t.liens.google)}" target="_blank" rel="noopener">Google Maps</a>
           <a class="bouton secondaire" href="${e(t.liens.waze)}" target="_blank" rel="noopener">Waze</a></div>
         <ol class="consignes">${t.consignes.filter((c) => c.texte).slice(0, 60).map((c) => `<li><span>${e(c.texte)}</span>${c.km ? ` · ${km(c.km)}` : ""}</li>`).join("")}</ol>
-        <p class="sources">Itinéraire : ${e(t.source)}</p>`;
+        <p class="sources">Itinéraire : ${e(t.source)}${t.secours ? `<br>${e(t.secours)}` : ""}</p>`;
       $("trajet-tel").onclick = () => envoyerTelephone(arrivee, { km: t.km, minutes: t.minutes });
     } catch (err) { $("trajet").innerHTML = `<p class="message erreur">${e(err.message)}</p>`; }
   }
@@ -416,9 +417,22 @@
   $("poignee").onclick = () => $("panneau").classList.toggle("grand");
   const replier = () => { if (matchMedia("(max-width: 700px)").matches) $("panneau").classList.remove("grand"); };
 
+  // Bêta Map hébergée sur le NAS : où en sont les services (la première construction dure des heures)
+  async function etatNas() {
+    if (!config?.nas || !Object.values(config.nas).some(Boolean)) return;
+    try {
+      const n = await api("/v1/carte/nas"), N = { itineraires: "itinéraires", recherche: "recherche", tuiles: "fond de carte" };
+      const lignes = Object.entries(n).filter(([, v]) => v !== "non installé");
+      $("etat-nas").textContent = "Sur le NAS : " + lignes.map(([k, v]) => `${N[k] || k} ${v === "ok" ? "✓" : "— " + v}`).join(" · ")
+        + (lignes.every(([, v]) => v === "ok") ? "" : " (l'IGN prend le relais en attendant)");
+      $("etat-nas").hidden = false;
+    } catch (_) { /* rien à montrer */ }
+  }
+
   async function demarrer() {
     try { config = await api("/v1/carte/config"); } catch (_) { return; }
     preparerFonds();
+    etatNas();
     await chargerPositions(true);
     setInterval(() => { if (!document.hidden) chargerPositions(); }, 30000);
   }

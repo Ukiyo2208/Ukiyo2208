@@ -1176,7 +1176,8 @@ async def page_home():
 def _carte() -> carte_.Carte:
     if "carte" not in etat:
         s: cfg.Settings = etat["settings"]
-        etat["carte"] = carte_.Carte(s.google_places_key, s.openchargemap_key)
+        etat["carte"] = carte_.Carte(s.google_places_key, s.openchargemap_key, valhalla=s.carte_valhalla_url,
+                                     photon=s.carte_photon_url, tuiles=s.carte_tuiles_url)
     return etat["carte"]
 
 
@@ -1194,6 +1195,25 @@ async def page_carte_sans_barre():
 @app.get("/carte/", include_in_schema=False)
 async def page_carte():
     return HTMLResponse((STATIQUE / "carte.html").read_text(encoding="utf-8"))
+
+
+@app.get("/carte/tuiles/{z}/{x}/{y}.png", include_in_schema=False)
+async def carte_tuile(z: int, x: int, y: int):
+    """Fond OpenStreetMap hébergé sur le NAS. Sans jeton (des images <img> ne peuvent pas en envoyer) :
+    ce ne sont que des données publiques d'OpenStreetMap, rien de la maison."""
+    try:
+        contenu = await _carte().tuile(z, x, y)
+    except carte_.ErreurCarte as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=502, detail="Fond de carte du NAS injoignable (en construction ?)") from e
+    return Response(contenu, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/v1/carte/nas", dependencies=[Depends(verifier_jeton)])
+async def carte_nas():
+    """Les services de carte hébergés sur le NAS répondent-ils ?"""
+    return await _carte().etat_nas()
 
 
 @app.get("/v1/carte/config", dependencies=[Depends(verifier_jeton)])
