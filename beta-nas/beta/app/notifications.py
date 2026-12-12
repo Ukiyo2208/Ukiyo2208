@@ -65,7 +65,7 @@ def type_de(destination: str) -> str:
 def requete(destination: str, titre: str, message: str, lien: str = "", boutons: list[dict] | None = None,
             etiquette: str = "", camera: str = "", ouvrir: dict | None = None) -> urllib.request.Request:
     """La requête HTTP à envoyer pour une destination (séparée de l'envoi pour être testée).
-    boutons : [{"id", "titre"}] : boutons d'action dans l'appli Home Assistant et sur le bot Discord ; la réponse
+    boutons : [{"id", "titre"}] (ou {"titre", "lien"} : ouvre un lien dans l'appli Home Assistant) : boutons d'action dans l'appli Home Assistant et sur le bot Discord ; la réponse
     revient à Bêta (événement mobile_app_notification_action, ou POST /v1/bouton par le bot).
     ouvrir : {"ios": "shortcuts://…", "android_app": "app://paquet"} : toucher la notification de l'appli Home
     Assistant lance le raccourci iPhone ou ouvre l'appli Android (alarme, voiture : rien n'est commandé par Bêta)."""
@@ -84,7 +84,8 @@ def requete(destination: str, titre: str, message: str, lien: str = "", boutons:
             d = {k: v for k, v in d.items() if v}
             corps["data"] = d
         if boutons:
-            corps.setdefault("data", {})["actions"] = [{"action": b["id"], "title": b["titre"]} for b in boutons]
+            corps.setdefault("data", {})["actions"] = [{"action": "URI", "title": b["titre"], "uri": b["lien"]} if b.get("lien")  # ouvre un lien
+                                                     else {"action": b["id"], "title": b["titre"]} for b in boutons]
         if etiquette:
             corps.setdefault("data", {})["tag"] = etiquette  # une nouvelle notification remplace l'ancienne
         if camera:
@@ -94,6 +95,7 @@ def requete(destination: str, titre: str, message: str, lien: str = "", boutons:
         texte = f"**{titre}**\n{message}" + (f"\n{lien}" if lien else "")
         return _json(destination, {"content": texte[:1900], "username": "Bêta"})
     if genre == "discord_bot":
+        boutons = [b for b in boutons or [] if b.get("id")]  # les boutons-liens restent dans l'appli Home Assistant
         url = os.environ.get("DISCORD_BOT_URL", "http://discord:8803").rstrip("/") + "/notifier"
         return _json(url, {"titre": titre, "message": message, "lien": lien, **({"boutons": boutons} if boutons else {}),
                            **({"camera": camera} if camera else {})},

@@ -75,6 +75,8 @@ class Settings:
     anthropic_api_key: str = ""
     ocpp_port: int = 9100  # serveur OCPP de Bêta pour la borne (0 = arrêté)
     mammouth_api_key: str = ""  # Mammouth AI (onglet de Bêta home) ; sinon la clé collée dans la page
+    google_places_key: str = ""  # Bêta Map : entreprises et disponibilité des bornes (Google Places, facultatif)
+    openchargemap_key: str = ""  # Bêta Map : bornes d'Open Charge Map (facultatif)
     claude_model: str = "claude-opus-5-5"
 
     langue: str = "fr"
@@ -188,6 +190,8 @@ def charger(chemin_config: str | None = None) -> Settings:
         ollama_model=_env("OLLAMA_MODEL", Settings.ollama_model),
         anthropic_api_key=_env("ANTHROPIC_API_KEY"),
         mammouth_api_key=_env("MAMMOUTH_API_KEY"),
+        google_places_key=_env("GOOGLE_PLACES_KEY"),
+        openchargemap_key=_env("OPENCHARGEMAP_KEY"),
         ocpp_port=int(_env("OCPP_PORT", "9100") or 0),
         claude_model=_env("CLAUDE_MODEL", Settings.claude_model),
         presence_url=_env("PRESENCE_URL", Settings.presence_url).rstrip("/"),

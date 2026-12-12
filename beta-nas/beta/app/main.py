@@ -32,7 +32,7 @@ from . import alertes as alertes_, android as android_, borne as borne_, command
 from . import resume as resume_
 from . import tarifs as tarifs_
 from . import pilotage as pilotage_
-from . import aiguillage, direct as direct_, mammouth as mammouth_, ocpp_serveur
+from . import aiguillage, carte as carte_, direct as direct_, mammouth as mammouth_, ocpp_serveur
 from . import plex as plex_
 from . import stats as st
 from .homeassistant import HomeAssistant, attributs_utiles
@@ -95,6 +95,8 @@ async def lifespan(app: FastAPI):
         await etat["direct"].fermer()
     if "mammouth" in etat:
         await etat["mammouth"].fermer()
+    if "carte" in etat:
+        await etat["carte"].fermer()
 
 
 STATIQUE = Path(__file__).parent / "static"
@@ -1167,6 +1169,112 @@ async def page_home_sans_barre():
 @app.get("/home/", include_in_schema=False)
 async def page_home():
     return HTMLResponse((STATIQUE / "home.html").read_text(encoding="utf-8"))
+
+
+# ---------------------------------------------------------------- Bêta Map (/carte/) : carte IGN, recherche, trajets, bornes, carburants
+
+def _carte() -> carte_.Carte:
+    if "carte" not in etat:
+        s: cfg.Settings = etat["settings"]
+        etat["carte"] = carte_.Carte(s.google_places_key, s.openchargemap_key)
+    return etat["carte"]
+
+
+def _erreur_carte(e: Exception) -> HTTPException:
+    if isinstance(e, carte_.ErreurCarte):
+        return HTTPException(status_code=400 if "Position" in str(e) or "étape" in str(e) or "départ" in str(e) else 502, detail=str(e))
+    return HTTPException(status_code=502, detail=f"Service de carte injoignable : {type(e).__name__}")
+
+
+@app.get("/carte", include_in_schema=False)
+async def page_carte_sans_barre():
+    return RedirectResponse("/carte/")
+
+
+@app.get("/carte/", include_in_schema=False)
+async def page_carte():
+    return HTMLResponse((STATIQUE / "carte.html").read_text(encoding="utf-8"))
+
+
+@app.get("/v1/carte/config", dependencies=[Depends(verifier_jeton)])
+async def carte_config():
+    """Fonds de carte (IGN), style vectoriel pour l'appli iOS, et quelles sources sont actives."""
+    return _carte().config()
+
+
+@app.get("/v1/carte/positions", dependencies=[Depends(verifier_jeton)])
+async def carte_positions():
+    """La maison, les téléphones (personnes de Home Assistant) et la voiture, quand leur position est connue."""
+    d = await _maison_brute()
+    points = []
+    if (dom := d.get("domicile")) and dom.get("lat") is not None:
+        points.append({"type": "maison", "nom": "Maison", "lat": dom["lat"], "lon": dom["lon"]})
+    for p in d.get("personnes", []):
+        if p.get("lat") is not None:
+            points.append({"type": "personne", "id": p["id"], "nom": p["nom"], "lat": p["lat"], "lon": p["lon"],
+                           "etat": p.get("etat"), "precision": p.get("precision")})
+    v = maison.voiture(d.get("voiture", []), etat["settings"].voiture_nom)
+    pos = ((v or {}).get("champs") or {}).get("position") or {}
+    if pos.get("lat") is not None:
+        points.append({"type": "voiture", "nom": v["nom"], "lat": pos["lat"], "lon": pos["lon"]})
+    return {"points": points}
+
+
+@app.get("/v1/carte/recherche", dependencies=[Depends(verifier_jeton)])
+async def carte_recherche(q: str, pres: str | None = None):
+    try:
+        return await _carte().rechercher(q, carte_.point(pres) if pres else None)
+    except (carte_.ErreurCarte, httpx.HTTPError, ValueError) as e:
+        raise _erreur_carte(e) from e
+
+
+@app.get("/v1/carte/itineraire", dependencies=[Depends(verifier_jeton)])
+async def carte_itineraire(de: str, a: str, via: str = "", profil: str = "voiture", plus_court: bool = False):
+    """de, a : « lat,lon » ; via : « lat,lon;lat,lon » ; profil : voiture ou pied."""
+    try:
+        etapes = [carte_.point(de)] + [carte_.point(x) for x in via.split(";") if x.strip()] + [carte_.point(a)]
+        return await _carte().itineraire(etapes, "pied" if profil == "pied" else "voiture", plus_court)
+    except (carte_.ErreurCarte, httpx.HTTPError, ValueError) as e:
+        raise _erreur_carte(e) from e
+
+
+@app.get("/v1/carte/bornes", dependencies=[Depends(verifier_jeton)])
+async def carte_bornes(pres: str, rayon: float = 5):
+    try:
+        return await _carte().bornes(carte_.point(pres), rayon)
+    except carte_.ErreurCarte as e:
+        raise _erreur_carte(e) from e
+
+
+@app.get("/v1/carte/carburants", dependencies=[Depends(verifier_jeton)])
+async def carte_carburants(pres: str, rayon: float = 5, carburant: str = ""):
+    try:
+        return await _carte().carburants(carte_.point(pres), rayon, carburant if carburant in carte_.CARBURANTS_NOMS else "")
+    except carte_.ErreurCarte as e:
+        raise _erreur_carte(e) from e
+
+
+class EnvoiTrajet(BaseModel):
+    nom: str = ""
+    lat: float
+    lon: float
+    km: float | None = None
+    minutes: float | None = None
+
+
+@app.post("/v1/carte/envoyer", dependencies=[Depends(verifier_jeton)])
+async def carte_envoyer(demande: EnvoiTrajet):
+    """Envoie la destination au téléphone (notification Bêta) : un toucher ouvre Plans, Google Maps ou Waze."""
+    if not (-90 <= demande.lat <= 90 and -180 <= demande.lon <= 180):
+        raise HTTPException(status_code=400, detail="Position hors de la Terre")
+    if not notifications.destinations():
+        raise HTTPException(status_code=409, detail="Aucune destination de notification (NOTIFICATIONS dans .env)")
+    liens = carte_.liens_navigation(demande.lat, demande.lon, demande.nom[:80])
+    duree = f" · {round(demande.minutes)} min" if demande.minutes else ""
+    km = f" · {demande.km:.1f} km".replace(".", ",") if demande.km else ""
+    notifications.envoyer(f"🧭 {demande.nom[:80] or 'Destination'}", f"Trajet prêt{km}{duree}. Touche pour lancer le GPS.", lien=liens["google"],
+                          boutons=[{"titre": "Plans (Apple)", "lien": liens["apple"]}, {"titre": "Waze", "lien": liens["waze"]}])
+    return {"ok": True, "liens": liens}
 
 
 @app.get("/media", include_in_schema=False)

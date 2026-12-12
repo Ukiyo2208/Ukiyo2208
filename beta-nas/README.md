@@ -202,8 +202,9 @@ enregistrées : seules les empreintes des visages enregistrés sont gardées (`d
 ## Le site : `http://IP_DU_NAS:8800`
 
 Quatre sections en haut de chaque page (`static/nav.js`, en bas de l'écran sur téléphone) : **Bêta Home** (`/home/`),
-**Bêta IA** (`/`), **Bêta Média** (`/media/` : Plex, radios, enceintes) et **Bêta Tool** (port 8080), plus un menu
-**Plus** (Papiers du NAS, Marques en direct, Tableau de bord, réglages de Bêta Tool).
+**Bêta IA** (`/`), **Bêta Map** (`/carte/`), **Bêta Média** (`/media/` : Plex, radios, enceintes) et **Bêta Tool** (port 8080),
+plus un menu **Plus** (Papiers du NAS, Marques en direct, Tableau de bord, réglages de Bêta Tool). Le mode dev (marques en
+direct, `/dev/`) est aussi dans Bêta Home › ⋯ Options.
 
 ### Bêta IA : `http://IP_DU_NAS:8800`
 
@@ -550,6 +551,41 @@ partage. Thread : un routeur de bordure (HomePod, Apple TV, Nest Hub…) doit re
 `data/matter` contient la « fabric » (les clés des appareils) : elle part dans la sauvegarde de la nuit, ne la supprime pas.
 Pour l'installer plus tard : `COMPOSE_PROFILES=…,matter`, `MATTER_URL=ws://host.docker.internal:5580/ws` et
 `MATTER_IP_DOCKER=` (adresse de `docker0`, `ip -4 addr show docker0`) dans `.env`, puis `docker compose up -d`.
+
+## Bêta Map : `http://IP_DU_NAS:8800/carte/`
+
+Carte plein écran (Leaflet, inclus) sur les **fonds de l'IGN** (Géoplateforme, sans clé) : Plan IGN, photos aériennes,
+calque cadastre. Dessus : la maison, les téléphones (personnes de Home Assistant) et la voiture, mis à jour toutes les
+30 s, et « 📍 Ma position » (le navigateur demande l'accord). Le panneau (en bas sur téléphone) a quatre onglets :
+
+- **Lieux** : adresses et lieux (Base Adresse Nationale et points d'intérêt de l'IGN) ; avec `GOOGLE_PLACES_KEY`,
+  aussi les entreprises et commerces (note, ouvert ou fermé, téléphone, site) ;
+- **Trajet** : départ (ma position, maison, un téléphone, la voiture), arrivée (un résultat, ou appui long sur la carte),
+  voiture ou à pied, rapide ou court ; itinéraire de l'IGN (graphe BD TOPO), durée, distance et consignes.
+  **Envoyer au téléphone** : une notification Bêta qui ouvre Google Maps (boutons Plans et Waze dans l'appli Home
+  Assistant) ; ou les liens Plans, Google Maps, Waze directement ;
+- **Bornes** : fichier national des bornes (IRVE, data.gouv) autour du centre de la carte, puissance et prises ; avec
+  `GOOGLE_PLACES_KEY`, le nombre de **points libres en direct** ; avec `OPENCHARGEMAP_KEY`, les bornes d'Open Charge Map ;
+- **Essence** : prix officiels des stations (prix-carburants.gouv.fr, toutes les 10 min), du moins cher au plus cher,
+  ruptures et automates 24 h/24.
+
+Tout passe par Bêta (`/v1/carte/…`) : les clés restent sur le NAS et la future appli iOS utilisera les mêmes routes.
+Une source qui ne répond pas est signalée sous la liste, les autres continuent.
+
+| API | Rôle |
+|---|---|
+| `GET /v1/carte/config` | fonds de carte IGN, style vectoriel du Plan IGN (pour MapLibre dans l'appli iOS), sources actives |
+| `GET /v1/carte/positions` | maison, personnes (téléphones), voiture |
+| `GET /v1/carte/recherche?q=…&pres=lat,lon` | adresses, lieux, entreprises |
+| `GET /v1/carte/itineraire?de=lat,lon&a=lat,lon&via=lat,lon;…&profil=voiture\|pied&plus_court=0` | trajet (GeoJSON), km, minutes, consignes, liens GPS |
+| `GET /v1/carte/bornes?pres=lat,lon&rayon=5` | bornes, puissance, prises, points libres (Google) |
+| `GET /v1/carte/carburants?pres=lat,lon&rayon=5&carburant=gazole` | stations et prix (gazole, e10, sp95, sp98, e85, gplc) |
+| `POST /v1/carte/envoyer` | `{"nom", "lat", "lon", "km", "minutes"}` : la destination en notification sur le téléphone |
+
+Pour l'appli iOS : MapKit (Apple) fait la recherche d'entreprises et la navigation guidée gratuitement dans l'appli
+(`MKLocalSearch`, `MKDirections`), sans clé côté serveur ; ou MapLibre avec le style vectoriel IGN ci-dessus.
+Plus tard, tout héberger sur le NAS est possible (Valhalla pour les trajets, Photon pour la recherche, tuiles
+OpenStreetMap) : comptez plusieurs Go de données pour la France.
 
 ## Mammouth AI (dans la discussion de Bêta IA)
 

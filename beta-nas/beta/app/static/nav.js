@@ -1,5 +1,5 @@
 /* Barre commune du site de Bêta (http://IP_DU_NAS:8800), sur chaque page :
-   - les onglets Bêta Home (/home/) · Bêta IA (/) · Bêta Média (/media/ : Plex, musique) · Bêta Tool (port 8080) · Plus
+   - les onglets Bêta Home (/home/) · Bêta IA (/) · Bêta Map (/carte/) · Bêta Média (/media/ : Plex, musique) · Bêta Tool (port 8080) · Plus
      (Papiers du NAS, Marques en direct, Tableau de bord, réglages) : en haut sur ordinateur, en bas de l'écran sur téléphone ;
    - le style commun (static/beta.css) s'il manque ;
    - le fond d'écran « Japon » (static/fonds/), le même partout, rendu comme dans Bêta Tool : il suit l'heure
@@ -9,7 +9,7 @@
 (function () {
   if (document.querySelector("nav.beta-sections")) return;
   const chemin = location.pathname;
-  const actif = chemin.startsWith("/home") ? "home" : chemin.startsWith("/media") ? "media"
+  const actif = chemin.startsWith("/home") ? "home" : chemin.startsWith("/media") ? "media" : chemin.startsWith("/carte") ? "carte"
     : chemin.startsWith("/dev") || chemin.startsWith("/tableau") || chemin.startsWith("/tri") ? "plus" : "ia";
   const ico = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const outil = `${location.protocol}//${location.hostname}:8080`;
@@ -17,6 +17,7 @@
   const SECTIONS = [
     ["home", "/home/", "Bêta Home", "Home", ico('<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M9 21v-6h6v6"/>')],
     ["ia", "/", "Bêta IA", "IA", ico('<path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a2 2 0 0 0-3-1zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1"/>')],
+    ["carte", "/carte/", "Bêta Map", "Map", ico('<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>')],
     ["media", "/media/", "Bêta Média", "Média", ico('<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M10 9l5 2-5 2zM8 21h8"/>')],
     ["tool", `${outil}/`, "Bêta Tool", "Tool", ico('<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>')],
   ];

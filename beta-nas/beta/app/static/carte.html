@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#030816">
+<title>Bêta Map</title>
+<link rel="icon" href="/static/favicon.png">
+<link rel="stylesheet" href="/static/beta.css">
+<link rel="stylesheet" href="/static/home/leaflet/leaflet.css">
+<style>
+  /* Bêta Map : carte plein écran (fonds IGN), panneau flottant à gauche (en bas sur téléphone) */
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body { margin: 0; overflow: hidden; }
+  .doux { color: var(--doux); font-size: 13px; }
+  #carte { position: fixed; inset: 0; z-index: 1; background: #0b1236; }
+  .leaflet-container { font: inherit; background: #0b1236; }
+  .leaflet-control-attribution { background: rgba(5, 10, 35, .7) !important; color: var(--doux) !important; font-size: 10px; }
+  .leaflet-control-attribution a { color: var(--cyan) !important; }
+  .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: rgba(12, 20, 60, .96); color: var(--texte); border: 1px solid var(--bord-fort); }
+  .leaflet-popup-content { margin: 12px 14px; font-size: 13px; }
+  .leaflet-popup-content b { font-size: 14px; }
+  .leaflet-container a.leaflet-popup-close-button { color: var(--doux); }
+
+  /* Panneau */
+  .panneau { position: fixed; z-index: 12; top: 72px; left: 14px; bottom: 14px; width: 380px; display: flex; flex-direction: column;
+             background: var(--verre-nav); border: 1px solid var(--bord); border-radius: 22px; backdrop-filter: var(--flou); -webkit-backdrop-filter: var(--flou);
+             box-shadow: var(--ombre); overflow: hidden; }
+  .tete { padding: 12px 12px 8px; display: grid; gap: 10px; }
+  .recherche { display: flex; align-items: center; gap: 8px; background: rgba(0, 0, 0, .28); border: 1px solid var(--bord); border-radius: 14px; padding: 4px 6px 4px 12px; }
+  .recherche:focus-within { border-color: var(--bord-fort); box-shadow: 0 0 0 3px rgba(47, 139, 255, .15); }
+  .recherche input { flex: 1; min-width: 0; border: 0; background: none; outline: none; color: var(--texte); font: inherit; font-size: 15px; padding: 8px 0; }
+  .recherche svg { width: 18px; height: 18px; color: var(--doux); flex: none; }
+  .rond { border: 0; background: none; color: var(--doux); width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; cursor: pointer; flex: none; }
+  .rond:hover { color: #fff; background: rgba(255, 255, 255, .07); }
+  .onglets { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: rgba(0, 0, 0, .25); border: 1px solid var(--bord); }
+  .onglets button { flex: 1; border: 0; background: none; color: var(--doux); padding: 7px 4px; border-radius: 999px; font: 600 12.5px/1 var(--police); cursor: pointer; white-space: nowrap; }
+  .onglets button[aria-selected=true] { background: var(--degrade); color: #fff; box-shadow: var(--lueur); }
+  .corps { flex: 1; overflow-y: auto; padding: 4px 12px 14px; }
+  .vue { display: none; } .vue.active { display: block; }
+  .ligne { display: flex; gap: 8px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+  .ligne > label { flex: 1; min-width: 120px; display: grid; gap: 4px; font-size: 12px; color: var(--doux); }
+  select, .champ { background: rgba(0, 0, 0, .28); border: 1px solid var(--bord); border-radius: 10px; padding: 8px 10px; color: var(--texte); font: inherit; font-size: 14px; min-width: 0; }
+  select option { background: #10155a; }
+  .segment { display: inline-flex; padding: 3px; border-radius: 999px; border: 1px solid var(--bord); background: rgba(0, 0, 0, .25); }
+  .segment button { border: 0; background: none; color: var(--doux); padding: 5px 12px; border-radius: 999px; font: 600 12.5px/1.2 var(--police); cursor: pointer; }
+  .segment button.actif { background: var(--degrade); color: #fff; }
+  .bouton { border: 0; border-radius: 12px; padding: 9px 14px; background: var(--degrade); color: #fff; font: 600 13.5px/1.2 var(--police); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; text-decoration: none; }
+  .bouton.secondaire { background: rgba(255, 255, 255, .07); border: 1px solid var(--bord); color: var(--texte); }
+  .bouton:disabled { opacity: .5; cursor: default; }
+  .liste { display: grid; gap: 6px; margin-top: 8px; }
+  .item { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 10px; align-items: center; text-align: left; padding: 9px 10px; border-radius: 14px;
+          border: 1px solid transparent; background: rgba(255, 255, 255, .04); color: inherit; cursor: pointer; font: inherit; width: 100%; }
+  .item:hover, .item.actif { border-color: var(--bord-fort); background: rgba(47, 139, 255, .12); }
+  .item .ico { grid-row: span 2; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: rgba(255, 255, 255, .08); font-size: 17px; }
+  .item b { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item small { color: var(--doux); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; grid-column: 2; }
+  .item .droite { grid-row: span 2; text-align: right; font-size: 12px; color: var(--doux); }
+  .item .droite strong { display: block; font-size: 15px; color: var(--texte); }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: rgba(255, 255, 255, .1); color: var(--doux); }
+  .badge.ok { background: rgba(61, 220, 132, .2); color: var(--vert); } .badge.non { background: rgba(255, 107, 122, .2); color: #ffb3bc; } .badge.moyen { background: rgba(255, 211, 77, .2); color: var(--jaune); }
+  .resume-trajet { display: flex; align-items: baseline; gap: 10px; margin: 12px 0 6px; }
+  .resume-trajet strong { font-size: 26px; background: var(--degrade); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .consignes { margin: 8px 0 0; padding-left: 20px; font-size: 13px; color: var(--doux); display: grid; gap: 4px; }
+  .consignes li span { color: var(--texte); }
+  .sources { margin-top: 10px; font-size: 11.5px; color: var(--doux); }
+  .message { font-size: 13px; color: var(--doux); margin-top: 8px; } .message.erreur { color: #ffb3bc; } .message.bien { color: var(--vert); }
+
+  /* Commandes de la carte (en haut à droite) */
+  .commandes { position: fixed; z-index: 10; top: 72px; right: 14px; display: grid; gap: 8px; justify-items: end; }
+  .commandes .groupe { display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: 14px; background: var(--verre-nav); border: 1px solid var(--bord);
+                       backdrop-filter: var(--flou); -webkit-backdrop-filter: var(--flou); box-shadow: var(--ombre); }
+  .commandes .groupe button { border: 0; background: none; color: var(--texte); padding: 7px 10px; border-radius: 10px; font: 600 12.5px/1.2 var(--police); cursor: pointer; text-align: left; display: flex; gap: 6px; align-items: center; }
+  .commandes .groupe button.actif { background: rgba(47, 139, 255, .25); color: #fff; }
+  .commandes .groupe button:hover { background: rgba(255, 255, 255, .08); }
+
+  /* Repères */
+  .repere { display: grid; place-items: center; border-radius: 50%; color: #fff; font: 700 13px/1 var(--police); border: 2px solid #fff; box-shadow: 0 3px 10px rgba(0, 0, 0, .5); }
+  .repere.maison { background: var(--degrade); font-size: 16px; } .repere.personne { background: linear-gradient(135deg, #b06bff, #ff5fa2); }
+  .repere.voiture { background: linear-gradient(135deg, #4fd1ff, #2f8bff); font-size: 15px; } .repere.moi { background: #2f8bff; box-shadow: 0 0 0 6px rgba(47, 139, 255, .3); }
+  .repere.lieu { background: #ff5f6d; font-size: 14px; } .repere.borne { background: #6f7fb8; font-size: 14px; } .repere.borne.ok { background: #1fa463; } .repere.borne.non { background: #c0394b; }
+  .prix-repere { padding: 3px 7px; border-radius: 9px; background: rgba(12, 20, 60, .95); border: 1px solid var(--jaune); color: #fff; font: 700 12px/1 var(--police); white-space: nowrap; box-shadow: 0 3px 8px rgba(0, 0, 0, .5); }
+  .prix-repere.meilleur { background: #1fa463; border-color: #fff; }
+
+  /* Téléphone : le panneau devient une feuille en bas, qu'on agrandit en touchant la poignée */
+  @media (max-width: 700px) {
+    .panneau { top: auto; left: 0; right: 0; bottom: var(--barre-bas); width: auto; max-height: 46vh; border-radius: 22px 22px 0 0; border-width: 1px 0 0; }
+    .panneau.grand { max-height: calc(100dvh - var(--barre-bas) - 70px); }
+    .poignee { display: block !important; width: 44px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .25); margin: 8px auto 0; border: 0; cursor: pointer; }
+    .commandes { top: 12px; right: 10px; } .commandes .txt { display: none; } .commandes .groupe button { font-size: 17px; padding: 7px 9px; justify-content: center; }
+    .onglets button { font-size: 12px; }
+  }
+  .poignee { display: none; }
+  .connexion { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: rgba(3, 8, 25, .8); }
+  .connexion form { display: grid; gap: 10px; padding: 24px; border-radius: 18px; background: var(--verre-fort); border: 1px solid var(--bord); width: min(360px, 90vw); }
+</style>
+</head>
+<body>
+<div id="carte" role="application" aria-label="Carte"></div>
+
+<aside class="panneau" id="panneau">
+  <button class="poignee" id="poignee" type="button" aria-label="Agrandir le panneau"></button>
+  <div class="tete">
+    <form class="recherche" id="form-recherche" role="search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+      <input id="q" placeholder="Adresse, lieu, entreprise…" autocomplete="off" aria-label="Rechercher">
+      <button class="rond" type="button" id="effacer" aria-label="Effacer" hidden>✕</button>
+    </form>
+    <nav class="onglets" role="tablist">
+      <button role="tab" data-vue="recherche" aria-selected="true">🔎 Lieux</button>
+      <button role="tab" data-vue="trajet" aria-selected="false">🧭 Trajet</button>
+      <button role="tab" data-vue="bornes" aria-selected="false">⚡ Bornes</button>
+      <button role="tab" data-vue="carburants" aria-selected="false">⛽ Essence</button>
+    </nav>
+  </div>
+  <div class="corps">
+    <section class="vue active" id="vue-recherche">
+      <div class="liste" id="resultats"></div>
+      <div id="proches"></div>
+      <p class="sources" id="sources-recherche"></p>
+    </section>
+
+    <section class="vue" id="vue-trajet">
+      <div class="ligne"><label>Départ<select id="depart"></select></label></div>
+      <div class="ligne"><label>Arrivée<input class="champ" id="arrivee-nom" placeholder="Choisis un lieu (recherche, carte)" readonly></label></div>
+      <div class="ligne">
+        <span class="segment" id="profil"><button type="button" data-profil="voiture" class="actif">🚗 Voiture</button><button type="button" data-profil="pied">🚶 À pied</button></span>
+        <span class="segment" id="optim"><button type="button" data-court="0" class="actif">Rapide</button><button type="button" data-court="1">Court</button></span>
+      </div>
+      <p class="doux" style="margin:4px 0 8px;font-size:12px">Astuce : un appui long (ou clic droit) sur la carte choisit l'arrivée.</p>
+      <button class="bouton" id="calculer" type="button" disabled>Calculer le trajet</button>
+      <div id="trajet"></div>
+    </section>
+
+    <section class="vue" id="vue-bornes">
+      <div class="ligne">
+        <label>Rayon<select id="rayon-bornes"><option value="2">2 km</option><option value="5" selected>5 km</option><option value="10">10 km</option><option value="20">20 km</option></select></label>
+        <label>Puissance<select id="kw-bornes"><option value="0">Toutes</option><option value="22">22 kW et +</option><option value="50">Rapides (50 kW +)</option><option value="150">Ultra (150 kW +)</option></select></label>
+      </div>
+      <button class="bouton" id="chercher-bornes" type="button">Bornes autour du centre de la carte</button>
+      <div class="liste" id="liste-bornes"></div>
+      <p class="sources" id="sources-bornes"></p>
+    </section>
+
+    <section class="vue" id="vue-carburants">
+      <div class="ligne">
+        <label>Carburant<select id="carburant"><option value="gazole">Gazole</option><option value="e10">SP95-E10</option><option value="sp98">SP98</option><option value="sp95">SP95</option><option value="e85">E85</option><option value="gplc">GPLc</option></select></label>
+        <label>Rayon<select id="rayon-carb"><option value="3">3 km</option><option value="5" selected>5 km</option><option value="10">10 km</option><option value="20">20 km</option></select></label>
+      </div>
+      <button class="bouton" id="chercher-carb" type="button">Stations autour du centre de la carte</button>
+      <div class="liste" id="liste-carb"></div>
+      <p class="sources">Prix officiels (prix-carburants.gouv.fr), mis à jour toutes les 10 minutes.</p>
+    </section>
+  </div>
+</aside>
+
+<div class="commandes">
+  <div class="groupe" id="fonds" aria-label="Fond de carte"></div>
+  <div class="groupe">
+    <button type="button" id="ma-position" title="Ma position">📍<span class="txt"> Ma position</span></button>
+    <button type="button" id="voir-maison" title="Maison">🏠<span class="txt"> Maison</span></button>
+    <button type="button" id="voir-famille" title="Tout le monde">👪<span class="txt"> Tout le monde</span></button>
+  </div>
+</div>
+
+<div class="connexion" id="connexion" hidden>
+  <form id="form-connexion"><b>Bêta Map</b><span class="doux">Hors de la maison : colle ton jeton (BETA_TOKEN).</span>
+    <input class="champ" id="jeton" type="password" autocomplete="off" placeholder="BETA_TOKEN"><button class="bouton">Entrer</button></form>
+</div>
+
+<script src="/static/home/leaflet/leaflet.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const e = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const lire = (k) => { try { return localStorage.getItem(k) ?? sessionStorage.getItem(k); } catch (_) { return null; } };
+  const ecrire = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
+  let jeton = lire("beta_jeton") || "";
+  async function api(chemin, options = {}) {
+    const r = await fetch(chemin, { ...options, headers: { "Content-Type": "application/json", ...(jeton ? { Authorization: `Bearer ${jeton}` } : {}) } });
+    if (r.status === 401) { $("connexion").hidden = false; throw new Error("401"); }
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `erreur ${r.status}`);
+    return r.json();
+  }
+  $("form-connexion").addEventListener("submit", (ev) => { ev.preventDefault(); jeton = $("jeton").value.trim(); ecrire("beta_jeton", jeton); $("connexion").hidden = true; demarrer(); });
+  const km = (v) => v == null ? "" : v < 1 ? `${Math.round(v * 1000)} m` : `${v.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} km`;
+  const duree = (min) => min == null ? "" : min < 60 ? `${Math.round(min)} min` : `${Math.floor(min / 60)} h ${String(Math.round(min % 60)).padStart(2, "0")}`;
+  const euro = (v) => `${v.toLocaleString("fr-FR", { minimumFractionDigits: 3, maximumFractionDigits: 3 })} €`;
+
+  // ---------------------------------------------------------------- carte et fonds IGN
+  const carte = L.map("carte", { zoomControl: false, attributionControl: true }).setView(
+    JSON.parse(lire("betamap_vue") || "null")?.c || [46.6, 2.4], JSON.parse(lire("betamap_vue") || "null")?.z || 6);
+  L.control.zoom({ position: "bottomright" }).addTo(carte);
+  carte.on("moveend", () => ecrire("betamap_vue", JSON.stringify({ c: carte.getCenter(), z: carte.getZoom() })));
+  let fonds = {}, fondActif = null, calque = null, config = null;
+  const ATTRIB = '© <a href="https://www.ign.fr" target="_blank" rel="noopener">IGN</a> Géoplateforme';
+  function choisirFond(id) {
+    if (fondActif) carte.removeLayer(fondActif);
+    fondActif = fonds[id].addTo(carte); fondActif.bringToBack(); ecrire("betamap_fond", id);
+    document.querySelectorAll("#fonds [data-fond]").forEach((b) => b.classList.toggle("actif", b.dataset.fond === id));
+  }
+  function preparerFonds() {
+    const F = config.fonds;
+    for (const [id, f] of Object.entries(F)) fonds[id] = L.tileLayer(f.url, { maxZoom: f.max, maxNativeZoom: Math.min(f.max, 19), attribution: ATTRIB, opacity: f.calque ? .7 : 1 });
+    $("fonds").innerHTML = Object.entries(F).map(([id, f]) => `<button type="button" title="${e(f.nom)}" ${f.calque ? `data-calque="${id}"` : `data-fond="${id}"`}>${f.calque ? "▦" : id === "photo" ? "🛰" : "🗺"}<span class="txt"> ${e(f.nom)}</span></button>`).join("");
+    choisirFond(F[lire("betamap_fond")] && !F[lire("betamap_fond")].calque ? lire("betamap_fond") : "plan");
+  }
+  $("fonds").addEventListener("click", (ev) => {
+    const f = ev.target.closest("[data-fond]"), c = ev.target.closest("[data-calque]");
+    if (f) choisirFond(f.dataset.fond);
+    if (c) { if (calque) { carte.removeLayer(calque); calque = null; } else calque = fonds[c.dataset.calque].addTo(carte); c.classList.toggle("actif", !!calque); }
+  });
+  // Cadrer sans cacher sous le panneau (à gauche sur ordinateur, en bas sur téléphone)
+  function cadrer(points, maxZoom = 16) {
+    const tel = matchMedia("(max-width: 700px)").matches, h = $("panneau").offsetHeight;
+    carte.fitBounds(points, { paddingTopLeft: tel ? [40, 120] : [420, 90], paddingBottomRight: tel ? [40, Math.min(h, innerHeight * .5) + 30] : [60, 60], maxZoom });
+  }
+  const icone = (classe, contenu = "", taille = 30) => L.divIcon({ className: "", html: `<div class="repere ${classe}" style="width:${taille}px;height:${taille}px">${contenu}</div>`, iconSize: [taille, taille], iconAnchor: [taille / 2, taille / 2] });
+
+  // ---------------------------------------------------------------- maison, téléphones, voiture
+  const calquePositions = L.layerGroup().addTo(carte);
+  let positions = [], moi = null, repereMoi = null;
+  async function chargerPositions(cadrer = false) {
+    try { positions = (await api("/v1/carte/positions")).points; } catch (_) { return; }
+    calquePositions.clearLayers();
+    for (const p of positions) {
+      const ic = p.type === "maison" ? icone("maison", "🏠", 34) : p.type === "voiture" ? icone("voiture", "🚗", 32) : icone("personne", e((p.nom || "?")[0].toUpperCase()), 32);
+      L.marker([p.lat, p.lon], { icon: ic, zIndexOffset: p.type === "maison" ? 0 : 500 }).addTo(calquePositions)
+        .bindPopup(`<b>${e(p.nom)}</b><br><span class="doux">${p.type === "personne" ? (p.etat === "home" ? "à la maison" : p.etat === "not_home" ? "dehors" : e(p.etat || "")) : p.type === "voiture" ? "dernière position connue" : ""}</span>${popupActions(p)}`);
+    }
+    remplirDeparts();
+    if (cadrer && !lire("betamap_vue")) toutLeMonde();
+  }
+  function toutLeMonde() {
+    const pts = positions.map((p) => [p.lat, p.lon]).concat(moi ? [[moi.lat, moi.lon]] : []);
+    if (pts.length) cadrer(pts, 15);
+  }
+  $("voir-famille").onclick = toutLeMonde;
+  $("voir-maison").onclick = () => { const m = positions.find((p) => p.type === "maison"); if (m) carte.setView([m.lat, m.lon], 17); };
+  $("ma-position").onclick = () => {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition((g) => {
+      moi = { lat: g.coords.latitude, lon: g.coords.longitude };
+      if (repereMoi) repereMoi.setLatLng([moi.lat, moi.lon]); else repereMoi = L.marker([moi.lat, moi.lon], { icon: icone("moi", "", 18), zIndexOffset: 1000 }).addTo(carte);
+      carte.setView([moi.lat, moi.lon], 15); remplirDeparts();
+    }, () => alert("Position refusée : autorise la localisation (et la page doit être en https, ou ouverte à la maison)."), { enableHighAccuracy: true, timeout: 10000 });
+  };
+
+  // ---------------------------------------------------------------- recherche
+  const calqueLieux = L.layerGroup().addTo(carte);
+  let lieux = [], minuterie = null;
+  const centre = () => { const c = carte.getCenter(); return `${c.lat.toFixed(5)},${c.lng.toFixed(5)}`; };
+  $("q").addEventListener("input", () => { $("effacer").hidden = !$("q").value; clearTimeout(minuterie); minuterie = setTimeout(rechercher, 400); });
+  $("form-recherche").addEventListener("submit", (ev) => { ev.preventDefault(); clearTimeout(minuterie); rechercher(); });
+  $("effacer").onclick = () => { $("q").value = ""; $("effacer").hidden = true; lieux = []; calqueLieux.clearLayers(); afficherLieux(); };
+  async function rechercher() {
+    const q = $("q").value.trim();
+    ouvrir("recherche");
+    if (q.length < 2) { lieux = []; afficherLieux(); return; }
+    $("sources-recherche").textContent = "Recherche…";
+    try {
+      const r = await api(`/v1/carte/recherche?q=${encodeURIComponent(q)}&pres=${centre()}`);
+      if ($("q").value.trim() !== q) return;
+      lieux = r.resultats;
+      $("sources-recherche").textContent = `Sources : ${Object.entries(r.sources).map(([n, s]) => `${{ ign: "IGN (adresses, lieux)", google: "Google (entreprises)" }[n] || n} ${s === "ok" ? "✓" : "— " + s}`).join(" · ")}${config?.sources.google ? "" : " · ajoute GOOGLE_PLACES_KEY pour les entreprises"}`;
+    } catch (err) { lieux = []; $("sources-recherche").textContent = err.message; }
+    afficherLieux(true);
+  }
+  const ICONES_LIEU = { adresse: "📍", lieu: "🏛", entreprise: "🏪" };
+  function afficherLieux(zoomer = false) {
+    calqueLieux.clearLayers();
+    $("resultats").innerHTML = lieux.map((l, i) => `<button class="item" type="button" data-lieu="${i}"><span class="ico">${ICONES_LIEU[l.type] || "📍"}</span>
+      <b>${e(l.nom)}</b><small>${e([l.categorie, l.adresse].filter(Boolean).join(" · "))}</small>
+      <span class="droite">${l.distance_km != null ? km(l.distance_km) : ""}${l.note ? `<br>★ ${l.note.toLocaleString("fr-FR")}` : ""}${l.ouvert != null ? `<br><span class="badge ${l.ouvert ? "ok" : "non"}">${l.ouvert ? "ouvert" : "fermé"}</span>` : ""}</span></button>`).join("");
+    lieux.forEach((l, i) => L.marker([l.lat, l.lon], { icon: icone("lieu", ICONES_LIEU[l.type] || "📍", 28) }).addTo(calqueLieux).bindPopup(popupLieu(l)).on("click", () => surligner(i)));
+    if (zoomer && lieux.length) cadrer(lieux.map((l) => [l.lat, l.lon]));
+  }
+  function surligner(i) { document.querySelectorAll("[data-lieu]").forEach((b) => b.classList.toggle("actif", +b.dataset.lieu === i)); }
+  $("resultats").addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-lieu]"); if (!b) return;
+    const l = lieux[+b.dataset.lieu]; carte.setView([l.lat, l.lon], 17);
+    calqueLieux.getLayers()[+b.dataset.lieu]?.openPopup(); surligner(+b.dataset.lieu); replier();
+  });
+  let lieuxPopup = [];
+  function popupActions(l) {
+    lieuxPopup.push(l); const i = lieuxPopup.length - 1;
+    return `<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><button class="bouton" data-aller="${i}">🧭 Y aller</button>
+      <button class="bouton secondaire" data-envoyer="${i}">📱 Au téléphone</button></div>`;
+  }
+  function popupLieu(l) {
+    return `<b>${e(l.nom)}</b><br><span class="doux">${e(l.adresse || "")}</span>
+      ${l.telephone ? `<br>📞 <a href="tel:${e(l.telephone)}">${e(l.telephone)}</a>` : ""}${l.site ? `<br>🌐 <a href="${e(l.site)}" target="_blank" rel="noopener">site web</a>` : ""}
+      ${l.disponibles != null ? `<br>⚡ <b>${l.disponibles}</b> point(s) libre(s) sur ${l.points}` : ""}${popupActions(l)}`;
+  }
+  document.addEventListener("click", (ev) => {
+    const a = ev.target.closest("[data-aller]"), s = ev.target.closest("[data-envoyer]");
+    if (a) { carte.closePopup(); choisirArrivee(lieuxPopup[+a.dataset.aller]); }
+    if (s) envoyerTelephone(lieuxPopup[+s.dataset.envoyer]);
+  });
+  async function envoyerTelephone(l, extra = {}) {
+    try { await api("/v1/carte/envoyer", { method: "POST", body: JSON.stringify({ nom: l.nom || l.adresse || "", lat: l.lat, lon: l.lon, ...extra }) });
+          alert("Envoyé : touche la notification sur ton téléphone pour lancer le GPS."); }
+    catch (err) { if (err.message !== "401") alert(`Pas envoyé : ${err.message}`); }
+  }
+
+  // ---------------------------------------------------------------- trajet
+  let arrivee = null, profil = "voiture", court = false, ligneTrajet = null, repereArrivee = null, dernierTrajet = null;
+  function remplirDeparts() {
+    const garde = $("depart").value;
+    const choix = [...(moi ? [["moi", "📍 Ma position"]] : []), ...positions.map((p, i) => [`p${i}`, `${p.type === "maison" ? "🏠" : p.type === "voiture" ? "🚗" : "👤"} ${p.nom}`]), ["centre", "✛ Centre de la carte"]];
+    $("depart").innerHTML = choix.map(([v, n]) => `<option value="${v}">${e(n)}</option>`).join("");
+    if ([...$("depart").options].some((o) => o.value === garde)) $("depart").value = garde;
+  }
+  function pointDepart() {
+    const v = $("depart").value;
+    if (v === "moi" && moi) return moi;
+    if (v?.startsWith("p")) return positions[+v.slice(1)];
+    const c = carte.getCenter(); return { lat: c.lat, lon: c.lng };
+  }
+  function choisirArrivee(l) {
+    arrivee = l; $("arrivee-nom").value = l.nom || l.adresse || `${l.lat.toFixed(5)}, ${l.lon.toFixed(5)}`; $("calculer").disabled = false;
+    if (repereArrivee) repereArrivee.setLatLng([l.lat, l.lon]); else repereArrivee = L.marker([l.lat, l.lon], { icon: icone("lieu", "🏁", 30) }).addTo(carte);
+    ouvrir("trajet"); calculer();
+  }
+  carte.on("contextmenu", (ev) => choisirArrivee({ nom: "Point choisi sur la carte", lat: ev.latlng.lat, lon: ev.latlng.lng }));
+  $("profil").addEventListener("click", (ev) => { const b = ev.target.closest("[data-profil]"); if (!b) return; profil = b.dataset.profil; marquer("profil", b); if (arrivee) calculer(); });
+  $("optim").addEventListener("click", (ev) => { const b = ev.target.closest("[data-court]"); if (!b) return; court = b.dataset.court === "1"; marquer("optim", b); if (arrivee) calculer(); });
+  $("depart").addEventListener("change", () => { if (arrivee) calculer(); });
+  const marquer = (id, b) => $(id).querySelectorAll("button").forEach((x) => x.classList.toggle("actif", x === b));
+  $("calculer").onclick = calculer;
+  async function calculer() {
+    if (!arrivee) return;
+    const d = pointDepart();
+    $("trajet").innerHTML = `<p class="message">Calcul…</p>`;
+    try {
+      const t = await api(`/v1/carte/itineraire?de=${d.lat},${d.lon}&a=${arrivee.lat},${arrivee.lon}&profil=${profil}&plus_court=${court}`);
+      dernierTrajet = t;
+      if (ligneTrajet) carte.removeLayer(ligneTrajet);
+      if (t.geometrie) {
+        ligneTrajet = L.geoJSON(t.geometrie, { style: { color: "#4fd1ff", weight: 6, opacity: .9 } }).addTo(carte);
+        cadrer(ligneTrajet.getBounds(), 17);
+      }
+      $("trajet").innerHTML = `<div class="resume-trajet"><strong>${duree(t.minutes)}</strong><span class="doux">${km(t.km)} · ${profil === "pied" ? "à pied" : "en voiture"}</span></div>
+        <div class="ligne"><button class="bouton" type="button" id="trajet-tel">📱 Envoyer au téléphone</button>
+          <a class="bouton secondaire" href="${e(t.liens.apple)}" target="_blank" rel="noopener">Plans</a>
+          <a class="bouton secondaire" href="${e(t.liens.google)}" target="_blank" rel="noopener">Google Maps</a>
+          <a class="bouton secondaire" href="${e(t.liens.waze)}" target="_blank" rel="noopener">Waze</a></div>
+        <ol class="consignes">${t.consignes.filter((c) => c.texte).slice(0, 60).map((c) => `<li><span>${e(c.texte)}</span>${c.km ? ` · ${km(c.km)}` : ""}</li>`).join("")}</ol>
+        <p class="sources">Itinéraire : ${e(t.source)}</p>`;
+      $("trajet-tel").onclick = () => envoyerTelephone(arrivee, { km: t.km, minutes: t.minutes });
+    } catch (err) { $("trajet").innerHTML = `<p class="message erreur">${e(err.message)}</p>`; }
+  }
+
+  // ---------------------------------------------------------------- bornes
+  const calqueBornes = L.layerGroup().addTo(carte);
+  let bornes = [];
+  $("chercher-bornes").onclick = chercherBornes;
+  $("kw-bornes").onchange = afficherBornes;
+  async function chercherBornes() {
+    $("liste-bornes").innerHTML = `<p class="message">Recherche des bornes…</p>`;
+    try {
+      const r = await api(`/v1/carte/bornes?pres=${centre()}&rayon=${$("rayon-bornes").value}`);
+      bornes = r.bornes;
+      const N = { irve: "fichier national IRVE", google: "Google (dispo en direct)", openchargemap: "Open Charge Map" };
+      $("sources-bornes").textContent = `Sources : ${Object.entries(r.sources).map(([n, s]) => `${N[n] || n} ${s === "ok" ? "✓" : "— " + s}`).join(" · ")}`
+        + (config?.sources.google ? "" : " · la disponibilité en direct demande GOOGLE_PLACES_KEY");
+    } catch (err) { bornes = []; $("liste-bornes").innerHTML = `<p class="message erreur">${e(err.message)}</p>`; return; }
+    afficherBornes();
+  }
+  function etatBorne(b) {
+    if (b.disponibles != null) return b.disponibles > 0 ? ["ok", `${b.disponibles} libre${b.disponibles > 1 ? "s" : ""}`] : ["non", "occupée"];
+    if (b.en_service === false) return ["non", "hors service"];
+    return ["", "état inconnu"];
+  }
+  function afficherBornes() {
+    const mini = +$("kw-bornes").value, liste = bornes.filter((b) => (b.kw_max || 0) >= mini);
+    calqueBornes.clearLayers();
+    $("liste-bornes").innerHTML = liste.length ? liste.map((b, i) => { const [c, t] = etatBorne(b); return `<button class="item" type="button" data-borne="${i}"><span class="ico">⚡</span>
+      <b>${e(b.nom)}</b><small>${e([b.operateur, b.prises?.join(", "), b.adresse].filter(Boolean).join(" · "))}</small>
+      <span class="droite"><strong>${b.kw_max ? Math.round(b.kw_max) + " kW" : ""}</strong>${km(b.distance_km)}<br><span class="badge ${c}">${e(t)}</span></span></button>`; }).join("")
+      : `<p class="message">Aucune borne trouvée ici${mini ? " à cette puissance" : ""}.</p>`;
+    liste.forEach((b) => { const [c] = etatBorne(b); L.marker([b.lat, b.lon], { icon: icone(`borne ${c}`, "⚡", 26) }).addTo(calqueBornes).bindPopup(popupLieu(b)); });
+    $("liste-bornes").onclick = (ev) => { const x = ev.target.closest("[data-borne]"); if (!x) return; const b = liste[+x.dataset.borne]; carte.setView([b.lat, b.lon], 17); calqueBornes.getLayers()[+x.dataset.borne]?.openPopup(); replier(); };
+  }
+
+  // ---------------------------------------------------------------- carburants
+  const calqueCarb = L.layerGroup().addTo(carte);
+  $("carburant").value = lire("betamap_carburant") || "gazole";
+  $("chercher-carb").onclick = chercherCarburants;
+  $("carburant").onchange = () => { ecrire("betamap_carburant", $("carburant").value); chercherCarburants(); };
+  async function chercherCarburants() {
+    const c = $("carburant").value;
+    $("liste-carb").innerHTML = `<p class="message">Recherche des stations…</p>`;
+    let r;
+    try { r = await api(`/v1/carte/carburants?pres=${centre()}&rayon=${$("rayon-carb").value}&carburant=${c}`); }
+    catch (err) { $("liste-carb").innerHTML = `<p class="message erreur">${e(err.message)}</p>`; return; }
+    calqueCarb.clearLayers();
+    const st = r.stations;
+    if (!st.length) { $("liste-carb").innerHTML = `<p class="message">${r.sources?.carburants !== "ok" ? e(r.sources.carburants) : "Aucune station avec ce carburant ici."}</p>`; return; }
+    const meilleur = st[0].prix[c].prix;
+    $("liste-carb").innerHTML = st.map((s, i) => `<button class="item" type="button" data-station="${i}"><span class="ico">⛽</span>
+      <b>${e(s.adresse)}</b><small>${s.automate_24h ? "24 h/24 · " : ""}mis à jour ${s.prix[c].maj ? new Date(s.prix[c].maj).toLocaleString("fr-FR", { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "?"}</small>
+      <span class="droite"><strong>${euro(s.prix[c].prix)}</strong>${km(s.distance_km)}${s.prix[c].prix === meilleur ? '<br><span class="badge ok">le moins cher</span>' : ""}</span></button>`).join("");
+    st.forEach((s) => L.marker([s.lat, s.lon], { icon: L.divIcon({ className: "", html: `<div class="prix-repere ${s.prix[c].prix === meilleur ? "meilleur" : ""}">${s.prix[c].prix.toFixed(3)}</div>`, iconSize: [56, 20], iconAnchor: [28, 10] }) })
+      .addTo(calqueCarb).bindPopup(`<b>${e(s.adresse)}</b><br>${Object.entries(s.prix).map(([k, p]) => `${e(r.noms[k])} : <b>${euro(p.prix)}</b>`).join("<br>")}
+        ${s.ruptures.length ? `<br><span class="doux">Rupture : ${e(s.ruptures.join(", "))}</span>` : ""}${popupActions({ nom: "Station-service", adresse: s.adresse, lat: s.lat, lon: s.lon })}`));
+    $("liste-carb").onclick = (ev) => { const x = ev.target.closest("[data-station]"); if (!x) return; const s = st[+x.dataset.station]; carte.setView([s.lat, s.lon], 17); calqueCarb.getLayers()[+x.dataset.station]?.openPopup(); replier(); };
+  }
+
+  // ---------------------------------------------------------------- panneau
+  function ouvrir(vue) {
+    document.querySelectorAll(".onglets button").forEach((b) => b.setAttribute("aria-selected", b.dataset.vue === vue));
+    document.querySelectorAll(".vue").forEach((s) => s.classList.toggle("active", s.id === `vue-${vue}`));
+  }
+  document.querySelector(".onglets").addEventListener("click", (ev) => { const b = ev.target.closest("[data-vue]"); if (b) { ouvrir(b.dataset.vue); $("panneau").classList.add("grand"); } });
+  $("poignee").onclick = () => $("panneau").classList.toggle("grand");
+  const replier = () => { if (matchMedia("(max-width: 700px)").matches) $("panneau").classList.remove("grand"); };
+
+  async function demarrer() {
+    try { config = await api("/v1/carte/config"); } catch (_) { return; }
+    preparerFonds();
+    await chargerPositions(true);
+    setInterval(() => { if (!document.hidden) chargerPositions(); }, 30000);
+  }
+  demarrer();
+</script>
+<script src="/static/nav.js"></script>
+</body>
+</html>
