@@ -126,7 +126,7 @@ if _reglages_demarrage.cors_origines:
 statistiques = st.Statistiques()
 _PAS_SUIVIS = (
     "/static", "/favicon.ico", "/v1/stats", "/v1/nas", "/v1/appairage", "/v1/tri/etat", "/v1/papiers", "/v1/maison/appareils",
-    "/tableau", "/tri", "/home", "/v1/maison/etat", "/v1/maison/flux", "/v1/maison/image", "/v1/maison/camera", "/v1/cameras", "/v1/android", "/v1/automatisations", "/v1/plex", "/v1/ponts", "/docs", "/openapi.json", "/dev", "/v1/direct",
+    "/tableau", "/tri", "/home", "/v1/maison/etat", "/v1/maison/flux", "/v1/maison/image", "/v1/maison/plan3d", "/v1/maison/camera", "/v1/cameras", "/v1/android", "/v1/automatisations", "/v1/plex", "/v1/ponts", "/docs", "/openapi.json", "/dev", "/v1/direct",
 )
 
 
@@ -1360,6 +1360,98 @@ async def image_maison(entite: str):
     except httpx.HTTPError as e:
         raise HTTPException(status_code=404, detail="Pas d'image") from e
     return Response(contenu, media_type=type_, headers={"Cache-Control": "max-age=300"})
+
+
+# ---------------------------------------------------------------- Maison en 3D (accueil de Bêta home)
+# Les images de la maison restent sur le NAS (data/plan3d/), jamais dans le code : le dépôt est public.
+
+VUES_3D = ("cour", "jardin")
+_IMAGES_3D = {b"\x89PNG": ("png", "image/png"), b"\xff\xd8\xff": ("jpg", "image/jpeg"), b"RIFF": ("webp", "image/webp")}
+
+
+def _dossier_3d() -> Path:
+    d = Path(etat["settings"].donnees) / "plan3d"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _image_3d(vue: str) -> Path | None:
+    return next((f for f in (_dossier_3d() / f"{vue}.{ext}" for ext, _ in _IMAGES_3D.values()) if f.exists()), None)
+
+
+def _vue_3d(vue: str) -> None:
+    if vue not in VUES_3D:
+        raise HTTPException(status_code=404, detail="Vue inconnue (cour ou jardin)")
+
+
+class Point3D(BaseModel):
+    id: str
+    entite: str
+    x: float
+    y: float
+
+
+class Points3D(BaseModel):
+    cour: list[Point3D] = []
+    jardin: list[Point3D] = []
+
+
+@app.get("/v1/maison/plan3d", dependencies=[Depends(verifier_jeton)])
+async def plan3d(request: Request):
+    """Les vues 3D de la maison (image déposée ou pas) et les points posés sur chacune."""
+    try:
+        points = json.loads((_dossier_3d() / "points.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        points = {}
+    vues = {}
+    for v in VUES_3D:
+        f = _image_3d(v)
+        vues[v] = {"image": bool(f), "version": int(f.stat().st_mtime) if f else 0}
+    return {"vues": vues, "points": {v: points.get(v, []) for v in VUES_3D}, "modifiable": reseau_local(request)}
+
+
+@app.get("/v1/maison/plan3d/{vue}/image", dependencies=[Depends(verifier_jeton)], include_in_schema=False)
+async def plan3d_image(vue: str):
+    _vue_3d(vue)
+    f = _image_3d(vue)
+    if not f:
+        raise HTTPException(status_code=404, detail="Pas encore d'image pour cette vue")
+    return FileResponse(f, headers={"Cache-Control": "max-age=86400"})
+
+
+@app.put("/v1/maison/plan3d/{vue}/image", dependencies=[Depends(verifier_jeton)])
+async def plan3d_deposer(vue: str, request: Request, image: UploadFile = File(...)):
+    """Dépose l'image 3D d'une vue (PNG, JPEG ou WebP, 20 Mo au plus), depuis le réseau de la maison."""
+    if not reseau_local(request):
+        raise HTTPException(status_code=403, detail="L'image se dépose depuis le réseau de la maison")
+    _vue_3d(vue)
+    contenu = await image.read(20 * 1024 * 1024 + 1)
+    if len(contenu) > 20 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Image trop lourde (20 Mo au plus)")
+    sorte = next((v for debut, v in _IMAGES_3D.items() if contenu.startswith(debut)), None)
+    if not sorte or (sorte[0] == "webp" and contenu[8:12] != b"WEBP"):
+        raise HTTPException(status_code=415, detail="Image PNG, JPEG ou WebP attendue")
+    ancienne = _image_3d(vue)
+    if ancienne:
+        ancienne.unlink()
+    (_dossier_3d() / f"{vue}.{sorte[0]}").write_bytes(contenu)
+    return {"ok": True}
+
+
+@app.put("/v1/maison/plan3d/points", dependencies=[Depends(verifier_jeton)])
+async def plan3d_points(demande: Points3D, request: Request):
+    """Enregistre les points posés sur les images (position en % de l'image, appareil de Home Assistant)."""
+    if not reseau_local(request):
+        raise HTTPException(status_code=403, detail="Les points se placent depuis le réseau de la maison")
+    propre = {}
+    for v in VUES_3D:
+        liste = getattr(demande, v)
+        if len(liste) > 150:
+            raise HTTPException(status_code=422, detail="150 points au plus par vue")
+        propre[v] = [{"id": p.id[:40], "entite": p.entite[:200], "x": round(min(100, max(0, p.x)), 2), "y": round(min(100, max(0, p.y)), 2)}
+                     for p in liste]
+    (_dossier_3d() / "points.json").write_text(json.dumps(propre, ensure_ascii=False), encoding="utf-8")
+    return {"ok": True}
 
 
 @app.get("/v1/maison/camera/{entite}", dependencies=[Depends(verifier_jeton)], include_in_schema=False)

@@ -222,6 +222,15 @@ calendrier : seulement la domotique, la musique et Plex. Tuiles **Voiture** (ent
 `fordpass` par défaut : elles sont retirées des pièces) et **Famille** (positions des `person.*`, carte Leaflet
 incluse dans `static/home/leaflet`). La barre du bas est Bêta IA (`/v1/texte`).
 
+**Accueil en 3D** (onglet Maison) : les pièces à gauche (température, humidité, lumières allumées, télé), les chiffres
+en haut (solaire, consommation, énergie du jour, dedans, dehors, lumières, personnes), l'image 3D de la maison au
+centre (vues **Cour** et **Jardin**), les lumières du dehors dessous et les volets (▲ ■ ▼ et position) en bas.
+- L'image se dépose depuis la page (Wi-Fi de la maison) : PNG à fond transparent de préférence. Elle reste sur le NAS
+  (`data/beta/plan3d/`), jamais dans le code (le dépôt est public).
+- « Placer les points » : choisis un appareil, touche l'image à son emplacement, glisse pour déplacer, ✕ pour enlever.
+  Une lumière brille quand elle est allumée et s'allume ou s'éteint au toucher. Garage, portail, serrure et alarme :
+  état seulement (🔒), jamais commandés d'ici.
+
 | API | Rôle |
 |---|---|
 | `GET /v1/maison/etat` | appareils (pièce, étage, état, attributs), une tuile par appareil Home Assistant (`groupes`), personnes, météo, `compte` ; `?tout=1` : aussi les entités techniques seules |

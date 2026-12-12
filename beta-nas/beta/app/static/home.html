@@ -304,6 +304,80 @@
   .appareils-approuves { display: grid; gap: 8px; }
   .appareil-approuve { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--bord); border-radius: 12px; }
   .appareil-approuve small { color: var(--doux, #9fb0d8); flex: 1; }
+
+  /* ---------- accueil : la maison en 3D (images déposées sur le NAS), pièces à gauche, chiffres en haut ---------- */
+  .accueil3d { display: grid; grid-template-columns: minmax(260px, 330px) 1fr; gap: 14px; margin-bottom: 14px; }
+  .a3d-pieces { padding: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-content: start; max-height: 700px; overflow-y: auto; }
+  .a3d-pieces h3 { grid-column: 1 / -1; margin: 6px 4px 2px; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--doux); font-weight: 600; }
+  .a3d-piece { display: flex; gap: 9px; align-items: center; padding: 8px 9px; border-radius: 12px; background: rgba(255, 255, 255, .04); border: 1px solid transparent;
+               text-align: left; color: inherit; min-width: 0; }
+  .a3d-piece:hover { border-color: var(--bord); background: rgba(255, 255, 255, .07); }
+  .a3d-piece .disque { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: rgba(255, 255, 255, .08); flex: none; color: var(--doux); }
+  .a3d-piece.actif .disque { background: linear-gradient(135deg, #ffb347, #ff8a3d); color: #fff; box-shadow: 0 0 12px rgba(255, 160, 70, .45); }
+  .a3d-piece .disque svg { width: 18px; height: 18px; }
+  .a3d-piece b { display: block; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .a3d-piece small { display: block; font-size: 11.5px; color: var(--doux); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .a3d-piece > span:last-child { min-width: 0; }
+  .a3d-centre { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .a3d-chiffres { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+  .a3d-chiffre { flex: none; display: flex; gap: 8px; align-items: center; padding: 7px 14px 7px 8px; border-radius: 999px; font-size: 13px; }
+  .a3d-chiffre .disque { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .08); }
+  .a3d-chiffre .disque svg { width: 15px; height: 15px; }
+  .a3d-chiffre b { font-weight: 700; } .a3d-chiffre small { color: var(--doux); }
+  .a3d-chiffre.soleil .disque { background: rgba(255, 211, 77, .2); color: var(--jaune); }
+  .a3d-chiffre.conso .disque { background: rgba(255, 140, 70, .2); color: #ffa45c; }
+  .a3d-chiffre.chaud .disque { background: rgba(255, 107, 122, .18); color: var(--rouge); }
+  .a3d-chiffre.froid .disque { background: rgba(79, 209, 255, .18); color: var(--cyan); }
+  .a3d-scene { position: relative; padding: 12px; display: flex; flex-direction: column; gap: 8px; overflow: hidden;
+               background: radial-gradient(ellipse at 50% 60%, rgba(47, 139, 255, .16), transparent 65%), var(--verre); }
+  .a3d-barre { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; position: relative; z-index: 2; }
+  .a3d-barre .espace { flex: 1; }
+  .segment { display: flex; padding: 3px; border-radius: 999px; background: rgba(0, 0, 0, .25); border: 1px solid var(--bord); }
+  .segment button { border: 0; background: none; color: var(--doux); padding: 5px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+  .segment button.actif { background: var(--degrade); color: #fff; }
+  /* l'image entière tient à l'écran (images 4:3) */
+  .a3d-cadre { position: relative; width: min(100%, 900px, max(320px, calc((100svh - 330px) * 4 / 3))); margin: 0 auto; touch-action: manipulation; }
+  .a3d-cadre img { width: 100%; display: block; user-select: none; -webkit-user-drag: none; filter: drop-shadow(0 28px 36px rgba(0, 0, 0, .55)); }
+  .a3d-cadre.edition { cursor: crosshair; outline: 2px dashed rgba(79, 209, 255, .55); outline-offset: 4px; border-radius: 12px; }
+  .p3d { position: absolute; transform: translate(-50%, -50%); background: none; border: 0; padding: 0; color: #fff; z-index: 1; }
+  .p3d .rond { position: relative; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: rgba(10, 16, 52, .78);
+               border: 1.5px solid rgba(255, 255, 255, .55); box-shadow: 0 2px 10px rgba(0, 0, 0, .5); transition: background .2s, box-shadow .2s; }
+  .p3d .rond svg { width: 16px; height: 16px; }
+  .p3d:hover .rond { border-color: var(--cyan); }
+  .p3d.on .rond { background: #ffd34d; color: #3a2800; border-color: #fff3c4; box-shadow: 0 0 18px rgba(255, 211, 77, .95); }
+  .p3d.d-light.on::before { content: ""; position: absolute; left: 50%; top: 50%; width: 170px; height: 170px; transform: translate(-50%, -50%);
+               background: radial-gradient(circle, rgba(255, 196, 90, .5), rgba(255, 170, 60, .15) 40%, transparent 68%); pointer-events: none; mix-blend-mode: screen; }
+  .p3d.bloque .rond { border-style: dashed; cursor: default; }
+  .p3d.alerte .rond { background: var(--rouge); box-shadow: 0 0 16px rgba(255, 107, 122, .9); }
+  .p3d .etiquette { position: absolute; left: 50%; top: calc(100% + 6px); transform: translateX(-50%); white-space: nowrap; font-size: 12px; line-height: 1.3;
+               padding: 3px 8px; border-radius: 8px; background: rgba(5, 10, 30, .88); border: 1px solid var(--bord); opacity: 0; pointer-events: none; transition: opacity .15s; }
+  .p3d .etiquette small { display: block; color: var(--doux); font-size: 11px; }
+  .p3d:hover .etiquette, .p3d:focus-visible .etiquette, .a3d-cadre.noms .p3d .etiquette, .a3d-cadre.edition .p3d .etiquette { opacity: 1; }
+  .p3d .suppr { display: none; position: absolute; right: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; background: var(--rouge); color: #fff;
+               font-size: 11px; line-height: 18px; text-align: center; z-index: 2; }
+  .edition .p3d { cursor: grab; } .edition .p3d .suppr { display: block; }
+  .edition .p3d.tire { cursor: grabbing; z-index: 3; }
+  .a3d-vide { text-align: center; padding: 50px 16px; color: var(--doux); }
+  .a3d-vide p { max-width: 520px; margin: 0 auto 14px; }
+  .a3d-edition { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 13px; position: relative; z-index: 2; }
+  .a3d-edition select { background: rgba(0, 0, 0, .3); border: 1px solid var(--bord); border-radius: 9px; padding: 6px 8px; max-width: 100%; }
+  .a3d-dehors { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 8px; }
+  .a3d-dehors > * { display: flex; gap: 10px; align-items: center; padding: 9px 11px; border-radius: 14px; text-align: left; color: inherit; }
+  .a3d-dehors .disque { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .08); flex: none; }
+  .a3d-dehors .on .disque { background: rgba(255, 211, 77, .25); color: var(--jaune); box-shadow: 0 0 12px rgba(255, 211, 77, .4); }
+  .a3d-dehors b { display: block; font-size: 13px; } .a3d-dehors small { color: var(--doux); font-size: 12px; }
+  .a3d-volets { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .a3d-volet { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: center; padding: 10px 12px; }
+  .a3d-volet .disque { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: rgba(176, 124, 255, .18); color: #c9a6ff; }
+  .a3d-volet b { display: block; font-size: 14px; } .a3d-volet small { color: var(--doux); font-size: 12px; }
+  .a3d-volet .boutons { display: flex; gap: 6px; }
+  .a3d-volet .boutons button { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--bord); background: rgba(255, 255, 255, .05); display: grid; place-items: center; }
+  .a3d-volet .boutons button:hover { border-color: var(--cyan); }
+  .a3d-volet input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: #b07cff; }
+  @media (max-width: 1000px) { .accueil3d { grid-template-columns: 1fr; } .a3d-pieces { order: 2; max-height: none; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); } }
+  @media (max-width: 600px) { .a3d-scene { padding: 8px; } .p3d .rond { width: 26px; height: 26px; } .p3d.d-light.on::before { width: 110px; height: 110px; }
+    .a3d-pieces { grid-template-columns: 1fr 1fr; } .a3d-volets { grid-template-columns: 1fr; } }
+  body.mural .a3d-edition, body.mural [data-a3d-editer] { display: none !important; }
   /* ---------- tablette murale (/home/?mural) ---------- */
   body.mural nav.vues, body.mural .actions-haut, body.mural #form-ia, body.mural #modes, body.mural #extras { display: none !important; }
   body.mural .horloge .heure { font-size: 64px; } body.mural .raccourcis { gap: 18px; }
@@ -483,6 +557,25 @@
   </nav>
 
   <section id="vue-maison">
+    <div class="accueil3d" id="accueil3d">
+      <aside class="a3d-pieces verre" id="a3d-pieces" aria-label="Pièces"></aside>
+      <div class="a3d-centre">
+        <div class="a3d-chiffres" id="a3d-chiffres"></div>
+        <div class="a3d-scene verre">
+          <div class="a3d-barre">
+            <div class="segment" id="a3d-vues" role="tablist" aria-label="Côté de la maison">
+              <button data-a3d-vue="cour" role="tab">Cour</button><button data-a3d-vue="jardin" role="tab">Jardin</button></div>
+            <span class="espace"></span>
+            <button class="bouton secondaire" id="a3d-noms" type="button">Afficher les noms</button>
+            <button class="bouton secondaire" data-a3d-editer type="button" hidden>Placer les points</button>
+          </div>
+          <div class="a3d-edition" id="a3d-edition" hidden></div>
+          <div id="a3d-image"></div>
+        </div>
+        <div class="a3d-dehors" id="a3d-dehors"></div>
+      </div>
+    </div>
+    <div class="a3d-volets" id="a3d-volets"></div>
     <div class="modes" id="modes"></div>
     <div class="raccourcis" id="raccourcis"></div>
     <div class="disposition" id="disposition">
@@ -1557,6 +1650,7 @@
         return { id: `cam:${c.id}`, nom: c.nom, type: "camera_directe", camera: c, entites: [], piece: pg?.piece || c.piece || "", piece_id: pg?.piece_id || "", etage: pg?.etage || "" };
       }));
     afficherRaccourcis(tous);
+    afficherAccueil3d(tous);
     afficherEtages(tous, etages);
     const visibles = tous.filter((g) => !etage || g.etage === etage);
 
@@ -1579,6 +1673,250 @@
     $("info").textContent = modePartage ? `Touche « Alexa » ou « HomeKit » pour montrer ou cacher un appareil. Partagés : Alexa ${nbA}, HomeKit ${nbH}${nbH > 149 ? " (149 au maximum !)" : ""}.`
       : maison.avertissement || (c ? `${c.tuiles} tuiles · ${c.appareils} appareils et ${c.entites} entités lus dans Home Assistant` : "");
   }
+
+  // ---------------------------------------------------------------- accueil : la maison en 3D
+  // Deux vues (cour, jardin) déposées sur le NAS ; des points posés dessus, chacun lié à un appareil de Home Assistant.
+  // Un point de lumière brille quand elle est allumée et l'allume ou l'éteint au toucher. Garage, portail, serrure,
+  // alarme : état seulement, jamais commandés d'ici.
+  let plan3d = null, vue3d = memoire.lire("home_vue3d") === "jardin" ? "jardin" : "cour", edition3d = false, noms3d = false;
+  let choix3d = "", rendu3d = "", tirage3d = null;
+  const images3d = new Map();  // "cour:version" -> URL locale de l'image
+  const BASCULABLES = ["light", "switch", "input_boolean", "fan"];
+  const RE_FERME = /garage|portail|gate|serrure|verrou|alarme/;
+  const ICONES_3D = { light: "ampoule", switch: "prise", input_boolean: "prise", fan: "ventilo", cover: "volet", camera: "camera", climate: "flocon",
+    lock: "serrure", alarm_control_panel: "bouclier", sensor: "thermo", binary_sensor: "alerte", media_player: "tele", vacuum: "robot", lawn_mower: "arbre" };
+  const groupeDe = (id) => (maison.groupes || []).find((g) => g.principal === id || (g.entites || []).includes(id));
+  const fermeA3d = (a, nom) => !a || ["lock", "alarm_control_panel"].includes(dom(a)) || INTERDITS.includes(a.attr?.device_class) || RE_FERME.test(sansAccent(nom));
+
+  async function chargerPlan3d() {
+    try { plan3d = await api("/v1/maison/plan3d"); } catch (_) { plan3d = { vues: {}, points: { cour: [], jardin: [] }, modifiable: false }; }
+    rendu3d = ""; afficherAccueil3d(dernierTous);
+  }
+  async function imageVue(vue) {
+    const v = plan3d?.vues?.[vue];
+    if (!v?.image) return null;
+    const cle = `${vue}:${v.version}`;
+    if (!images3d.has(cle)) {
+      images3d.set(cle, fetch(`/v1/maison/plan3d/${vue}/image?v=${v.version}`, { headers: jeton ? { Authorization: `Bearer ${jeton}` } : {} })
+        .then((r) => r.ok ? r.blob() : null).then((b) => b ? URL.createObjectURL(b) : null).catch(() => null));
+    }
+    return images3d.get(cle);
+  }
+
+  function etatCourt(a) {
+    if (!a) return "introuvable";
+    const d = dom(a), at = a.attr || {};
+    if (d === "light") return a.etat === "on" ? `allumée${at.brightness ? ` · ${Math.round(at.brightness / 2.55)} %` : ""}` : "éteinte";
+    if (d === "cover") return at.current_position != null ? `${at.current_position ? "ouvert" : "fermé"} · ${at.current_position} %` : a.etat === "closed" ? "fermé" : "ouvert";
+    if (d === "sensor") return `${a.etat}${at.unit_of_measurement ? " " + at.unit_of_measurement : ""}`;
+    if (d === "climate") return a.etat === "off" ? "arrêt" : `${at.current_temperature ?? "—"} ° → ${at.temperature ?? "—"} °`;
+    if (d === "lock") return a.etat === "locked" ? "verrouillée" : "ouverte";
+    return { on: "en marche", off: "arrêt", unavailable: "injoignable", home: "à la maison", not_home: "absent" }[a.etat] || a.etat;
+  }
+  function point3d(p) {
+    const a = parId.get(p.entite), g = groupeDe(p.entite), nom = g?.nom || a?.nom || p.entite;
+    const d = a ? dom(a) : "", ferme = fermeA3d(a, nom), on = !!a && allume(a) && d !== "sensor" && d !== "cover";
+    const alerte = d === "binary_sensor" && a.etat === "on";
+    const act = edition3d ? "" : ferme ? (g ? `data-fiche="${e(g.id)}"` : "") : BASCULABLES.includes(d) ? `data-act="basculer" data-id="${e(a.id)}"` : g ? `data-fiche="${e(g.id)}"` : "";
+    return `<button type="button" class="p3d d-${e(d)} ${on ? "on" : ""} ${ferme ? "bloque" : ""} ${alerte ? "alerte" : ""}" data-p3d="${e(p.id)}"
+      style="left:${p.x}%;top:${p.y}%" ${act} aria-label="${e(nom)} : ${e(etatCourt(a))}">
+      <span class="rond">${ico(ICONES_3D[d] || "maison")}</span><span class="etiquette">${e(nom)}<small>${ferme ? "🔒 " : ""}${e(etatCourt(a))}</small></span>
+      <span class="suppr" data-suppr="${e(p.id)}" aria-hidden="true">✕</span></button>`;
+  }
+  function afficherPoints3d() {
+    const cadre = $("a3d-cadre");
+    if (!cadre || tirage3d) return;
+    cadre.querySelector(".points").innerHTML = (plan3d.points[vue3d] || []).map(point3d).join("");
+    cadre.classList.toggle("edition", edition3d); cadre.classList.toggle("noms", noms3d);
+  }
+  async function afficherScene3d() {
+    const v = plan3d.vues?.[vue3d] || {}, cle = `${vue3d}:${v.version || 0}:${plan3d.modifiable}`;
+    document.querySelectorAll("[data-a3d-vue]").forEach((b) => { b.classList.toggle("actif", b.dataset.a3dVue === vue3d); b.setAttribute("aria-selected", b.dataset.a3dVue === vue3d); });
+    document.querySelector("[data-a3d-editer]").hidden = !plan3d.modifiable || !v.image;
+    if (rendu3d !== cle) {
+      rendu3d = cle;
+      const deposer = plan3d.modifiable ? `<label class="bouton">Déposer l'image ${vue3d === "cour" ? "de la cour" : "du jardin"}
+        <input type="file" accept="image/png,image/jpeg,image/webp" hidden data-a3d-fichier></label>` : "";
+      if (!v.image) {
+        $("a3d-image").innerHTML = `<div class="a3d-vide"><p>Pas encore d'image 3D ${vue3d === "cour" ? "de la cour" : "du jardin"}.
+          ${plan3d.modifiable ? "Dépose ici une image de ta maison (PNG à fond transparent, de préférence) : elle reste sur le NAS."
+            : "Elle se dépose depuis le Wi-Fi de la maison."}</p>${deposer}</div>`;
+      } else {
+        const url = await imageVue(vue3d);
+        if (rendu3d !== cle) return;
+        $("a3d-image").innerHTML = url ? `<div class="a3d-cadre" id="a3d-cadre"><img src="${url}" alt="Ma maison, côté ${vue3d}" draggable="false"><div class="points"></div></div>`
+          : `<div class="a3d-vide"><p>Image indisponible.</p></div>`;
+      }
+    }
+    afficherPoints3d();
+  }
+  function afficherEdition3d() {
+    const box = $("a3d-edition");
+    box.hidden = !edition3d;
+    document.querySelector("[data-a3d-editer]").textContent = edition3d ? "Terminé" : "Placer les points";
+    if (!edition3d) return;
+    const utiles = maison.appareils.filter((a) => ["light", "switch", "input_boolean", "fan", "cover", "climate", "camera", "lock", "alarm_control_panel",
+      "media_player", "vacuum", "lawn_mower", "binary_sensor", "sensor"].includes(dom(a)) && (dom(a) !== "sensor" || ["temperature", "power"].includes(a.attr?.device_class)));
+    const parPiece = new Map();
+    for (const a of utiles) { const k = a.piece || "Sans pièce"; if (!parPiece.has(k)) parPiece.set(k, []); parPiece.get(k).push(a); }
+    const options = [...parPiece.entries()].sort(([x], [y]) => x.localeCompare(y, "fr")).map(([piece, l]) => `<optgroup label="${e(piece)}">${l
+      .sort((x, y) => x.nom.localeCompare(y.nom, "fr")).map((a) => `<option value="${e(a.id)}" ${a.id === choix3d ? "selected" : ""}>${e(a.nom)}</option>`).join("")}</optgroup>`).join("");
+    box.innerHTML = `<span>1. Choisis un appareil</span><select id="a3d-choix"><option value="">—</option>${options}</select>
+      <span>2. Touche l'image à son emplacement. Glisse un point pour le déplacer, ✕ pour l'enlever.</span>
+      <label class="bouton secondaire">Changer l'image<input type="file" accept="image/png,image/jpeg,image/webp" hidden data-a3d-fichier></label>
+      <span class="doux" id="a3d-statut"></span>`;
+  }
+  let sauvegarde3d = null;
+  function sauverPoints3d() {
+    clearTimeout(sauvegarde3d);
+    sauvegarde3d = setTimeout(async () => {
+      try { await api("/v1/maison/plan3d/points", { method: "PUT", body: JSON.stringify(plan3d.points) }); if ($("a3d-statut")) $("a3d-statut").textContent = "Enregistré ✓"; }
+      catch (err) { if ($("a3d-statut")) $("a3d-statut").textContent = err.message; }
+    }, 400);
+  }
+
+  function iconePiece(nom) {
+    const n = sansAccent(nom);
+    return [[/cuisine/, "flamme"], [/salon|sejour|tele/, "tele"], [/chambre|suite/, "lit"], [/bain|douche|sdb/, "pluie"], [/buanderie|linge|cellier/, "linge"],
+      [/garage|parking/, "voiture"], [/jardin|cour|terrasse|exterieur/, "arbre"], [/entree|hall|wc|toilette|couloir|palier/, "porte"], [/escalier|grenier|comble/, "toit"],
+      [/bureau|jeu|domolab/, "prise"]].find(([re]) => re.test(n))?.[1] || "maison";
+  }
+  function afficherPieces3d(tous) {
+    const pieces = new Map();
+    for (const g of tous) if (g.piece_id) {
+      if (!pieces.has(g.piece_id)) pieces.set(g.piece_id, { nom: g.piece, etage: g.etage || "", groupes: [] });
+      pieces.get(g.piece_id).groupes.push(g);
+    }
+    const parEtage = new Map();
+    for (const [id, p] of pieces) {
+      const capteurs = maison.appareils.filter((a) => a.piece_id === id);
+      const t = capteurs.find((a) => dom(a) === "sensor" && a.attr?.device_class === "temperature");
+      const h = capteurs.find((a) => dom(a) === "sensor" && a.attr?.device_class === "humidity");
+      const w = capteurs.filter((a) => dom(a) === "sensor" && a.attr?.device_class === "power").reduce((x, a) => x + (nb(a.etat) || 0), 0);
+      const lum = p.groupes.map((g) => ent(g.principal)).filter((a) => a && dom(a) === "light" && a.etat === "on").length;
+      const tele = p.groupes.map((g) => ent(g.principal)).some((a) => a && dom(a) === "media_player" && ["on", "playing"].includes(a.etat));
+      const infos = [nb(t?.etat) != null && `${nb(t.etat).toFixed(1).replace(".", ",")} °C`, nb(h?.etat) != null && `${Math.round(nb(h.etat))} %`,
+        w > 0 && `${Math.round(w)} W`, tele && "TV", lum && `${lum} allumée${lum > 1 ? "s" : ""}`].filter(Boolean);
+      const html = `<button class="a3d-piece ${lum || tele ? "actif" : ""}" data-a3d-piece="${e(id)}" title="${e(p.nom)}">
+        <span class="disque">${ico(iconePiece(p.nom))}</span><span><b>${e(p.nom)}</b><small>${e(infos.join(" · ") || `${p.groupes.length} appareil${p.groupes.length > 1 ? "s" : ""}`)}</small></span></button>`;
+      if (!parEtage.has(p.etage)) parEtage.set(p.etage, []);
+      parEtage.get(p.etage).push([p.nom, html]);
+    }
+    const ordre = [...parEtage.keys()].sort((a, b) => { const r = (x) => { const v = rangEtage(x); return v === 0 ? 9 : v; }; return (a === "") - (b === "") || r(a) - r(b); });
+    $("a3d-pieces").innerHTML = ordre.length ? ordre.map((n) => (ordre.length > 1 ? `<h3>${e(n || "Autres")}</h3>` : "")
+      + parEtage.get(n).sort(([x], [y]) => x.localeCompare(y, "fr")).map(([, h]) => h).join("")).join("")
+      : `<p class="doux" style="grid-column:1/-1;font-size:13px;margin:6px">Range tes appareils dans des pièces dans Home Assistant : elles apparaîtront ici.</p>`;
+  }
+  function afficherChiffres3d() {
+    const d = energieCourte, ch = [];
+    const pastille = (cls, icone, valeur, sous) => `<div class="a3d-chiffre verre ${cls}"><span class="disque">${ico(icone)}</span><b>${valeur}</b>${sous ? `<small>${e(sous)}</small>` : ""}</div>`;
+    if (d?.solaire?.watts != null) ch.push(pastille("soleil", "soleil", `${d.solaire.watts.toLocaleString("fr-FR")} W`, "solaire"));
+    if (d?.puissance?.maintenant != null) ch.push(pastille("conso", "eclair", `${d.puissance.maintenant.toLocaleString("fr-FR")} W`, "conso"));
+    if (d?.resume?.aujourdhui) ch.push(pastille("", "eclair", kwh(d.resume.aujourdhui.kwh), euros(d.resume.aujourdhui.euros)));
+    const dedans = moyenne(maison.appareils.filter((a) => dom(a) === "sensor" && a.attr?.device_class === "temperature" && a.piece_id && rangEtage(a.etage || "") !== 0)
+      .map((a) => nb(a.etat)).filter((v) => v != null && v > -30 && v < 60));
+    if (dedans != null) ch.push(pastille("chaud", "thermo", degres(dedans).replace(" °", " °C"), "dedans"));
+    if (maison.meteo?.temperature != null) ch.push(pastille("froid", "thermo", `${Math.round(maison.meteo.temperature)} °C`, "dehors"));
+    const lum = maison.appareils.filter((a) => dom(a) === "light"), on = lum.filter((a) => a.etat === "on").length;
+    if (lum.length) ch.push(pastille(on ? "soleil" : "", "ampoule", on, `/ ${lum.length} allumées`));
+    const ici = maison.personnes.filter((p) => p.etat === "home").length;
+    if (maison.personnes.length) ch.push(pastille("", "maison", ici, ici > 1 ? "à la maison" : ici ? "à la maison" : "personne"));
+    $("a3d-chiffres").innerHTML = ch.join("");
+  }
+  function afficherDehors3d(tous) {
+    const dehors = tous.filter((g) => rangEtage(g.etage || "") === 0 || /jardin|cour|terrasse|exterieur|parking|allee/.test(sansAccent(g.piece || "")));
+    const tuiles = dehors.map((g) => {
+      const a = ent(g.principal); if (!a) return "";
+      const d = dom(a), ferme = fermeA3d(a, g.nom);
+      if (!(BASCULABLES.includes(d) || (d === "cover" && ferme))) return "";
+      const on = allume(a) && d !== "cover";
+      const attrs = ferme ? `data-fiche="${e(g.id)}"` : `data-act="basculer" data-id="${e(a.id)}"`;
+      return `<button class="verre ${on ? "on" : ""}" ${attrs}><span class="disque">${ico(ICONES_3D[d] || "maison")}</span>
+        <span><b>${e(g.nom)}</b><small>${ferme ? "🔒 " : ""}${e(etatCourt(a))}</small></span></button>`;
+    }).filter(Boolean);
+    $("a3d-dehors").innerHTML = tuiles.join("");
+  }
+  function afficherVolets3d(tous) {
+    const volets = tous.map((g) => [g, ent(g.principal)]).filter(([g, a]) => a && dom(a) === "cover" && !fermeA3d(a, g.nom));
+    $("a3d-volets").innerHTML = volets.map(([g, a]) => {
+      const pos = a.attr?.current_position;
+      return `<div class="a3d-volet verre"><span class="disque">${ico("volet")}</span><span><b>${e(g.nom)}</b><small>${e(g.piece || "")}${g.piece ? " · " : ""}${e(etatCourt(a))}</small></span>
+        <span class="boutons"><button data-act="ouvrir" data-id="${e(a.id)}" aria-label="Ouvrir ${e(g.nom)}">${ico("haut")}</button>
+        <button data-act="stop" data-id="${e(a.id)}" aria-label="Arrêter ${e(g.nom)}">${ico("stop")}</button>
+        <button data-act="fermer" data-id="${e(a.id)}" aria-label="Fermer ${e(g.nom)}">${ico("bas")}</button></span>
+        ${pos != null ? `<input type="range" min="0" max="100" value="${pos}" data-act="position" data-id="${e(a.id)}" aria-label="Position de ${e(g.nom)}">` : ""}</div>`;
+    }).join("");
+  }
+  function afficherAccueil3d(tous) {
+    $("accueil3d").hidden = !!categorie;
+    $("a3d-volets").hidden = !!categorie;
+    if (categorie) return;
+    if (!plan3d) { plan3d = { vues: {}, points: { cour: [], jardin: [] }, modifiable: false }; chargerPlan3d(); }
+    afficherPieces3d(tous); afficherChiffres3d(); afficherDehors3d(tous); afficherVolets3d(tous);
+    afficherScene3d();
+  }
+
+  // Position du doigt sur l'image, en % (le point reste au même endroit quelle que soit la taille de l'écran)
+  const pos3d = (ev) => { const r = $("a3d-cadre").getBoundingClientRect();
+    return { x: Math.round(Math.min(100, Math.max(0, (ev.clientX - r.left) / r.width * 100)) * 100) / 100,
+             y: Math.round(Math.min(100, Math.max(0, (ev.clientY - r.top) / r.height * 100)) * 100) / 100 }; };
+  $("accueil3d").addEventListener("click", (ev) => {
+    const v = ev.target.closest("[data-a3d-vue]");
+    if (v) { vue3d = v.dataset.a3dVue; memoire.ecrire("home_vue3d", vue3d); return afficherScene3d(); }
+    if (ev.target.closest("#a3d-noms")) { noms3d = !noms3d; $("a3d-noms").textContent = noms3d ? "Cacher les noms" : "Afficher les noms"; return afficherPoints3d(); }
+    if (ev.target.closest("[data-a3d-editer]")) { edition3d = !edition3d; afficherEdition3d(); return afficherPoints3d(); }
+    const piece = ev.target.closest("[data-a3d-piece]");
+    if (piece) {
+      if (etage) { etage = ""; memoire.ecrire("home_etage", ""); afficher(); }
+      const cible = document.querySelector(`#pieces [data-piece-id="${CSS.escape(piece.dataset.a3dPiece)}"]`);
+      if (cible) cible.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    if (!edition3d) return;
+    const cadre = ev.target.closest("#a3d-cadre");
+    if (!cadre) return;
+    ev.stopPropagation();  // en édition, toucher l'image place un point : rien ne s'allume
+    const suppr = ev.target.closest("[data-suppr]");
+    if (suppr) { plan3d.points[vue3d] = plan3d.points[vue3d].filter((p) => p.id !== suppr.dataset.suppr); afficherPoints3d(); return sauverPoints3d(); }
+    if (ev.target.closest(".p3d")) return;
+    choix3d = $("a3d-choix")?.value || "";
+    if (!choix3d) { $("a3d-statut").textContent = "Choisis d'abord un appareil dans la liste."; return; }
+    plan3d.points[vue3d].push({ id: Math.random().toString(36).slice(2, 10), entite: choix3d, ...pos3d(ev) });
+    afficherPoints3d(); sauverPoints3d();
+  });
+  $("accueil3d").addEventListener("change", async (ev) => {
+    if (ev.target.id === "a3d-choix") { choix3d = ev.target.value; return; }
+    const champ = ev.target.closest("[data-a3d-fichier]");
+    if (!champ || !champ.files[0]) return;
+    const donnees = new FormData(); donnees.append("image", champ.files[0]);
+    const statut = $("a3d-statut"); if (statut) statut.textContent = "Envoi de l'image…";
+    try {
+      const r = await fetch(`/v1/maison/plan3d/${vue3d}/image`, { method: "PUT", body: donnees, headers: jeton ? { Authorization: `Bearer ${jeton}` } : {} });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `erreur ${r.status}`);
+      await chargerPlan3d();
+    } catch (err) { if (statut) statut.textContent = err.message; else parler(err.message); }
+  });
+  // Glisser un point pour le déplacer (souris, doigt, stylet)
+  $("accueil3d").addEventListener("pointerdown", (ev) => {
+    const el = ev.target.closest(".p3d");
+    if (!edition3d || !el || ev.target.closest("[data-suppr]")) return;
+    ev.preventDefault();
+    tirage3d = { el, id: el.dataset.p3d, bouge: false };
+    el.classList.add("tire"); el.setPointerCapture(ev.pointerId);
+  });
+  $("accueil3d").addEventListener("pointermove", (ev) => {
+    if (!tirage3d) return;
+    const p = pos3d(ev); tirage3d.bouge = true; tirage3d.p = p;
+    tirage3d.el.style.left = `${p.x}%`; tirage3d.el.style.top = `${p.y}%`;
+  });
+  const lacher3d = () => {
+    if (!tirage3d) return;
+    const t = tirage3d; tirage3d = null; t.el.classList.remove("tire");
+    if (t.bouge && t.p) { const p = plan3d.points[vue3d].find((x) => x.id === t.id); if (p) Object.assign(p, t.p); sauverPoints3d(); }
+    afficherPoints3d();
+  };
+  $("accueil3d").addEventListener("pointerup", lacher3d);
+  $("accueil3d").addEventListener("pointercancel", lacher3d);
 
   // Une catégorie (raccourci du haut) : ses appareils, étage par étage, avec « tout éteindre » par étage
   function vueCategorie(visibles, etages) {
@@ -1638,7 +1976,7 @@
       const titre = `<div class="piece-titre ${estPiece ? "" : "simple"}">${ico(estPiece ? "maison" : "prise")}<h3>${e(p.nom)}</h3>
         ${lum.length ? `<span class="eclairage" title="Lumières allumées">${ico("ampoule")}${lum.length}</span>` : ""}<span class="climat">${climat}</span></div>`;
       const tuiles = replie ? "" : autres.map(tuileGroupe).join("");
-      return `<article class="piece verre">
+      return `<article class="piece verre" data-piece-id="${e(cle)}">
         ${estPiece ? `<div class="entete-piece"><img src="/static/home/pieces/${photo(p.nom, rang)}.jpg" alt="" loading="lazy"><div class="badges">${badges}</div>${titre}</div>` : titre}
         <div class="corps-piece">
         ${cams.length && !replie ? `<div class="cams">${cams.map(vignetteCamera).join("")}</div>` : ""}
