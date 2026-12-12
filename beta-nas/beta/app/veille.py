@@ -172,6 +172,8 @@ class Veille:
     def delestage(self, puissance_w: float | None, borne: dict | None, maintenant: float | None = None) -> tuple[int | None, Message | None]:
         """Nouveau courant max de la borne (A) si la maison dépasse l'abonnement, ou None ; et un message la 1re fois."""
         maintenant = time.time() if maintenant is None else maintenant
+        if self.abonnement_w <= 0:  # ABONNEMENT_KVA=0 : délestage arrêté, Bêta ne touche jamais au courant de la borne
+            return None, None
         if puissance_w is None or not borne or not borne.get("en_charge") or not borne["entites"].get("courant"):
             self._bas_depuis = None
             if borne and not borne.get("branchee"):
@@ -189,7 +191,8 @@ class Veille:
                                   f"{self.abonnement_w / 1000:.0f} kVA : la borne passe de {courant} à {nouveau} A pour ne pas disjoncter. "
                                   "Elle remontera toute seule.".replace(".", ",", 1))
             return nouveau, message
-        if puissance_w < self.abonnement_w * 0.75 and courant < self.courant_max:
+        # Ne remonte que ce que Bêta a lui-même baissé (un courant réglé à la main, pour un essai, reste tel quel)
+        if self._ralentie and puissance_w < self.abonnement_w * 0.75 and courant < self.courant_max:
             self._bas_depuis = self._bas_depuis or maintenant
             if maintenant - self._bas_depuis >= 120:
                 self._bas_depuis = maintenant

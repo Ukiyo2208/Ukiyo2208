@@ -26,6 +26,12 @@ def test_delestage_de_la_borne():
     assert v.delestage(9500, _borne(courant=6), 200) == (None, None)  # déjà au minimum
     assert v.delestage(9500, _borne("Preparing"), 300) == (None, None)  # pas en charge
     assert v.delestage(None, _borne(), 400) == (None, None)  # sans compteur général
+    # Un courant baissé à la main (essai) n'est jamais remonté par Bêta
+    v2 = veille.Veille(abonnement_kva=9, courant_max=16)
+    assert v2.delestage(5000, _borne(courant=8), 0) == (None, None) and v2.delestage(5000, _borne(courant=8), 300) == (None, None)
+    # ABONNEMENT_KVA=0 : délestage arrêté, même si la maison tire beaucoup
+    v0 = veille.Veille(abonnement_kva=0, courant_max=16)
+    assert v0.delestage(20000, _borne(courant=16), 0) == (None, None) and v0.delestage(100, _borne(courant=8), 300) == (None, None)
 
 
 def test_puissance_generale():

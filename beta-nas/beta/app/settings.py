@@ -116,7 +116,7 @@ class Settings:
     voiture_nom: str = "Voiture"
     borne_motif: str = "charger|borne|wallbox|ocpp|evse"  # borne de recharge OCPP (mots dans les identifiants)
     borne_demander: bool = True
-    abonnement_kva: float = 9.0  # puissance de l'abonnement : la borne ralentit avant de faire disjoncter
+    abonnement_kva: float = 9.0  # puissance de l'abonnement : la borne ralentit avant de faire disjoncter (0 = délestage arrêté)
     borne_courant_max: int = 16  # ampères rendus à la borne quand la maison consomme peu
     presence_cameras: str = "exterieur"  # exterieur (dehors toujours, dedans si maison vide), absent, toujours, non
     rappel_charge_heure: str = "21:00"
