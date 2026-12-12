@@ -265,7 +265,7 @@ class Carte:
             points = decoder_polyline(jambe.get("shape", ""), 6)
             coords.extend([lon, lat] for lat, lon in (points[1:] if coords else points))
             for m in jambe.get("maneuvers", []):
-                consignes.append({"texte": m.get("instruction", ""), "km": _nb(m.get("length")),
+                consignes.append({"texte": m.get("instruction", ""), "voix": m.get("verbal_pre_transition_instruction") or "", "km": _nb(m.get("length")),
                                   "min": round(_nb(m.get("time")) / 60, 1) if _nb(m.get("time")) is not None else None})
         resume = trip.get("summary", {})
         temps = _nb(resume.get("time"))

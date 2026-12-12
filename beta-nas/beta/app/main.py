@@ -32,7 +32,7 @@ from . import alertes as alertes_, android as android_, borne as borne_, command
 from . import resume as resume_
 from . import tarifs as tarifs_
 from . import pilotage as pilotage_
-from . import aiguillage, carte as carte_, direct as direct_, mammouth as mammouth_, ocpp_serveur
+from . import aiguillage, carte as carte_, https_local, direct as direct_, mammouth as mammouth_, ocpp_serveur
 from . import plex as plex_
 from . import stats as st
 from .homeassistant import HomeAssistant, attributs_utiles
@@ -72,9 +72,17 @@ async def lifespan(app: FastAPI):
         except OSError as e:
             log.warning("Serveur OCPP non démarré (port %s) : %s", s.ocpp_port, e)
             direct_.SERVEUR_OCPP = None
+    https = asyncio.create_task(_https_en_fond(app, s)) if s.https_port else None
     for tache, modeles in s.ia.resume().items():
         log.info("IA pour « %s » : %s", tache, " → ".join(modeles) or "aucune")
     yield
+    if https:
+        if "https" in etat:
+            etat["https"].should_exit = True
+        try:
+            await asyncio.wait_for(https, 5)
+        except (asyncio.TimeoutError, asyncio.CancelledError):
+            https.cancel()
     prechauffage.cancel()
     if publication:
         publication.cancel()
@@ -97,6 +105,17 @@ async def lifespan(app: FastAPI):
         await etat["mammouth"].fermer()
     if "carte" in etat:
         await etat["carte"].fermer()
+
+
+async def _https_en_fond(app_: FastAPI, s: cfg.Settings) -> None:
+    """https de la maison sur HTTPS_PORT (certificat « Bêta maison ») : sans lui, pas de GPS dans Bêta Map."""
+    try:
+        _, certificat, cle = await asyncio.to_thread(https_local.preparer, Path(s.donnees) / "https", https_local.noms_voulus(s.https_noms))
+        etat["https"] = https_local.serveur(app_, s.https_port, certificat, cle)
+        log.info("https de la maison sur le port %s", s.https_port)
+        await etat["https"].serve()
+    except (SystemExit, OSError, ImportError, ValueError) as e:  # port pris, certificat illisible… Bêta continue en http
+        log.warning("https non démarré (port %s) : %s", s.https_port, e)
 
 
 STATIQUE = Path(__file__).parent / "static"
@@ -1197,6 +1216,17 @@ async def page_carte():
     return HTMLResponse((STATIQUE / "carte.html").read_text(encoding="utf-8"))
 
 
+@app.get("/certificat", include_in_schema=False)
+async def certificat_maison():
+    """Le certificat PUBLIC de l'autorité « Bêta maison », à installer une fois sur le téléphone (jamais la clé)."""
+    s: cfg.Settings = etat["settings"]
+    chemin = Path(s.donnees) / "https" / "autorite.crt"
+    if not s.https_port or not chemin.exists():
+        raise HTTPException(status_code=404, detail="https de la maison non activé (HTTPS_PORT)")
+    return Response(chemin.read_bytes(), media_type="application/x-x509-ca-cert",
+                    headers={"Content-Disposition": 'attachment; filename="Beta-maison.crt"'})
+
+
 @app.get("/carte/tuiles/{z}/{x}/{y}.png", include_in_schema=False)
 async def carte_tuile(z: int, x: int, y: int):
     """Fond OpenStreetMap hébergé sur le NAS. Sans jeton (des images <img> ne peuvent pas en envoyer) :
@@ -1219,7 +1249,7 @@ async def carte_nas():
 @app.get("/v1/carte/config", dependencies=[Depends(verifier_jeton)])
 async def carte_config():
     """Fonds de carte (IGN), style vectoriel pour l'appli iOS, et quelles sources sont actives."""
-    return _carte().config()
+    return _carte().config() | {"https_port": etat["settings"].https_port}
 
 
 @app.get("/v1/carte/positions", dependencies=[Depends(verifier_jeton)])

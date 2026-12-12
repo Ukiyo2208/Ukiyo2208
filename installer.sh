@@ -201,6 +201,9 @@ ok "Code copié (réglages et données existants conservés)"
 [ -f "$ENV_BETA" ] || cp "$DEST/beta-nas/.env.example" "$ENV_BETA"
 chmod 600 "$ENV_BETA"
 env_si_vide "$ENV_BETA" BETA_TOKEN "$(aleatoire 32)"
+# https de la maison (GPS et guidage de Bêta Map) : le certificat « Bêta maison » couvre l'adresse actuelle du NAS
+NOM_NAS=$(hostname 2>/dev/null | tr -cd 'A-Za-z0-9-')
+env_ecrire "$ENV_BETA" HTTPS_NOMS "$(ip_nas)${NOM_NAS:+,$NOM_NAS.local}"
 env_si_vide "$ENV_BETA" BETA_LECTURE_TOKEN "$(aleatoire 32)"
 env_si_vide "$ENV_BETA" NAS_NOM "$(hostname 2>/dev/null || echo NAS)"
 [ -n "$CLE_ANTHROPIC" ] && env_ecrire "$ENV_BETA" ANTHROPIC_API_KEY "$CLE_ANTHROPIC"
@@ -499,6 +502,7 @@ EOF
 echo "  ${G}Bêta home${N}         http://$IP:8800/home/  (maison, musique, Plex ; Alexa et HomeKit : boutons en haut)"
 echo "  ${G}Bêta Tool${N}         http://$IP:8080        (ta boîte à outils : onglet « Bêta Tool » de la barre)"
 a_profil photos && echo "  ${G}Photos (Immich)${N}   http://$IP:2283        (crée ton compte, puis appli « Immich » sur le téléphone : sauvegarde automatique)"
+echo "  ${G}Guidage (https)${N}   https://$IP:8443/carte/  (une fois : installe http://$IP:8800/certificat sur le téléphone)"
 a_profil carte && echo "  ${G}Bêta Map${N}          http://$IP:8800/carte/  (hébergée sur le NAS ; IGN en attendant la fin de la construction)"
 a_profil matter && echo "  ${G}Matter${N}            http://$IP:8800/dev/  (Matter › colle le code de partage d'un appareil › Associer)"
 a_profil discord && echo "  ${G}Bot Discord${N}       tape /aide dans ton serveur Discord"

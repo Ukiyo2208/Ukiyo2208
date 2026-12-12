@@ -574,6 +574,7 @@ Une source qui ne répond pas est signalée sous la liste, les autres continuent
 
 | API | Rôle |
 |---|---|
+| `GET /certificat` | certificat public de l'autorité « Bêta maison » (à installer sur le téléphone pour le https) |
 | `GET /carte/tuiles/{z}/{x}/{y}.png` | fond OpenStreetMap hébergé sur le NAS (sans jeton : données publiques) |
 | `GET /v1/carte/nas` | état des services de carte du NAS (ok, en construction…) |
 | `GET /v1/carte/config` | fonds de carte IGN, style vectoriel du Plan IGN (pour MapLibre dans l'appli iOS), sources actives |
@@ -586,6 +587,32 @@ Une source qui ne répond pas est signalée sous la liste, les autres continuent
 
 Pour l'appli iOS : MapKit (Apple) fait la recherche d'entreprises et la navigation guidée gratuitement dans l'appli
 (`MKLocalSearch`, `MKDirections`), sans clé côté serveur ; ou MapLibre avec le style vectoriel IGN ci-dessus.
+
+### Navigation guidée
+
+Après **Calculer le trajet**, le bouton **▶ Guidage** passe en plein écran : la carte suit le téléphone (flèche dans
+le sens de la marche), un bandeau donne la prochaine manœuvre et sa distance (« 260 m · Tournez à gauche sur Rue
+Neuve », puis la suivante si elle est proche), en bas l'heure d'arrivée, le temps et les km restants et la vitesse.
+La voix française du téléphone annonce chaque manœuvre (« Dans 300 mètres, tournez à gauche… », puis au moment de
+tourner ; paliers plus longs sur voie rapide, plus courts à pied) et l'arrivée ; 🔊 coupe la voix. Si tu sors du
+trajet, Bêta recalcule tout seul depuis ta position (« Nouvel itinéraire »). L'écran reste allumé pendant le guidage.
+Glisser la carte arrête de la suivre ; ◎ la recentre.
+
+Le GPS n'est donné par les navigateurs qu'aux pages en **https**. Bêta sert donc aussi
+`https://IP_DU_NAS:8443/carte/` avec un certificat créé sur le NAS (autorité « Bêta maison », dans `data/beta/https`,
+la clé ne quitte jamais le NAS ; l'autorité ne peut signer que pour les adresses privées et les noms `.local`, jamais
+pour un vrai site) :
+
+1. une seule fois, sur le téléphone, ouvre `http://IP_DU_NAS:8800/certificat` (dans **Safari** sur iPhone), puis
+   Réglages › Général › VPN et gestion de l'appareil › installer le profil, et Réglages › Général › Informations ›
+   Réglages des certificats › activer « Bêta maison » (Android : Paramètres › Sécurité › Installer un certificat ›
+   Certificat CA) ;
+2. ouvre `https://IP_DU_NAS:8443/carte/` et ajoute-la à l'écran d'accueil (le jeton est redemandé une fois).
+
+La page explique ces étapes si on lance le guidage en http. Réglages dans `.env` : `HTTPS_PORT` (8443, `0` = arrêté)
+et `HTTPS_NOMS` (adresses du NAS dans le certificat, écrites par l'installateur ; si l'adresse change, le certificat
+est refait au démarrage, sans réinstaller l'autorité). Hors de la maison : par le VPN (WireGuard), même adresse.
+Pour essayer sans bouger : `…/carte/?simuler=30` fait avancer le guidage seul à 30 m/s.
 
 ### Bêta Map hébergée sur le NAS (profil `carte`)
 

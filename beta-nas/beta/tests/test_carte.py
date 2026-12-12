@@ -189,7 +189,7 @@ def test_nas_itineraire_recherche_et_fond():
     t = asyncio.run(c.itineraire([MAISON, (45.8, 4.9), (46.0, 5.0)], plus_court=True))
     assert t["km"] == 12.4 and t["minutes"] == 18.5 and "Valhalla" in t["source"] and "secours" not in t
     assert t["geometrie"]["coordinates"] == [[4.85, 45.75], [4.9, 45.8], [5.0, 46.0]]  # point commun des étapes non répété
-    assert t["consignes"][0] == {"texte": "Tournez à gauche sur Rue Neuve.", "km": 0.3, "min": 0.5}
+    assert t["consignes"][0] == {"texte": "Tournez à gauche sur Rue Neuve.", "voix": "", "km": 0.3, "min": 0.5}
     r = asyncio.run(c.rechercher("paix", MAISON))
     assert r["sources"] == {"nas": "ok"}
     adresse, lieu = r["resultats"]

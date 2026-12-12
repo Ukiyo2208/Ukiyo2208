@@ -92,6 +92,32 @@
     .onglets button { font-size: 12px; }
   }
   .poignee { display: none; }
+
+  /* Navigation guidée : bandeau de la prochaine manœuvre en haut, arrivée et commandes en bas */
+  body.guidage .panneau, body.guidage .commandes, body.guidage .beta-sections, body.guidage .beta-plus,
+  body.guidage .leaflet-control-zoom { display: none !important; }
+  .guidage { position: fixed; inset: 0; z-index: 30; pointer-events: none; }
+  .guidage > * { pointer-events: auto; }
+  .bandeau { position: absolute; top: calc(12px + env(safe-area-inset-top)); left: 12px; right: 12px; max-width: 560px; margin: 0 auto; display: flex; gap: 14px;
+             align-items: center; padding: 14px 16px; border-radius: 20px; background: linear-gradient(135deg, #1b5fd9, #0f3a9e); color: #fff; box-shadow: var(--ombre); }
+  .bandeau.arrive { background: linear-gradient(135deg, #1fa463, #137a49); }
+  .fleche { font-size: 44px; width: 58px; text-align: center; line-height: 1; flex: none; }
+  .g-dist { font: 800 28px/1.1 var(--police); }
+  .g-texte { font-size: 17px; font-weight: 600; line-height: 1.25; }
+  .g-ensuite { font-size: 13px; opacity: .85; margin-top: 4px; }
+  .bas { position: absolute; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); max-width: 560px; margin: 0 auto; display: flex; align-items: center;
+         gap: 10px; padding: 10px 12px; border-radius: 20px; background: var(--verre-nav); border: 1px solid var(--bord); backdrop-filter: var(--flou);
+         -webkit-backdrop-filter: var(--flou); box-shadow: var(--ombre); }
+  .g-resume { flex: 1; display: grid; min-width: 0; } .g-resume strong { font-size: 22px; color: var(--vert); } .g-resume span { font-size: 13px; color: var(--doux); }
+  .g-vitesse { width: 50px; height: 50px; border-radius: 50%; background: #fff; color: #111; display: grid; place-items: center; align-content: center; font: 800 17px/1 var(--police); flex: none; }
+  .g-vitesse small { font-size: 9px; font-weight: 600; }
+  .rond-g { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--bord); background: rgba(255, 255, 255, .08); color: var(--texte); font-size: 18px; cursor: pointer; flex: none; }
+  .bouton.arret { background: #d93a4a; }
+  .g-message { position: absolute; top: calc(140px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); max-width: calc(100% - 24px); padding: 8px 14px;
+               border-radius: 999px; background: rgba(12, 20, 60, .95); border: 1px solid var(--bord-fort); font-size: 13px; text-align: center; }
+  .fleche-nav { width: 40px; height: 40px; transition: transform .4s; }
+  .aide-https { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(255, 211, 77, .1); border: 1px solid rgba(255, 211, 77, .35); font-size: 13px; line-height: 1.45; }
+  .aide-https a { color: var(--cyan); }
   .connexion { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: rgba(3, 8, 25, .8); }
   .connexion form { display: grid; gap: 10px; padding: 24px; border-radius: 18px; background: var(--verre-fort); border: 1px solid var(--bord); width: min(360px, 90vw); }
 </style>
@@ -162,6 +188,21 @@
     <button type="button" id="ma-position" title="Ma position">📍<span class="txt"> Ma position</span></button>
     <button type="button" id="voir-maison" title="Maison">🏠<span class="txt"> Maison</span></button>
     <button type="button" id="voir-famille" title="Tout le monde">👪<span class="txt"> Tout le monde</span></button>
+  </div>
+</div>
+
+<div class="guidage" id="guidage" hidden>
+  <div class="bandeau" id="g-bandeau" role="status" aria-live="polite">
+    <div class="fleche" id="g-fleche">↑</div>
+    <div><div class="g-dist" id="g-dist"></div><div class="g-texte" id="g-texte">Recherche du signal GPS…</div><div class="g-ensuite" id="g-ensuite"></div></div>
+  </div>
+  <div class="g-message" id="g-message" hidden></div>
+  <div class="bas">
+    <div class="g-vitesse" id="g-vitesse" title="Vitesse">–<small>km/h</small></div>
+    <div class="g-resume"><strong id="g-arrivee">–</strong><span id="g-reste"></span></div>
+    <button class="rond-g" type="button" id="g-centrer" title="Recentrer" hidden>◎</button>
+    <button class="rond-g" type="button" id="g-son" title="Voix">🔊</button>
+    <button class="bouton arret" type="button" id="g-arreter">Arrêter</button>
   </div>
 </div>
 
@@ -342,15 +383,237 @@
         cadrer(ligneTrajet.getBounds(), 17);
       }
       $("trajet").innerHTML = `<div class="resume-trajet"><strong>${duree(t.minutes)}</strong><span class="doux">${km(t.km)} · ${profil === "pied" ? "à pied" : "en voiture"}</span></div>
-        <div class="ligne"><button class="bouton" type="button" id="trajet-tel">📱 Envoyer au téléphone</button>
+        <div class="ligne"><button class="bouton" type="button" id="trajet-guidage">▶ Guidage</button>
+          <button class="bouton secondaire" type="button" id="trajet-tel">📱 Au téléphone</button>
           <a class="bouton secondaire" href="${e(t.liens.apple)}" target="_blank" rel="noopener">Plans</a>
           <a class="bouton secondaire" href="${e(t.liens.google)}" target="_blank" rel="noopener">Google Maps</a>
           <a class="bouton secondaire" href="${e(t.liens.waze)}" target="_blank" rel="noopener">Waze</a></div>
         <ol class="consignes">${t.consignes.filter((c) => c.texte).slice(0, 60).map((c) => `<li><span>${e(c.texte)}</span>${c.km ? ` · ${km(c.km)}` : ""}</li>`).join("")}</ol>
         <p class="sources">Itinéraire : ${e(t.source)}${t.secours ? `<br>${e(t.secours)}` : ""}</p>`;
       $("trajet-tel").onclick = () => envoyerTelephone(arrivee, { km: t.km, minutes: t.minutes });
+      $("trajet-guidage").onclick = demarrerGuidage;
     } catch (err) { $("trajet").innerHTML = `<p class="message erreur">${e(err.message)}</p>`; }
   }
+
+  // ---------------------------------------------------------------- navigation guidée
+  // Suit le GPS du téléphone le long du trajet : prochaine manœuvre, voix française, recalcul si on sort du trajet.
+  // Les navigateurs ne donnent le GPS qu'en https : https://IP_DU_NAS:8443/carte/ (certificat « Bêta maison »).
+  const SIMULER = new URLSearchParams(location.search).get("simuler");  // ?simuler=30 : avance seul à 30 m/s (essai)
+  let nav = null, verrou = null, sonActif = lire("betamap_son") !== "non";
+  const RAD = Math.PI / 180;
+  function metres(a, b) {
+    const h = Math.sin((b[0] - a[0]) * RAD / 2) ** 2 + Math.cos(a[0] * RAD) * Math.cos(b[0] * RAD) * Math.sin((b[1] - a[1]) * RAD / 2) ** 2;
+    return 12742000 * Math.asin(Math.sqrt(h));
+  }
+  function capEntre(a, b) {
+    const y = Math.sin((b[1] - a[1]) * RAD) * Math.cos(b[0] * RAD);
+    const x = Math.cos(a[0] * RAD) * Math.sin(b[0] * RAD) - Math.sin(a[0] * RAD) * Math.cos(b[0] * RAD) * Math.cos((b[1] - a[1]) * RAD);
+    return (Math.atan2(y, x) / RAD + 360) % 360;
+  }
+  const distanceTexte = (m) => m >= 1000 ? `${(m / 1000).toLocaleString("fr-FR", { maximumFractionDigits: m >= 10000 ? 0 : 1 })} km` : `${m >= 100 ? Math.round(m / 10) * 10 : Math.max(0, Math.round(m / 5) * 5)} m`;
+  const distanceDite = (m) => m >= 1000 ? `${(Math.round(m / 100) / 10).toLocaleString("fr-FR")} kilomètre${m >= 1500 ? "s" : ""}` : `${Math.round(m / 50) * 50 || Math.round(m)} mètres`;
+  function flecheDe(texte) {
+    const t = texte.toLowerCase();
+    if (/arriv|destination/.test(t)) return "🏁";
+    if (/demi-tour/.test(t)) return "⮌";
+    if (/rond-point|giratoire/.test(t)) return "⟳";
+    if (/légèrement à gauche|serrez à gauche|restez à gauche|bretelle.*gauche/.test(t)) return "↖";
+    if (/légèrement à droite|serrez à droite|restez à droite|bretelle.*droite|sortie/.test(t)) return "↗";
+    if (/gauche/.test(t)) return "↰";
+    if (/droite/.test(t)) return "↱";
+    return "↑";
+  }
+
+  function preparerGuidage(t) {
+    const g = t.geometrie || {};
+    const lignes = g.type === "MultiLineString" ? g.coordinates : [g.coordinates || []];
+    const pts = lignes.flat().map(([lon, lat]) => [lat, lon]);
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + metres(pts[i - 1], pts[i]));
+    const total = cum[cum.length - 1] || 0;
+    // Chaque consigne commence après la somme des longueurs des précédentes (mise à l'échelle de la géométrie)
+    const kmTotal = t.consignes.reduce((s, c) => s + (c.km || 0), 0);
+    const echelle = kmTotal > 0 ? total / (kmTotal * 1000) : 1;
+    let d = 0;
+    const man = t.consignes.map((c) => { const m = { d, texte: c.texte || "", voix: c.voix || c.texte || "" }; d += (c.km || 0) * 1000 * echelle; return m; })
+      .filter((m) => m.texte);
+    const dernier = man[man.length - 1];
+    if (dernier && /arriv/i.test(dernier.texte)) dernier.d = total;
+    else man.push({ d: total, texte: "Arrivée à destination", voix: "Vous êtes arrivé à destination." });
+    return { trajet: t, pts, cum, total, man, prog: 0, idx: 0 };
+  }
+
+  // Le point du trajet le plus proche de la position : écart (m) et distance déjà parcourue (m)
+  function projeter(p) {
+    const r = nav.route, cosLat = Math.cos(p[0] * RAD);
+    const xy = (q) => [(q[1] - p[1]) * 111320 * cosLat, (q[0] - p[0]) * 110540];
+    let meilleur = { ecart: Infinity, prog: r.prog, i: r.idx };
+    const chercher = (de, a) => {
+      for (let i = Math.max(0, de); i < Math.min(r.pts.length - 1, a); i++) {
+        const [ax, ay] = xy(r.pts[i]), [bx, by] = xy(r.pts[i + 1]);
+        const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+        const k = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
+        const ecart = Math.hypot(ax + k * dx, ay + k * dy);
+        if (ecart < meilleur.ecart) meilleur = { ecart, prog: r.cum[i] + k * (r.cum[i + 1] - r.cum[i]), i };
+      }
+    };
+    chercher(r.idx - 10, r.idx + 400);
+    if (meilleur.ecart > 60) chercher(0, r.pts.length);
+    return meilleur;
+  }
+
+  function parler(texte) {
+    if (!sonActif || !texte || !("speechSynthesis" in window)) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(texte);
+    u.lang = "fr-FR";
+    const voix = speechSynthesis.getVoices().find((v) => v.lang?.startsWith("fr"));
+    if (voix) u.voice = voix;
+    speechSynthesis.speak(u);
+  }
+  function messageGuidage(texte, secondes = 4) {
+    $("g-message").textContent = texte; $("g-message").hidden = !texte;
+    clearTimeout(messageGuidage.minuterie);
+    if (texte && secondes) messageGuidage.minuterie = setTimeout(() => { $("g-message").hidden = true; }, secondes * 1000);
+  }
+  async function garderEcranAllume() {
+    try { if (nav && navigator.wakeLock && !document.hidden) verrou = await navigator.wakeLock.request("screen"); } catch (_) { verrou = null; }
+  }
+  document.addEventListener("visibilitychange", () => { if (nav && !document.hidden) garderEcranAllume(); });
+
+  function aideHttps() {
+    const port = config?.https_port;
+    const adresse = port ? `https://${location.hostname}:${port}/carte/` : "";
+    return `<div class="aide-https"><b>Le guidage a besoin du GPS</b>, que les navigateurs ne donnent qu'aux pages en <b>https</b>.<br>${port
+      ? `1. Une seule fois : <a href="/certificat">télécharge le certificat « Bêta maison »</a>, puis sur iPhone : Réglages › Général › VPN et gestion de l'appareil › installer ; Réglages › Général › Informations › Réglages des certificats › activer « Bêta maison » (Android : Paramètres › Sécurité › Installer un certificat › Certificat CA).<br>2. Ouvre <a href="${e(adresse)}">${e(adresse)}</a> (ton jeton te sera redemandé une fois).`
+      : "Active-le sur le NAS : <code>HTTPS_PORT=8443</code> et <code>HTTPS_NOMS=</code>l'adresse du NAS dans <code>.env</code>, puis relance Bêta (l'installateur le fait)."}</div>`;
+  }
+
+  async function demarrerGuidage() {
+    if (!dernierTrajet?.geometrie) return;
+    if (!SIMULER && (!window.isSecureContext || !navigator.geolocation)) {
+      $("trajet").querySelector(".aide-https")?.remove();
+      $("trajet-guidage").closest(".ligne").insertAdjacentHTML("afterend", aideHttps());
+      $("panneau").classList.add("grand"); $("trajet").querySelector(".aide-https").scrollIntoView({ block: "nearest" });
+      return;
+    }
+    nav = { route: preparerGuidage(dernierTrajet), dits: new Set(), horsRoute: 0, dernierRecalcul: 0, suivi: true, dernier: null, cap: 0, arrive: false };
+    document.body.classList.add("guidage"); $("guidage").hidden = false; carte.closePopup();
+    $("g-son").textContent = sonActif ? "🔊" : "🔇";
+    $("g-bandeau").classList.remove("arrive");
+    $("g-fleche").textContent = "↑"; $("g-dist").textContent = ""; $("g-texte").textContent = "Recherche du signal GPS…"; $("g-ensuite").textContent = "";
+    if (!nav.repere) nav.repere = L.marker([arrivee.lat, arrivee.lon], { icon: L.divIcon({ className: "", iconSize: [40, 40], iconAnchor: [20, 20],
+      html: '<svg class="fleche-nav" viewBox="0 0 40 40"><circle cx="20" cy="20" r="18" fill="rgba(47,139,255,.25)"/><path d="M20 6 L31 32 L20 26 L9 32Z" fill="#2f8bff" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg>' }), zIndexOffset: 2000 });
+    parler("Guidage démarré.");  // dit depuis le clic : débloque la voix sur iPhone
+    garderEcranAllume();
+    if (SIMULER) {
+      const vitesse = Math.max(1, +SIMULER || 14);
+      let parcouru = 0;
+      nav.simulation = setInterval(() => {
+        const r = nav.route; parcouru = Math.min(r.total, parcouru + vitesse);
+        let i = 0; while (i < r.cum.length - 2 && r.cum[i + 1] < parcouru) i++;
+        const k = r.cum[i + 1] > r.cum[i] ? (parcouru - r.cum[i]) / (r.cum[i + 1] - r.cum[i]) : 0;
+        const p = [r.pts[i][0] + k * (r.pts[i + 1][0] - r.pts[i][0]), r.pts[i][1] + k * (r.pts[i + 1][1] - r.pts[i][1])];
+        surPosition({ coords: { latitude: p[0], longitude: p[1], accuracy: 5, speed: vitesse, heading: capEntre(r.pts[i], r.pts[i + 1]) } });
+      }, 1000);
+    } else {
+      nav.suiviGps = navigator.geolocation.watchPosition(surPosition, (err) => {
+        if (err.code === 1) { arreterGuidage(); alert("Localisation refusée : autorise-la pour ce site dans les réglages du téléphone."); }
+        else messageGuidage("Signal GPS faible…", 0);
+      }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 });
+    }
+  }
+
+  function surPosition(g) {
+    if (!nav) return;
+    const p = [g.coords.latitude, g.coords.longitude], precision = g.coords.accuracy || 0, r = nav.route;
+    if ($("g-message").textContent === "Signal GPS faible…") messageGuidage("");
+    // Cap de la flèche : celui du GPS en roulant, sinon le sens du déplacement, sinon celui du trajet
+    if (g.coords.heading != null && !isNaN(g.coords.heading) && (g.coords.speed || 0) > 1) nav.cap = g.coords.heading;
+    else if (nav.dernier && metres(nav.dernier, p) > 4) nav.cap = capEntre(nav.dernier, p);
+    nav.dernier = p;
+    nav.repere.setLatLng(p).addTo(carte);
+    const svg = nav.repere.getElement()?.querySelector(".fleche-nav");
+    if (svg) svg.style.transform = `rotate(${nav.cap}deg)`;
+    const v = g.coords.speed;
+    $("g-vitesse").innerHTML = `${v != null && !isNaN(v) ? Math.round(v * 3.6) : "–"}<small>km/h</small>`;
+    if (nav.suivi) carte.setView(p, (v || 0) > 25 ? 15 : (v || 0) > 12 ? 16 : 17, { animate: true });
+    if (nav.arrive) return;
+
+    // Sorti du trajet ? (deux positions de suite, au-delà de la précision du GPS) -> nouveau trajet depuis ici
+    const proj = projeter(p);
+    const seuil = (profil === "pied" ? 30 : 50) + Math.min(precision, 40);
+    if (proj.ecart > seuil) {
+      nav.horsRoute++;
+      if (nav.horsRoute >= 2 && Date.now() - nav.dernierRecalcul > 12000) recalculer(p);
+      return;
+    }
+    nav.horsRoute = 0;
+    r.prog = proj.prog; r.idx = proj.i;
+
+    const resteM = Math.max(0, r.total - r.prog);
+    if (resteM < 25 || metres(p, [arrivee.lat, arrivee.lon]) < 25) return arriver();
+    const k = r.man.findIndex((m, i) => i > 0 && m.d > r.prog + 3);
+    const m = r.man[k >= 0 ? k : r.man.length - 1], suivante = r.man[(k >= 0 ? k : r.man.length - 1) + 1];
+    const avant = Math.max(0, m.d - r.prog);
+    $("g-fleche").textContent = flecheDe(m.texte);
+    $("g-dist").textContent = distanceTexte(avant);
+    $("g-texte").textContent = m.texte;
+    $("g-ensuite").textContent = suivante && suivante.d - m.d < 300 ? `Puis : ${suivante.texte}` : "";
+    const minutes = (r.trajet.minutes || 0) * (resteM / (r.total || 1));
+    $("g-arrivee").textContent = new Date(Date.now() + minutes * 60000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+    $("g-reste").textContent = `${duree(minutes)} · ${km(resteM / 1000)}`;
+
+    // Annonces : le palier le plus proche pas encore dit (« Dans 300 mètres, tournez… », puis la consigne)
+    const paliers = profil === "pied" ? [100, 15] : (v || 0) > 25 ? [2000, 800, 60] : [1000, 300, 40];
+    const palier = [...paliers].reverse().find((x) => avant <= x);
+    const cle = `${k}:${palier}`;
+    if (palier && !nav.dits.has(cle)) {
+      paliers.filter((x) => x >= palier).forEach((x) => nav.dits.add(`${k}:${x}`));
+      const phrase = m.voix.replace(/\.$/, ""), dernierPalier = palier === paliers[paliers.length - 1];
+      if (m === r.man[r.man.length - 1]) { if (!dernierPalier) parler(`Dans ${distanceDite(avant)}, vous arriverez à destination`); }  // « arrivé » : dit par arriver()
+      else parler(dernierPalier ? phrase : `Dans ${distanceDite(avant)}, ${phrase.charAt(0).toLowerCase()}${phrase.slice(1)}`);
+    }
+  }
+
+  async function recalculer(p) {
+    nav.dernierRecalcul = Date.now();
+    messageGuidage("Nouvel itinéraire…", 0);
+    try {
+      const t = await api(`/v1/carte/itineraire?de=${p[0]},${p[1]}&a=${arrivee.lat},${arrivee.lon}&profil=${profil}&plus_court=${court}`);
+      if (!nav) return;
+      dernierTrajet = t;
+      if (ligneTrajet) carte.removeLayer(ligneTrajet);
+      ligneTrajet = L.geoJSON(t.geometrie, { style: { color: "#4fd1ff", weight: 6, opacity: .9 } }).addTo(carte);
+      nav.route = preparerGuidage(t); nav.dits = new Set(); nav.horsRoute = 0;
+      messageGuidage("Nouvel itinéraire"); parler("Nouvel itinéraire.");
+    } catch (err) { messageGuidage(`Recalcul impossible (${err.message}) : nouvel essai bientôt`, 6); }
+  }
+
+  function arriver() {
+    nav.arrive = true;
+    $("g-bandeau").classList.add("arrive");
+    $("g-fleche").textContent = "🏁"; $("g-dist").textContent = "Arrivé"; $("g-texte").textContent = arrivee.nom || "Destination"; $("g-ensuite").textContent = "";
+    $("g-reste").textContent = ""; $("g-arrivee").textContent = new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+    parler("Vous êtes arrivé à destination.");
+    if (nav.simulation) clearInterval(nav.simulation);
+  }
+
+  function arreterGuidage() {
+    if (!nav) return;
+    if (nav.suiviGps != null) navigator.geolocation.clearWatch(nav.suiviGps);
+    if (nav.simulation) clearInterval(nav.simulation);
+    if (nav.repere) carte.removeLayer(nav.repere);
+    try { verrou?.release(); } catch (_) {}
+    verrou = null; nav = null;
+    if ("speechSynthesis" in window) speechSynthesis.cancel();
+    document.body.classList.remove("guidage"); $("guidage").hidden = true; messageGuidage("");
+    if (ligneTrajet) cadrer(ligneTrajet.getBounds(), 17);
+  }
+  $("g-arreter").onclick = arreterGuidage;
+  $("g-son").onclick = () => { sonActif = !sonActif; ecrire("betamap_son", sonActif ? "oui" : "non"); $("g-son").textContent = sonActif ? "🔊" : "🔇"; if (!sonActif && "speechSynthesis" in window) speechSynthesis.cancel(); };
+  $("g-centrer").onclick = () => { if (!nav) return; nav.suivi = true; $("g-centrer").hidden = true; if (nav.dernier) carte.setView(nav.dernier, 17); };
+  carte.on("dragstart", () => { if (nav) { nav.suivi = false; $("g-centrer").hidden = false; } });
 
   // ---------------------------------------------------------------- bornes
   const calqueBornes = L.layerGroup().addTo(carte);

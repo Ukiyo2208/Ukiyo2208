@@ -80,6 +80,8 @@ class Settings:
     # Bêta Map hébergée sur le NAS (profil « carte ») : vides = services IGN en ligne
     carte_valhalla_url: str = ""  # itinéraires (Valhalla), ex. http://carte-itineraires:8002
     carte_photon_url: str = ""  # recherche d'adresses et de lieux (Photon), ex. http://carte-recherche:2322
+    https_port: int = 0  # https de la maison (GPS de Bêta Map) : 8443 dans docker-compose, 0 = arrêté
+    https_noms: str = ""  # adresses du NAS dans le certificat, ex. 192.168.1.20,nas.local (écrit par l'installateur)
     carte_tuiles_url: str = ""  # fond de carte OpenStreetMap (tileserver-gl), ex. http://carte-tuiles:8080
     claude_model: str = "claude-opus-5-5"
 
@@ -199,6 +201,8 @@ def charger(chemin_config: str | None = None) -> Settings:
         carte_valhalla_url=_env("CARTE_VALHALLA_URL").rstrip("/"),
         carte_photon_url=_env("CARTE_PHOTON_URL").rstrip("/"),
         carte_tuiles_url=_env("CARTE_TUILES_URL").rstrip("/"),
+        https_port=int(_env("HTTPS_PORT", "0") or 0),
+        https_noms=_env("HTTPS_NOMS"),
         ocpp_port=int(_env("OCPP_PORT", "9100") or 0),
         claude_model=_env("CLAUDE_MODEL", Settings.claude_model),
         presence_url=_env("PRESENCE_URL", Settings.presence_url).rstrip("/"),

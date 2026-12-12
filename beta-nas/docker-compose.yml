@@ -81,8 +81,10 @@ services:
       - PIPER_HOST=piper
       - OLLAMA_URL=http://ollama:11434
       - MATTER_URL=${MATTER_URL:-} # serveur Matter de Bêta (profil « matter ») : ws://host.docker.internal:5580/ws
+      - HTTPS_PORT=${HTTPS_PORT:-8443} # https de la maison (certificat « Bêta maison ») : GPS et guidage de Bêta Map
     ports:
       - "8800:8800" # la tablette appelle http://IP_DU_NAS:8800
+      - "${HTTPS_PORT:-8443}:${HTTPS_PORT:-8443}" # https://IP_DU_NAS:8443 (installer d'abord http://IP_DU_NAS:8800/certificat)
       - "4002:4002/udp" # réponses des lampes Govee (pilotage direct, page /dev)
       - "9100:9100" # serveur OCPP de Bêta : la borne s'y connecte quand tu la bascules (ws://IP_DU_NAS:9100/borne)
     extra_hosts:
