@@ -658,9 +658,60 @@ def brief(user, today):
     return {"spent": euros(s["spent"]), "sub": sub}
 
 
+# --- Récap mensuel des abonnements ------------------------------------------------------------------
+
+ABOS = ("Abonnements", "Internet & téléphone")
+
+
+def recap_abonnements(d, today=None):
+    """Le 2 du mois : « tu paies N abonnements, X €/mois », les nouveaux et ceux qui ont augmenté. None si rien."""
+    today = today or date.today()
+    abos = [r for r in recurring(d) if r["active"] and r["category"] in ABOS]
+    if not abos:
+        return None
+    mois = sum(r["monthly"] for r in abos)
+    plus_chers = sorted(abos, key=lambda r: -r["monthly"])[:3]
+    texte = (f"Tu paies {len(abos)} abonnement{'s' if len(abos) > 1 else ''} : {euros(mois)} par mois ({euros(mois * 12)} par an). "
+             "Les plus chers : " + ", ".join(r["name"] + " " + euros(r["monthly"]) for r in plus_chers) + ".")
+    nouveaux = [r for r in abos if (today - date.fromisoformat(r["first"])).days <= 45]
+    if nouveaux:
+        texte += " Nouveau : " + ", ".join(f"{r['name']} ({euros(r['amount'])})" for r in nouveaux) + "."
+    hausses = [r for r in abos if r["increase"]]
+    if hausses:
+        texte += " En hausse : " + ", ".join(f"{r['name']} +{euros(r['increase'])} (+{r['increase_pct']} %)" for r in hausses) + "."
+    return texte
+
+
+def recap_loop():
+    import activity
+    import auth
+    envoyes = store.load("budget/recap", {})
+    while True:
+        time.sleep(300)
+        try:
+            maintenant = time.localtime()
+            import settings
+            if maintenant.tm_mday < 2 or maintenant.tm_hour < 9 or not settings.enabled("budget"):
+                continue
+            mois = time.strftime("%Y-%m", maintenant)
+            users = [u["name"] for u in auth.users()] if auth.mode() == "accounts" else ["local"]
+            for user in users:
+                if envoyes.get(user) == mois:
+                    continue
+                envoyes[user] = mois
+                texte = recap_abonnements(load(user))
+                if texte:
+                    activity.log(user, "budget", texte, "#/budget", title="Tes abonnements ce mois-ci")
+            store.save("budget/recap", envoyes)
+        except Exception as e:  # noqa: BLE001
+            print("budget récap", e, flush=True)
+
+
 def start():
     import journee
     journee.SOURCES["budget"] = ("budget", brief)
+    import threading
+    threading.Thread(target=recap_loop, daemon=True).start()
 
 
 # --- Routes -------------------------------------------------------------------------------------------

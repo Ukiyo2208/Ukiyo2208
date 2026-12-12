@@ -62,8 +62,10 @@ def type_de(destination: str) -> str:
     return "webhook"
 
 
-def requete(destination: str, titre: str, message: str, lien: str = "") -> urllib.request.Request:
-    """La requête HTTP à envoyer pour une destination (séparée de l'envoi pour être testée)."""
+def requete(destination: str, titre: str, message: str, lien: str = "", boutons: list[dict] | None = None) -> urllib.request.Request:
+    """La requête HTTP à envoyer pour une destination (séparée de l'envoi pour être testée).
+    boutons : [{"id", "titre"}] (rappels : « Fait », « Dans 1 h ») pour l'appli Home Assistant et le bot Discord ;
+    la réponse arrive à Bêta (/v1/bouton), qui la renvoie ici (/api/v1/rappels/…)."""
     destination = _filtre(destination)[0]
     genre = type_de(destination)
     if genre == "home_assistant":
@@ -72,13 +74,15 @@ def requete(destination: str, titre: str, message: str, lien: str = "") -> urlli
         corps = {"title": titre, "message": message}
         if lien:
             corps["data"] = {"url": lien, "clickAction": lien}  # iPhone et Android : ouvre la page
+        if boutons:
+            corps.setdefault("data", {})["actions"] = [{"action": b["id"], "title": b["titre"]} for b in boutons]
         return _json(url, corps, {"Authorization": f"Bearer {os.environ.get('HA_TOKEN', '')}"})
     if genre == "discord":
         texte = f"**{titre}**\n{message}" + (f"\n{lien}" if lien else "")
         return _json(destination, {"content": texte[:1900], "username": "Bêta"})
     if genre == "discord_bot":
         url = os.environ.get("DISCORD_BOT_URL", "http://discord:8803").rstrip("/") + "/notifier"
-        return _json(url, {"titre": titre, "message": message, "lien": lien},
+        return _json(url, {"titre": titre, "message": message, "lien": lien, **({"boutons": boutons} if boutons else {})},
                      {"Authorization": f"Bearer {os.environ.get('BETA_TOKEN', '')}"})
     if genre == "ntfy":
         # Publication en JSON (accents compris) : https://ntfy.sh/sujet -> POST https://ntfy.sh {"topic": "sujet"}
@@ -127,12 +131,12 @@ def pour_niveau(liste: list[str], niveau: str) -> list[str]:
 
 
 def envoyer_maintenant(titre: str, message: str, lien: str = "", liste: list[str] | None = None,
-                       niveau: str = "info") -> dict[str, str]:
+                       niveau: str = "info", boutons: list[dict] | None = None) -> dict[str, str]:
     """Envoie à chaque destination concernée ; renvoie {destination: "ok" ou l'erreur}."""
     resultats = {}
     for d in pour_niveau(destinations() if liste is None else liste, niveau):
         try:
-            with urllib.request.urlopen(requete(d, titre, message, lien), timeout=15):
+            with urllib.request.urlopen(requete(d, titre, message, lien, boutons), timeout=15):
                 pass
             resultats[d] = "ok"
         except Exception as e:  # une destination en panne ne doit rien casser

@@ -4,11 +4,18 @@ vers BACKUP_DIR (disque USB, autre volume…) avec rsync.
 - incrémental : un instantané daté par sauvegarde ; les fichiers inchangés sont
   des liens physiques vers l'instantané précédent (chaque version complète ne
   coûte que la place des fichiers modifiés) ; on garde les N derniers ;
-- miroir : une seule copie à jour (les suppressions sont répercutées)."""
+- miroir : une seule copie à jour (les suppressions sont répercutées).
 
+Chaque mois, un test de restauration : un fichier tiré au hasard dans la dernière copie est restauré dans
+un dossier temporaire et comparé (empreinte SHA-256) à l'original, s'il n'a pas changé depuis. Une
+sauvegarde ratée ou un test raté prévient aussi les téléphones (comme les alertes de Santé du NAS)."""
+
+import hashlib
 import os
+import random
 import re
 import secrets
+import tempfile
 import shutil
 import subprocess
 import threading
@@ -111,9 +118,95 @@ def run(job_id, user):
             if j["id"] == job_id:
                 j["last"] = result
     store.update("backups", {"jobs": []}, save_last)
-    activity.log(user or job.get("owner", "*"), "sauvegardes",
-                 f"Sauvegarde « {job['name']} » : " + (result["message"] if result["status"] == "ok" else "échec — " + result["message"]),
-                 "#/sauvegardes", "ok" if result["status"] == "ok" else "err")
+    texte = f"Sauvegarde « {job['name']} » : " + (result["message"] if result["status"] == "ok" else "échec — " + result["message"])
+    # une sauvegarde ratée part aussi sur les téléphones (outil « nas », transmis à Discord / Home Assistant)
+    activity.log(user or job.get("owner", "*"), "sauvegardes" if result["status"] == "ok" else "nas", texte,
+                 "#/sauvegardes", "ok" if result["status"] == "ok" else "err", title="Sauvegardes")
+
+
+# --- Test de restauration ---------------------------------------------------------------------------
+
+def _empreinte(chemin):
+    h = hashlib.sha256()
+    with open(chemin, "rb") as f:
+        for bloc in iter(lambda: f.read(1 << 20), b""):
+            h.update(bloc)
+    return h.hexdigest()
+
+
+def derniere_copie(job):
+    """(dossier de la dernière copie, date de la copie) ou (None, None)."""
+    base = target(job)
+    if job["mode"] == "mirror":
+        dossier = os.path.join(base, "miroir")
+        return (dossier, (job.get("last") or {}).get("at")) if os.path.isdir(dossier) else (None, None)
+    snaps = snapshots(job)
+    if not snaps:
+        return None, None
+    return os.path.join(base, snaps[0]), time.mktime(time.strptime(snaps[0], "%Y-%m-%d_%H%M"))
+
+
+def tester_restauration(job, rng=None, max_taille=500 * 1024 ** 2):
+    """Restaure un fichier au hasard de la dernière copie et le vérifie. {"ok", "message", "fichier", "at"}."""
+    rng = rng or random.Random()
+    out = {"at": time.time(), "job": job["name"], "ok": False}
+    copie, quand = derniere_copie(job)
+    if not copie:
+        return {**out, "message": f"aucune copie de « {job['name']} » à tester"}
+    candidats = []
+    for rid in job["sources"]:
+        racine = os.path.join(copie, rid)
+        for dossier, sous, fichiers in os.walk(racine):
+            sous[:] = [x for x in sous if not x.startswith((".", "@", "#"))]
+            for nom in fichiers:
+                chemin = os.path.join(dossier, nom)
+                if os.path.isfile(chemin) and not os.path.islink(chemin) and os.path.getsize(chemin) <= max_taille:
+                    candidats.append((rid, os.path.relpath(chemin, racine)))
+            if len(candidats) >= 5000:
+                break
+    if not candidats:
+        return {**out, "message": f"la copie de « {job['name']} » est vide"}
+    rid, rel = rng.choice(candidats)
+    sauve = os.path.join(copie, rid, rel)
+    out["fichier"] = rel
+    with tempfile.TemporaryDirectory() as tmp:
+        restaure = os.path.join(tmp, os.path.basename(rel))
+        try:
+            shutil.copy2(sauve, restaure)
+            e_restaure = _empreinte(restaure)
+        except OSError as e:
+            return {**out, "message": f"{rel} illisible dans la sauvegarde ({e.strerror or e})"}
+    if e_restaure != _empreinte(sauve):
+        return {**out, "message": f"{rel} restauré mais différent de la copie"}
+    try:
+        racine = roots.get(rid)["path"]
+    except Exception:  # noqa: BLE001  dossier source retiré depuis
+        racine = None
+    original = os.path.join(racine, rel) if racine else None
+    if original and os.path.isfile(original) and quand and os.path.getmtime(original) <= quand:
+        if _empreinte(original) != e_restaure:
+            return {**out, "message": f"{rel} : la copie ne correspond pas à l'original (fichier abîmé ?)"}
+        return {**out, "ok": True, "message": f"{rel} restauré et identique à l'original"}
+    return {**out, "ok": True, "message": f"{rel} restauré et lisible (l'original a changé ou disparu depuis)"}
+
+
+def restauration_du_mois(maintenant=None):
+    """Le 1er dimanche du mois (à partir de 11 h), une fois : un test sur une sauvegarde au hasard."""
+    maintenant = maintenant or time.localtime()
+    mois = time.strftime("%Y-%m", maintenant)
+    etat = store.load("backups/restauration", {})
+    if maintenant.tm_wday != 6 or maintenant.tm_mday > 7 or maintenant.tm_hour < 11 or etat.get("mois") == mois:
+        return None
+    candidats = [j for j in jobs() if (j.get("last") or {}).get("status") == "ok" and j["id"] not in running]
+    store.update("backups/restauration", {}, lambda d: d.__setitem__("mois", mois))
+    if not candidats:
+        return None
+    job = random.choice(candidats)
+    r = tester_restauration(job)
+    store.update("backups/restauration", {}, lambda d: d.__setitem__("dernier", r))
+    activity.log(job.get("owner", "*"), "sauvegardes" if r["ok"] else "nas",
+                 f"Test de restauration ({r['job']}) : {r['message']}", "#/sauvegardes", "ok" if r["ok"] else "err", title="Test de restauration")
+    return r
 
 
 def scheduler():
@@ -127,6 +220,8 @@ def scheduler():
                 last = (j.get("last") or {}).get("at", 0)
                 if j.get("enabled") and j.get("time") == hhmm and now.tm_wday in j.get("days", []) and time.time() - last > 120:
                     threading.Thread(target=run, args=(j["id"], None), daemon=True).start()
+            if not running and now.tm_wday == 6 and now.tm_mday <= 7 and now.tm_hour >= 11:
+                threading.Thread(target=restauration_du_mois, args=(now,), daemon=True).start()
         except Exception as e:  # noqa: BLE001
             print("backup.scheduler :", e, flush=True)
             time.sleep(30)
@@ -140,7 +235,7 @@ def overview():
     for j in jobs():
         out.append({**j, "running": j["id"] in running, "snapshots": snapshots(j)[:30]})
     sources = [{"id": r["id"], "label": r["label"]} for r in roots.all_roots() if r["id"] != "sauvegardes"]
-    return jsonify(jobs=out, sources=sources, dest={"ok": ok, "path": BACKUP_DIR, "free": usage.free if usage else None,
+    return jsonify(jobs=out, restauration=store.load("backups/restauration", {}).get("dernier"), sources=sources, dest={"ok": ok, "path": BACKUP_DIR, "free": usage.free if usage else None,
                                                     "total": usage.total if usage else None}, rsync=bool(shutil.which("rsync")))
 
 
@@ -172,6 +267,17 @@ def save():
 def delete(job_id):
     store.update("backups", {"jobs": []}, lambda data: data.__setitem__("jobs", [j for j in data["jobs"] if j["id"] != job_id]))
     return jsonify(ok=True, note="Les copies déjà faites restent sur le disque de sauvegarde")
+
+
+@bp.post("/api/backup/<job_id>/test")
+def test_now(job_id):
+    """Tester la restauration maintenant (un fichier au hasard de la dernière copie)."""
+    job = next((j for j in jobs() if j["id"] == job_id), None)
+    if not job:
+        raise ValueError("Sauvegarde introuvable")
+    r = tester_restauration(job)
+    store.update("backups/restauration", {}, lambda d: d.__setitem__("dernier", r))
+    return jsonify(r)
 
 
 @bp.post("/api/backup/<job_id>/run")

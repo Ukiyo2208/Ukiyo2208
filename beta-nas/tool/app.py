@@ -73,6 +73,7 @@ import roots
 import sante
 import nas
 import recherche
+import relances
 import prix
 import extension
 import scanner
@@ -737,6 +738,7 @@ if __name__ == "__main__":
     sante.start()
     nas.start()
     prix.start()
+    relances.start()
     mounts = {}
     dav = agenda.radicale_app()
     if dav:  # serveur CalDAV des agendas (synchronisation des téléphones)

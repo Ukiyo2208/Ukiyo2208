@@ -37,6 +37,7 @@ function draw(d, root) {
         ${j.running ? `<span class="pill-ok"><span class="spinner" style="width:14px;height:14px;border-width:2px"></span>En cours</span>`
           : `<span class="${j.enabled ? "pill-ok" : "pill-warn"}">${j.enabled ? "Programmée" : "En pause"}</span>`}
         <button class="btn small" data-a="run" ${j.running ? "disabled" : ""}>${icon("play")}Lancer maintenant</button>
+        <button class="btn small ghost" data-a="test" ${j.running || !last || last.status !== "ok" ? "disabled" : ""} title="Restaure un fichier au hasard et le compare à l'original">${icon("check")}Tester la restauration</button>
         <button class="icon-btn plain" data-a="edit" title="Modifier">${icon("edit")}</button>
         <button class="icon-btn plain" data-a="del" title="Supprimer">${icon("trash")}</button>
       </div>
@@ -46,12 +47,17 @@ function draw(d, root) {
         <dt>Dernière</dt><dd>${last ? `<span class="${last.status === "ok" ? "pill-ok" : "pill-warn"}">${last.status === "ok" ? "Réussie" : "Échec"}</span>
           ${ago(last.at)} · ${esc(last.message)} · ${last.duration} s` : "Jamais lancée"}</dd>
         ${j.mode !== "mirror" ? `<dt>Versions</dt><dd>${j.snapshots.length ? j.snapshots.slice(0, 8).map(s => `<a class="chip" href="#/fichiers/sauvegardes/${encodeURIComponent(j.name)}/${s}">${s.replace("_", " ").replace(/(\d{2})(\d{2})$/, "$1h$2")}</a>`).join(" ") : "aucune"}</dd>` : ""}
+        ${d.restauration && d.restauration.job === j.name ? `<dt>Test de restauration</dt><dd><span class="${d.restauration.ok ? "pill-ok" : "pill-warn"}">${d.restauration.ok ? "Réussi" : "Échec"}</span> ${ago(d.restauration.at)} · ${esc(d.restauration.message)}</dd>` : ""}
       </dl></div>`;
   }).join("") : `<div class="card"><div class="empty">${icon("shield")}<b>Aucune sauvegarde programmée</b>Crée-en une : par exemple tes photos et documents, chaque nuit à 3 h.</div></div>`;
   $("#bk-list").onclick = async e => {
     const a = e.target.closest("[data-a]")?.dataset.a;
     if (!a) return;
     const j = d.jobs.find(x => x.id === e.target.closest("[data-id]").dataset.id);
+    if (a === "test") {
+      toast("Test en cours…");
+      try { const r = await api(`/api/backup/${j.id}/test`, { json: {} }); toast(r.message, r.ok ? "ok" : "err"); render(root); } catch (err) { toast(err.message, "err"); }
+    }
     if (a === "run") { try { await api(`/api/backup/${j.id}/run`, { json: {} }); toast("Sauvegarde lancée"); render(root); } catch (err) { toast(err.message, "err"); } }
     if (a === "edit") edit(j, d.sources, () => render(root));
     if (a === "del") {

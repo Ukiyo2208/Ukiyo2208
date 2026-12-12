@@ -156,6 +156,7 @@ def thumb(doc_id, pdf):
 
 def process(job, src, name, user, source):
     import rangements
+    photo = source in ("scan", "photo")  # photo prise au téléphone : on dit où le papier a été rangé
     work = os.path.join(WORK_DIR, f"paperasse-{job}")
     os.makedirs(work, exist_ok=True)
     try:
@@ -219,13 +220,16 @@ def process(job, src, name, user, source):
         elif job in _presets:  # déjà validé (« Sur le NAS », dossier de catégorie) : rangé tout de suite
             preset = _presets.pop(job)
             doc = file_doc(doc_id, {k: v for k, v in preset.items() if k != "apprendre"}, apprendre=preset.get("apprendre", True))
-            activity.log(user, "paperasse", f"Rangé : {doc['name']} ({doc['category']})", "#/paperasse/docs", push=False)
+            activity.log(user, "paperasse", f"Rangé : {doc['name']} ({doc['category']})", "#/paperasse/docs", push=photo)
         elif load()["settings"].get("auto") and info["confidence"] == "haute":
             doc = file_doc(doc_id, {"auto": True})
-            annoncer(doc, f"Classé automatiquement : {doc['name']} ({doc['category']})", "#/paperasse/docs", push=False)
+            annoncer(doc, (f"📷 Rangé dans {os.path.dirname(doc.get('path') or '') or doc['category']} : {doc['name']}" if photo
+                           else f"Classé automatiquement : {doc['name']} ({doc['category']})"), f"#/paperasse/doc/{doc_id}", push=photo,
+                     title="Paperasse · scan rangé" if photo else None)
         else:
-            activity.log(user, "paperasse", f"Document à valider : {info['title']}{' · ' + info['issuer'] if info['issuer'] else ''}",
-                         "#/paperasse", push=source == "watch")
+            activity.log(user, "paperasse", ("📷 Je propose de le ranger dans " + info["category"] + " : " if photo else "Document à valider : ")
+                         + f"{info['title']}{' · ' + info['issuer'] if info['issuer'] else ''}" + (" (touche pour valider)" if photo else ""),
+                         "#/paperasse", push=source == "watch" or photo, title="Paperasse · scan à valider" if photo else None)
         _set(job, step="Terminé", done=True, doc=doc_id)
     except Exception as e:  # noqa: BLE001
         _set(job, step="Échec", error=str(e)[:300], done=True)

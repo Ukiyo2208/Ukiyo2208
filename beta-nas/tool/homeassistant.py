@@ -4,7 +4,7 @@
    tâches du jour ; échéance d'un papier ; résumé du matin ; papiers trouvés sur le NAS…) part aussi vers les
    destinations de NOTIFICATIONS, les mêmes que Bêta : appli Home Assistant, bot Discord, SMS, ntfy…
    (voir notifications.py). Outils transmis : HA_OUTILS (par défaut colis, agenda, tâches, paperasse,
-   journée, santé, abonnements).
+   journée, santé, abonnements, budget, santé du NAS, courses).
 2. Capteurs (mis à jour toutes les 5 minutes, pour tes tableaux de bord et automatisations) :
    sensor.beta_tool_colis (colis en route), sensor.beta_tool_prochain_rendez_vous (date du prochain),
    sensor.beta_tool_agenda_aujourdhui, sensor.beta_tool_taches, sensor.beta_tool_echeances (papiers à payer),
@@ -23,7 +23,7 @@ import requests
 
 HA_URL = os.environ.get("HA_URL", "").rstrip("/")
 HA_TOKEN = os.environ.get("HA_TOKEN", "")
-OUTILS = {o.strip() for o in os.environ.get("HA_OUTILS", "colis,agenda,taches,paperasse,journee,sante,abonnements").split(",") if o.strip()}
+OUTILS = {o.strip() for o in os.environ.get("HA_OUTILS", "colis,agenda,taches,paperasse,journee,sante,abonnements,budget,nas,courses").split(",") if o.strip()}
 _file = queue.Queue(maxsize=200)
 
 
@@ -47,7 +47,8 @@ def transmettre(entry, titre):
     if entry.get("tool") not in OUTILS or not destinations():
         return
     try:
-        _file.put_nowait((titre, entry.get("text") or "", entry.get("link") or "", "attention" if entry.get("kind") == "err" else "info"))
+        _file.put_nowait((titre, entry.get("text") or "", entry.get("link") or "", "attention" if entry.get("kind") == "err" else "info",
+                          entry.get("boutons")))
     except queue.Full:
         pass
 
@@ -56,9 +57,9 @@ def _envoyeur():
     import notifications
     base = os.environ.get("BETA_TOOL_LIEN", "").rstrip("/")
     while True:
-        titre, texte, lien, niveau = _file.get()
+        titre, texte, lien, niveau, boutons = _file.get()
         try:
-            notifications.envoyer_maintenant(titre, texte[:500], base + "/" + (lien or "#/") if base else "", destinations(), niveau)
+            notifications.envoyer_maintenant(titre, texte[:500], base + "/" + (lien or "#/") if base else "", destinations(), niveau, boutons)
         except Exception as e:  # noqa: BLE001
             print("notifications", e, flush=True)
 

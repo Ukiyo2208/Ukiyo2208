@@ -1,6 +1,7 @@
 """Outil « Ma journée » : le résumé du jour sur une seule page (météo, rendez-vous, poubelles à
 sortir ce soir, tâches, mails, colis, papiers à payer, anniversaires et fêtes), et chaque matin à
-l'heure choisie une notification qui le résume.
+l'heure choisie une notification qui le résume. La veille au soir du ramassage, un rappel « sortir les
+poubelles » (avec les boutons « Fait » et « Dans 1 h » sur Discord et l'appli Home Assistant).
 
 Chaque outil fournit sa partie avec une fonction `brief(user, today)` (voir SOURCES) ; un outil
 désactivé ou en panne est simplement ignoré."""
@@ -22,7 +23,7 @@ import store
 bp = Blueprint("journee", __name__)
 GEO = os.environ.get("GEOCODE_URL", "https://geocoding-api.open-meteo.com/v1/search")
 METEO = os.environ.get("WEATHER_URL", "https://api.open-meteo.com/v1/forecast")
-DEFAULT = {"time": "07:30", "push": True, "city": "", "lat": None, "lon": None}
+DEFAULT = {"time": "07:30", "push": True, "city": "", "lat": None, "lon": None, "bins_push": True, "bins_time": "19:30"}
 WMO = {0: ("☀️", "Grand soleil"), 1: ("🌤️", "Plutôt ensoleillé"), 2: ("⛅", "Éclaircies"), 3: ("☁️", "Couvert"), 45: ("🌫️", "Brouillard"), 48: ("🌫️", "Brouillard givrant"),
        51: ("🌦️", "Bruine"), 53: ("🌦️", "Bruine"), 55: ("🌦️", "Bruine forte"), 61: ("🌧️", "Pluie faible"), 63: ("🌧️", "Pluie"), 65: ("🌧️", "Forte pluie"),
        66: ("🌧️", "Pluie verglaçante"), 67: ("🌧️", "Pluie verglaçante"), 71: ("🌨️", "Neige faible"), 73: ("🌨️", "Neige"), 75: ("❄️", "Forte neige"),
@@ -179,29 +180,57 @@ def summary(b):
 
 # --- Notification du matin ------------------------------------------------------------------------
 
+def _matin(user, now, sent):
+    p = prefs(user)
+    if not p.get("push") or not settings.enabled("journee"):
+        return
+    if now.strftime("%H:%M") < p["time"] or sent.get(user) == now.date().isoformat():
+        return
+    sent[user] = now.date().isoformat()
+    store.save("journee/envoyes", sent)
+    if now.strftime("%H:%M") > (datetime.strptime(p["time"], "%H:%M") + timedelta(hours=2)).strftime("%H:%M"):
+        return  # Bêta Tool était arrêté à l'heure prévue : pas de résumé en retard
+    b = build(user, now.date())
+    greet = "Bonjour" + (f" {user}" if user not in ("local", "admin") else "") + " ☀️"
+    activity.log(user, "journee", summary(b), "#/journee", title=greet)
+
+
+def poubelles_du_soir(user, today):
+    """Texte du rappel « sortir les poubelles » si un ramassage est prévu demain, sinon None."""
+    _, bins, _ = agenda_part(user, today)
+    if not bins:
+        return None
+    return "Ce soir : sortir " + ", ".join(t.split(" ", 1)[-1].split(" (")[0].lower() if t.startswith(BIN_EMOJI) else t for t in bins)
+
+
+def _soir(user, now, soirs):
+    p = prefs(user)
+    jour = now.date().isoformat()
+    if not p.get("bins_push", True) or not settings.enabled("agenda") or soirs.get(user) == jour:
+        return
+    if not (p.get("bins_time", "19:30") <= now.strftime("%H:%M") < "23:00"):
+        return
+    soirs[user] = jour
+    store.save("journee/poubelles", soirs)
+    texte = poubelles_du_soir(user, now.date())
+    if texte:
+        import relances
+        relances.envoyer(user, "journee", texte, "#/journee", "🗑️ Poubelles")
+
+
 def morning_loop():
     sent = store.load("journee/envoyes", {})
+    soirs = store.load("journee/poubelles", {})
     while True:
         time.sleep(30)
-        try:
-            now = datetime.now()
-            users = [u["name"] for u in auth.users()] if auth.mode() == "accounts" else ["local"]
-            for user in users:
-                p = prefs(user)
-                if not p.get("push") or not settings.enabled("journee"):
-                    continue
-                if now.strftime("%H:%M") < p["time"] or sent.get(user) == now.date().isoformat():
-                    continue
-                if now.strftime("%H:%M") > (datetime.strptime(p["time"], "%H:%M") + timedelta(hours=2)).strftime("%H:%M"):
-                    sent[user] = now.date().isoformat()  # Bêta Tool était arrêté à l'heure prévue : pas de résumé en retard
-                    continue
-                b = build(user, now.date())
-                greet = "Bonjour" + (f" {user}" if user not in ("local", "admin") else "") + " ☀️"
-                activity.log(user, "journee", summary(b), "#/journee", title=greet)
-                sent[user] = now.date().isoformat()
-                store.save("journee/envoyes", sent)
-        except Exception as e:  # noqa: BLE001
-            print("journée", e, flush=True)
+        now = datetime.now()
+        users = [u["name"] for u in auth.users()] if auth.mode() == "accounts" else ["local"]
+        for user in users:
+            for etape in (_matin, _soir):
+                try:
+                    etape(user, now, sent if etape is _matin else soirs)
+                except Exception as e:  # noqa: BLE001
+                    print("journée", e, flush=True)
 
 
 def start():
@@ -230,6 +259,13 @@ def set_prefs():
             raise ValueError("Heure invalide") from None
     if "push" in d:
         p["push"] = bool(d["push"])
+    if "bins_push" in d:
+        p["bins_push"] = bool(d["bins_push"])
+    if "bins_time" in d:
+        try:
+            p["bins_time"] = datetime.strptime(str(d["bins_time"])[:5], "%H:%M").strftime("%H:%M")
+        except ValueError:
+            raise ValueError("Heure invalide") from None
     if "city" in d:
         city = str(d["city"] or "").strip()[:80]
         if city and city != p.get("city"):

@@ -325,6 +325,52 @@ def v1_widget():
     return jsonify(out)
 
 
+@bp.post("/api/v1/rappels/<rid>")
+@need("assistant:use")
+def v1_rappel(rid):
+    """Bouton « Fait » ou « Dans 1 h » touché sous un rappel (renvoyé par Bêta) : {"action": "fait" | "1h", "par": "nom"}."""
+    import relances
+    d = request.get_json(silent=True) or {}
+    try:
+        return jsonify(message=relances.agir(rid, str(d.get("action") or ""), str(d.get("par") or "")[:60]))
+    except KeyError as e:
+        return jsonify(error=str(e.args[0])), 404
+
+
+@bp.post("/api/v1/paperasse/scan")
+@need("assistant:use")
+def v1_scan():
+    """Photo d'un papier depuis un raccourci iPhone / Android (champ « file ») : lue, reconnue et rangée.
+    Une notification dit ensuite où elle a été rangée (ou propose un classement à valider)."""
+    import paperasse
+    import uuid
+    import os
+    from converter import sanitize_name
+    if not settings.enabled("paperasse"):
+        return jsonify(error="Paperasse est désactivé"), 404
+    f = request.files.get("file") or next(iter(request.files.values()), None)
+    if not f:
+        return jsonify(error="Envoie la photo dans le champ « file »"), 400
+    name = sanitize_name(f.filename or "scan.jpg")
+    if not name.lower().endswith(paperasse.ACCEPTED):
+        return jsonify(error="Seuls les PDF et les images sont acceptés"), 400
+    dossier = os.path.join(paperasse.WORK_DIR, "paperasse-entrants")
+    os.makedirs(dossier, exist_ok=True)
+    tmp = os.path.join(dossier, uuid.uuid4().hex[:8] + os.path.splitext(name)[1].lower())
+    f.save(tmp)
+    job = paperasse.enqueue(tmp, name, g.user["name"], "photo")
+    return jsonify(job=job, speech="C'est envoyé à Paperasse, je te dis où je l'ai rangé dans un instant.")
+
+
+@bp.get("/api/v1/courses")
+@need("assistant:use")
+def v1_courses():
+    """La liste de courses partagée (ce qui reste à acheter), par rayon."""
+    d = store.load("courses", {"items": [], "updated": 0})
+    reste = [i for i in d["items"] if not i.get("checked")]
+    return jsonify(items=[{"text": i["text"], "aisle": i.get("aisle") or ""} for i in reste], updated=d.get("updated", 0))
+
+
 @bp.get("/api/v1/paperasse")
 @need("assistant:use")
 def v1_paperasse():
@@ -378,6 +424,10 @@ def openapi():
         "/command": {"post": _op("Commande en langage courant ({\"text\": \"ajoute du lait à la liste de courses\"}) ; renvoie « speech » à lire", "assistant:use",
                                  body={"type": "object", "properties": {"text": {"type": "string"}}}, tag="Assistant")},
         "/widget": {"get": _op("Résumé du jour pour un widget", "assistant:use", tag="Assistant")},
+        "/paperasse/scan": {"post": _op("Photo d'un papier (multipart, champ « file ») : lue, reconnue et rangée", "assistant:use", tag="Assistant")},
+        "/courses": {"get": _op("Liste de courses (ce qui reste à acheter)", "assistant:use", tag="Assistant")},
+        "/rappels/{id}": {"post": _op("Bouton « Fait » / « Dans 1 h » d'un rappel", "assistant:use", [("id", "path", True, "identifiant du rappel")],
+                                      body={"type": "object", "properties": {"action": {"type": "string"}, "par": {"type": "string"}}}, tag="Assistant")},
         "/addressbooks": {"get": _op("Carnets d'adresses", "contacts:read", tag="Contacts")},
         "/contacts": {"get": _op("Contacts", "contacts:read", [("q", "query", False, "recherche"), ("book", "query", False, "id du carnet")], tag="Contacts"),
                       "post": _op("Ajouter un contact", "contacts:write", body=contact, tag="Contacts")},

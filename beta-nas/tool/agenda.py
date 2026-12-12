@@ -24,7 +24,6 @@ from datetime import date, datetime, timedelta
 
 from flask import Blueprint, g, jsonify, redirect, request
 
-import activity
 import auth
 import store
 
@@ -635,8 +634,9 @@ def check_reminders(sent):
                     day = "aujourd'hui" if s.date() == now.date() else "demain" if s.date() == (now + timedelta(days=1)).date() else s.strftime("le %d/%m")
                     when = day if allday else f"{day} " + s.strftime("à %Hh%M").replace("h00", "h")
                     where = f" · {text(ev, 'location')}" if text(ev, "location") else ""
-                    activity.log("*" if c["shared"] else user, "agenda", f"{text(ev, 'summary')} · {when}{where}", "#/agenda",
-                                 title=f"Rappel · {c['name']}")
+                    import relances  # avec les boutons « Fait » et « Dans 1 h » (Discord, appli Home Assistant)
+                    relances.envoyer("*" if c["shared"] else user, "agenda", f"{text(ev, 'summary')} · {when}{where}", "#/agenda",
+                                     f"Rappel · {c['name']}")
     try:  # rendez-vous des comptes professionnels (Microsoft 365 en lecture seule)
         import graphmail
         graphmail.rappels(sent, now)

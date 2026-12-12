@@ -2,6 +2,8 @@
 
 Une tâche peut être confiée à quelqu'un, avoir une date et se répéter (sortir le chien chaque
 jour, changer les draps chaque semaine…) : quand on la coche, la suivante est créée toute seule.
+Une tâche répétée peut tourner entre plusieurs personnes (« rotation » : vaisselle, poubelles des
+enfants…) : la suivante est confiée à la personne d'après, qui est prévenue.
 Les tâches du jour apparaissent dans « Ma journée »."""
 
 import threading
@@ -102,6 +104,11 @@ def _clean(f, user, old=None):
         if due:
             date.fromisoformat(due)
         it["due"] = due
+    if "rotation" in f:
+        noms = [str(n).strip()[:60] for n in (f["rotation"] or []) if str(n).strip()]
+        it["rotation"] = list(dict.fromkeys(noms))[:8]
+        if it["rotation"] and it.get("assignee") not in it["rotation"]:
+            it["assignee"] = it["rotation"][0]
     if "repeat" in f:
         if f["repeat"] not in REPEATS:
             raise ValueError("Répétition inconnue")
@@ -126,6 +133,11 @@ def cocher(lst, it, user, notify):
                 "id": uuid.uuid4().hex[:8], "done": False, "done_at": None, "done_by": None, "due": nxt.isoformat(), "created": time.time()}
             it["repeat"] = ""
             it["repeated"] = True
+            tour = it.get("rotation") or []
+            if len(tour) > 1:  # chacun son tour
+                pos = tour.index(it["assignee"]) if it.get("assignee") in tour else -1
+                follow["assignee"] = tour[(pos + 1) % len(tour)]
+                notify.append((follow["assignee"], f"À ton tour : {it['text']} (pour le {nxt.strftime('%d/%m')})", f"#/taches/{lst['id']}"))
     if lst.get("shared") and it.get("by") and it["by"] != user:
         notify.append((it["by"], f"{user} a fait : {it['text']}", f"#/taches/{lst['id']}"))
     return follow
@@ -174,13 +186,19 @@ def reminder_loop():
             continue
         last = now.date()
         try:
+            import relances
             per = {}
             for lst in load()["lists"]:
                 for i in lst["items"]:
                     if not i.get("done") and i.get("assignee") and i.get("due") == now.date().isoformat():
-                        per.setdefault(i["assignee"], []).append(i["text"])
+                        per.setdefault(i["assignee"], []).append((lst["id"], i))
             for who, items in per.items():
-                activity.log(who, "taches", f"À faire aujourd'hui : {', '.join(items[:4])}" + (f" et {len(items) - 4} autre(s)" if len(items) > 4 else ""), "#/taches")
+                if len(items) <= 3:  # une notification par tâche, avec « Fait » (coche la tâche) et « Dans 1 h »
+                    for lid, i in items:
+                        relances.envoyer(who, "taches", f"À faire aujourd'hui : {i['text']}", f"#/taches/{lid}", "Tâches", tache=(lid, i["id"]))
+                    continue
+                textes = [i["text"] for _, i in items]
+                activity.log(who, "taches", f"À faire aujourd'hui : {', '.join(textes[:4])}" + (f" et {len(textes) - 4} autre(s)" if len(textes) > 4 else ""), "#/taches")
         except Exception as e:  # noqa: BLE001
             print("tâches", e, flush=True)
 

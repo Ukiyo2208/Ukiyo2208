@@ -2470,3 +2470,4 @@ a.th-op:hover, .th-papier:hover { background: rgba(127,127,127,.08); }
 .th-op .pos { color: var(--ok, #16a34a); }
 .th-papier img { width: 38px; height: 50px; object-fit: cover; border-radius: 6px; flex: none; background: rgba(127,127,127,.1); }
 @media (max-width: 420px) { .th-cols { grid-template-columns: 1fr; } }
+.tk-tour { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 4px 0 6px; }

@@ -74,10 +74,11 @@ async function load(quiet) {
           <div><label class="field">Température max. (°C)</label><input type="number" name="temp" min="40" max="110" value="${d.settings.temp}"></div>
           <div><label class="field">Mémoire pleine à (%)</label><input type="number" name="mem_pct" min="50" max="100" value="${d.settings.mem_pct}"></div></div>
         <label class="check"><input type="checkbox" name="smart" ${d.settings.smart ? "checked" : ""}> Prévenir si un disque montre des signes d'usure (SMART)</label>
+        <label class="check"><input type="checkbox" name="weekly" ${d.settings.weekly !== false ? "checked" : ""}> Rapport chaque dimanche soir (espace, disques, sauvegardes, test de restauration)</label>
       </form><small class="meta">Système : ${esc(d.kernel)}</small></div>`;
   $("#ns-set").onchange = async e => {
     const f = e.currentTarget;
-    try { await api("/api/nas/settings", { method: "PUT", json: { on: f.on.checked, smart: f.smart.checked, disk_pct: f.disk_pct.value, temp: f.temp.value, mem_pct: f.mem_pct.value } }); toast("Seuils enregistrés"); }
+    try { await api("/api/nas/settings", { method: "PUT", json: { on: f.on.checked, smart: f.smart.checked, weekly: f.weekly.checked, disk_pct: f.disk_pct.value, temp: f.temp.value, mem_pct: f.mem_pct.value } }); toast("Seuils enregistrés"); }
     catch (err) { toast(err.message, "err"); }
   };
 }

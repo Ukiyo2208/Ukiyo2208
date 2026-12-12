@@ -64,7 +64,7 @@ function itemHTML(i) {
     <div class="grow tk-text"><span>${esc(i.text)}</span>
       <small class="tk-meta">${i.listName && cur !== i.list ? `<span>${esc(i.listName)}</span>` : ""}
         ${i.due ? `<span class="${late ? "late" : ""}">${icon("calendar")}${esc(dueLabel(i.due))}</span>` : ""}
-        ${i.repeat ? `<span>${icon("refresh")}${esc(info.repeats[i.repeat])}</span>` : ""}
+        ${i.repeat ? `<span>${icon("refresh")}${esc(info.repeats[i.repeat])}${(i.rotation || []).length > 1 ? " · chacun son tour" : ""}</span>` : ""}
         ${i.assignee && info.members.length > 1 ? `<span>${icon("user")}${esc(i.assignee === info.me ? "Moi" : i.assignee)}</span>` : ""}
         ${i.notes ? `<span>${icon("notebook")}Note</span>` : ""}
         ${i.done && i.done_by && info.members.length > 1 ? `<span>fait par ${esc(i.done_by)}</span>` : ""}</small></div>
@@ -138,7 +138,9 @@ function edit(it) {
     <div class="grid2"><div><label class="field">Pour quand</label><input type="date" name="due" value="${esc(it.due || "")}"></div>
       <div><label class="field">Répéter</label><select name="repeat" style="width:100%">${Object.entries(info.repeats).map(([k, v]) => `<option value="${k}" ${k === (it.repeat || "") ? "selected" : ""}>${k ? v : "Une fois"}</option>`).join("")}</select></div></div>
     ${info.members.length > 1 ? `<label class="field">Qui s'en occupe</label><select name="assignee" style="width:100%"><option value="">Tout le monde</option>
-      ${info.members.map(x => `<option value="${esc(x)}" ${x === it.assignee ? "selected" : ""}>${esc(x === info.me ? "Moi" : x)}</option>`).join("")}</select>` : ""}
+      ${info.members.map(x => `<option value="${esc(x)}" ${x === it.assignee ? "selected" : ""}>${esc(x === info.me ? "Moi" : x)}</option>`).join("")}</select>
+      <label class="field">Chacun son tour <small class="muted">(tâche répétée : la suivante passe à la personne d'après)</small></label>
+      <div class="tk-tour">${info.members.map(x => `<label class="check"><input type="checkbox" name="rotation" value="${esc(x)}" ${(it.rotation || []).includes(x) ? "checked" : ""}> ${esc(x === info.me ? "Moi" : x)}</label>`).join(" ")}</div>` : ""}
     <label class="field">Notes</label><textarea name="notes" rows="3" placeholder="Détails, lien, code de la porte…">${esc(it.notes || "")}</textarea>
     <label class="field">Liste</label><select name="list" style="width:100%">${info.lists.map(l => `<option value="${l.id}" ${l.id === it.list ? "selected" : ""}>${esc(l.name)}</option>`).join("")}</select>
     <div class="modal-foot"><button type="button" class="btn ghost danger" data-del>${icon("trash")}Supprimer</button><span class="grow"></span>
@@ -146,7 +148,8 @@ function edit(it) {
   const f = m.querySelector("form");
   f.onsubmit = async e => {
     e.preventDefault();
-    const data = { text: f.text.value, due: f.due.value, repeat: f.repeat.value, notes: f.notes.value, assignee: f.assignee?.value || "" };
+    const rotation = [...f.querySelectorAll("[name=rotation]:checked")].map(x => x.value);
+    const data = { text: f.text.value, due: f.due.value, repeat: f.repeat.value, notes: f.notes.value, assignee: f.assignee?.value || "", rotation };
     try {
       if (f.list.value !== it.list) {  // changer de liste : on recrée la tâche dans l'autre liste
         await api(`/api/tasks/${f.list.value}/items`, { json: { ...data, star: it.star } });

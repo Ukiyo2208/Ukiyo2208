@@ -1,7 +1,8 @@
 """Outil « Santé du NAS » (administrateurs) : espace disque de chaque volume avec la tendance et la date
 probable où il sera plein, processeur, mémoire, températures, état SMART des disques (si smartctl est
 disponible), réseau et durée de fonctionnement. Prévient (cloche + push) quand un seuil est dépassé
-et quand tout redevient normal.
+et quand tout redevient normal. Chaque dimanche soir, un rapport de la semaine (espace, disques,
+températures, sauvegardes, dernier test de restauration).
 
 Tout est lu dans /proc et /sys (pas de dépendance). Les relevés récents (24 h, toutes les 5 min)
 et l'historique quotidien de l'espace disque sont dans DATA_DIR/nas.json."""
@@ -26,7 +27,7 @@ import store
 bp = Blueprint("nas", __name__)
 KEY = "nas"
 EMPTY = {"recent": [], "days": {}, "fired": {}, "settings": {}}
-DEFAULTS = {"disk_pct": 90, "temp": 75, "mem_pct": 95, "smart": True, "on": True}
+DEFAULTS = {"disk_pct": 90, "temp": 75, "mem_pct": 95, "smart": True, "on": True, "weekly": True}
 RECENT = 288
 _last = {"cpu": None, "net": None, "smart": (0, None)}
 _lock = threading.Lock()
@@ -230,8 +231,17 @@ def sample():
     s["temp"] = max((x["c"] for x in t), default=None)
     dks = disks()
 
+    semaine = date.today().strftime("%G-W%V")
+
     def go(d):
         d["recent"] = (d.get("recent") or [])[-(RECENT - 1):] + [s]
+        w = d.get("semaine") or {}
+        if w.get("id") != semaine:
+            w = {"id": semaine, "temp_max": None, "cpu_max": None}
+        for k, v in (("temp_max", s["temp"]), ("cpu_max", s["cpu"])):
+            if v is not None:
+                w[k] = max(v, w[k] if w.get(k) is not None else v)
+        d["semaine"] = w
         today = date.today().isoformat()
         for k in dks:
             arr = d.setdefault("days", {}).setdefault(k["id"], [])
@@ -292,11 +302,63 @@ def check():
     store.update(KEY, EMPTY, lambda x: x.__setitem__("fired", fired))
 
 
+def _go(n):
+    return f"{n / 1024 ** 3:.0f} Go" if n < 1024 ** 4 else f"{n / 1024 ** 4:.1f} To".replace(".", ",")
+
+
+def rapport_hebdo(d, dks, sm, sauvegardes=(), restauration=None):
+    """Le rapport du dimanche : une ligne par sujet."""
+    lignes = []
+    for k in dks:
+        if k.get("pct") is None:
+            continue
+        f = forecast(d.get("days", {}).get(k["id"], [])) or {}
+        tendance = f" · plein dans {f['full_in']} jours environ" if f.get("full_in") and f["full_in"] < 365 else ""
+        lignes.append(f"💾 {', '.join(k['roots'][:2])} : {k['pct']:.0f} % utilisé, {_go(k['free'])} libres{tendance}")
+    disques = (sm or {}).get("disks") or []
+    if disques:
+        mauvais = [x for x in disques if x.get("passed") is False or (x.get("reallocated") or 0) > 0 or (x.get("pending") or 0) > 0]
+        lignes.append(f"🩺 SMART : {len(disques) - len(mauvais)}/{len(disques)} disque(s) en bonne santé"
+                      + (" — à surveiller : " + ", ".join(x.get("model") or x["dev"] for x in mauvais) if mauvais else ""))
+    w = d.get("semaine") or {}
+    if w.get("temp_max") is not None:
+        lignes.append(f"🌡️ Température maximale de la semaine : {w['temp_max']:.0f} °C")
+    if sauvegardes:
+        ratees = [j for j in sauvegardes if (j.get("last") or {}).get("status") == "error"]
+        anciennes = [j for j in sauvegardes if j.get("enabled") and time.time() - (j.get("last") or {}).get("at", 0) > 8 * 86400]
+        if ratees or anciennes:
+            lignes.append("⚠️ Sauvegardes : " + ", ".join([f"« {j['name']} » a échoué" for j in ratees]
+                                                         + [f"« {j['name']} » pas faite depuis plus d'une semaine" for j in anciennes if j not in ratees]))
+        else:
+            lignes.append(f"✅ Sauvegardes : {len(sauvegardes)} à jour")
+    if restauration:
+        quand = date.fromtimestamp(restauration["at"]).strftime("%d/%m")
+        lignes.append(("✅" if restauration.get("ok") else "⚠️") + f" Test de restauration du {quand} : {restauration.get('message', '')}")
+    return "\n".join(lignes) or "Rien à signaler."
+
+
+def hebdo(maintenant=None):
+    """Le dimanche à partir de 18 h, une fois par semaine."""
+    maintenant = maintenant or time.localtime()
+    d = store.load(KEY, EMPTY)
+    conf = settings_of(d)
+    semaine = time.strftime("%G-W%V", maintenant)
+    if not conf.get("on", True) or not conf.get("weekly", True) or maintenant.tm_wday != 6 or maintenant.tm_hour < 18 or d.get("hebdo") == semaine:
+        return None
+    store.update(KEY, EMPTY, lambda x: x.__setitem__("hebdo", semaine))
+    import backup
+    texte = rapport_hebdo(d, disks(), smart(), backup.jobs(), store.load("backups/restauration", {}).get("dernier"))
+    for u in recipients():
+        activity.log(u, "nas", texte, "#/nas", title="Santé du NAS · la semaine")
+    return texte
+
+
 def loop():
     time.sleep(20)
     while True:
         try:
             check()
+            hebdo()
         except Exception as e:  # noqa: BLE001
             print("Santé du NAS :", e, flush=True)
         time.sleep(300)
@@ -339,7 +401,7 @@ def save_settings():
     for k, lo, hi in (("disk_pct", 50, 99), ("temp", 40, 110), ("mem_pct", 50, 100)):
         if k in f:
             conf[k] = max(lo, min(hi, int(float(f[k]))))
-    for k in ("smart", "on"):
+    for k in ("smart", "on", "weekly"):
         if k in f:
             conf[k] = bool(f[k])
     store.update(KEY, EMPTY, lambda d: d.__setitem__("settings", {**(d.get("settings") or {}), **conf}))

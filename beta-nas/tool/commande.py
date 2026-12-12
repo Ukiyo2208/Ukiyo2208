@@ -20,7 +20,7 @@ bp = Blueprint("commande", __name__)
 EXAMPLES = ["Ajoute du lait et des œufs à la liste de courses", "Rendez-vous chez le dentiste mardi à 14h30",
             "Rappelle-moi d'appeler le garage demain à 9h", "Ajoute « réparer le vélo » à la liste Maison", "Qu'est-ce que j'ai demain ?",
             "Où en sont mes colis ?", "Combien j'ai dépensé ce mois-ci ?", "Quel temps fait-il ?", "Résumé de ma journée",
-            "Retrouve ma dernière facture EDF"]
+            "Retrouve ma dernière facture EDF", "Combien j'ai payé d'électricité l'an dernier ?", "Quand expire l'assurance de la voiture ?"]
 
 
 def plain(s):
@@ -210,6 +210,110 @@ def find_paper(user, kind, rest):
             "link": f"#/paperasse/doc/{d['id']}", "action": "paper", "papers": [{"id": x["id"], "name": x.get("name"), "date": x.get("date")} for x in trouves[:5]]}
 
 
+# Questions sur les papiers : « combien j'ai payé d'électricité l'an dernier ? », « quand expire l'assurance ? »
+SUJETS = {  # mot dit → mots cherchés dans le type, l'émetteur, la catégorie et le titre des papiers
+    "electricite": ["electricite", "energie", "edf", "engie", "totalenergies", "enercoop", "ekwateur", "octopus", "mint", "vattenfall", "ilek"],
+    "gaz": ["gaz", "energie", "engie", "grdf", "totalenergies"],
+    "energie": ["energie", "electricite", "gaz", "edf", "engie", "totalenergies"],
+    "eau": ["eau", "veolia", "suez", "saur"],
+    "internet": ["internet", "telephone", "box", "orange", "sfr", "free", "bouygues", "sosh", "red"],
+    "telephone": ["telephone", "internet", "mobile", "orange", "sfr", "free", "bouygues", "sosh", "red"],
+    "assurance": ["assurance"], "loyer": ["loyer", "quittance", "bail"], "impot": ["impot", "taxe", "dgfip"],
+    "taxe fonciere": ["fonciere"], "taxe d'habitation": ["habitation"], "credit": ["credit", "pret"], "mutuelle": ["mutuelle", "sante"],
+    "voiture": ["voiture", "auto", "vehicule", "carte grise"], "creche": ["creche", "garde", "nounou"], "cantine": ["cantine", "scolaire"],
+}
+PERIODES = r"(l'an dernier|l'annee derniere|l'an passe|cette annee|ce mois-ci|ce mois ci|ce mois|le mois dernier|depuis le debut de l'annee|en (20\d\d))"
+TOTAL_RE = re.compile(r"^combien (?:est-ce que |est ce que )?(?:j'ai|ai-je|on a|nous avons|j'ai deja|ca m'a|m'a) ?(?:paye|depense|regle|coute|verse|donne)\s+(?:en |d'|de |du |des |pour |a )?(?:l'|la |le |les |mon |ma |mes )?(.*)$")
+EXPIRE_RE = re.compile(r"^(?:quand (?:est-ce qu'|est ce qu')?(?:expire|expirent|se termine|se terminent|finit|arrive a echeance|faut-il renouveler|dois-je renouveler|je dois renouveler|faut renouveler)"
+                       r"|(?:c'est )?quand (?:la )?(?:fin|l'echeance|la date d'expiration) d[eu']?|date d'expiration d[eu']?|jusqu'a quand (?:est valable|est valide|vaut))\s*(?:mon |ma |mes |le |la |les |l'|de |du |d')?(.*)$")
+
+
+def _mots_sujet(texte):
+    t = re.sub(r"\s+", " ", texte).strip(" ?")
+    for cle, mots in SUJETS.items():
+        if re.search(r"\b" + cle + r"s?\b", t):
+            return cle, mots
+    mots = [w for w in re.findall(r"[a-z0-9']+", t) if w not in VIDES and len(w) > 1]
+    return (" ".join(mots), mots) if mots else (None, [])
+
+
+def _periode(t, today):
+    m = re.search(PERIODES, t)
+    if not m:
+        return None, None, ""
+    p = m.group(1)
+    if m.group(2):
+        y = int(m.group(2))
+        return date(y, 1, 1), date(y, 12, 31), f"en {y}"
+    if "dernier" in p and "mois" in p:
+        fin = today.replace(day=1) - timedelta(days=1)
+        return fin.replace(day=1), fin, "le mois dernier"
+    if "mois" in p:
+        return today.replace(day=1), today, "ce mois-ci"
+    if "derniere" in p or "dernier" in p or "passe" in p:
+        return date(today.year - 1, 1, 1), date(today.year - 1, 12, 31), f"en {today.year - 1}"
+    return date(today.year, 1, 1), today, "cette année"
+
+
+def _correspond(d, mots):
+    meta = plain(" ".join(str(d.get(k) or "") for k in ("type", "title", "issuer", "category", "name")))
+    return any(re.search(r"\b" + re.escape(w), meta) for w in mots)
+
+
+def papers_total(user, t, today=None):
+    """Somme des montants des papiers rangés (factures, avis…) d'un sujet sur une période. None si pas une question pour nous."""
+    import budget
+    import paperasse
+    today = today or date.today()
+    m = TOTAL_RE.search(t)
+    if not m:
+        return None
+    debut, fin, quand = _periode(m.group(1), today)
+    sujet, mots = _mots_sujet(re.sub(PERIODES, "", m.group(1)))
+    if not mots:
+        return None  # « combien j'ai dépensé ce mois-ci » : c'est le Budget qui répond
+    debut, fin, quand = (debut, fin, quand) if debut else (date(today.year - 1, today.month, 1), today, "sur les 12 derniers mois")
+    docs = [d for d in paperasse.visibles(user) if d.get("status") == "filed" and d.get("amount") and d.get("date")
+            and d.get("type") not in budget.PAS_UNE_DEPENSE and debut.isoformat() <= d["date"] <= fin.isoformat() and _correspond(d, mots)]
+    if not docs:
+        return {"speech": f"Je n'ai trouvé aucun papier avec un montant pour « {sujet} » {quand}.", "link": "#/paperasse/docs", "action": "paper_total"}
+    total = sum(float(d["amount"]) for d in docs)
+    emetteurs = sorted({d.get("issuer") for d in docs if d.get("issuer")})
+    return {"speech": f"{quand.capitalize()}, {budget.euros(total)} pour {sujet}, sur {len(docs)} papier{'s' if len(docs) > 1 else ''}"
+                      + (f" ({', '.join(emetteurs[:3])})" if emetteurs else "") + ".",
+            "link": "#/paperasse/docs", "action": "paper_total", "total": round(total, 2), "count": len(docs)}
+
+
+def papers_expire(user, t, today=None):
+    """« Quand expire l'assurance / le passeport ? » : la date d'expiration (ou d'échéance) des papiers rangés."""
+    import paperasse
+    today = today or date.today()
+    m = EXPIRE_RE.search(t)
+    if not m:
+        return None
+    sujet, mots = _mots_sujet(m.group(1))
+    if not mots:
+        return None
+    docs = [d for d in paperasse.visibles(user) if d.get("expire") and _correspond(d, mots)]
+    if not docs:
+        return {"speech": f"Je ne connais pas de date d'expiration pour « {sujet} ». Ajoute-la sur le papier dans Paperasse.",
+                "link": "#/paperasse/echeances", "action": "paper_expire"}
+    a_venir = sorted((d for d in docs if d["expire"] >= today.isoformat()), key=lambda d: d["expire"])
+    d = a_venir[0] if a_venir else max(docs, key=lambda d: d["expire"])
+    jour = date.fromisoformat(d["expire"])
+    reste = (jour - today).days
+    quoi = d.get("type") or d.get("title") or "Ce papier"
+    if d.get("issuer"):
+        quoi += f" ({d['issuer']})"
+    if reste < 0:
+        phrase = f"{quoi} a expiré le {jour.strftime('%d/%m/%Y')}, il y a {-reste} jours."
+    else:
+        phrase = f"{quoi} expire le {jour.strftime('%d/%m/%Y')}, " + ("aujourd'hui." if reste == 0 else f"dans {reste} jour{'s' if reste > 1 else ''}.")
+    if reste <= 60:
+        phrase += " Je te le rappellerai aussi 30 et 7 jours avant."
+    return {"speech": phrase, "link": f"#/paperasse/doc/{d['id']}", "action": "paper_expire"}
+
+
 # --- Compréhension ---------------------------------------------------------------------------------------------
 
 def run(user, raw):
@@ -255,6 +359,13 @@ def run(user, raw):
         title = _strip_dates(re.sub(r"^(ajoute|crée|cree|note|prends|mets)\s+(un|le)?\s*", "", raw, flags=re.I))
         title = re.sub(r"^(rdv|rendez vous)\b", "Rendez-vous", title, flags=re.I).strip() or "Rendez-vous"
         return add_event(user, title[:1].upper() + title[1:], found)
+
+    # Questions sur les papiers : totaux et dates d'expiration
+    if on("paperasse"):
+        for question in (papers_total, papers_expire):
+            r = question(user, t)
+            if r:
+                return r
 
     # Retrouver un papier (avant les questions : « retrouve la facture de ma commande »)
     m = PAPIER_RE.search(t)

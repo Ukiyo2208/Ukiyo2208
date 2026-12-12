@@ -64,13 +64,15 @@ async function settingsPanel() {
     <p class="hint">Prévisions Open-Meteo (gratuit, sans compte) : seule la position de la ville est envoyée.</p>
     <label class="check"><input type="checkbox" name="push" ${p.push ? "checked" : ""}> M'envoyer le résumé chaque matin</label>
     <label class="field">À</label><input type="time" name="time" value="${esc(p.time)}" style="width:auto">
+    <label class="check"><input type="checkbox" name="bins_push" ${p.bins_push !== false ? "checked" : ""}> Me rappeler de sortir les poubelles la veille au soir</label>
+    <label class="field">À</label><input type="time" name="bins_time" value="${esc(p.bins_time || "19:30")}" style="width:auto">
     <p class="hint">Active les notifications sur ton téléphone (Réglages → Notifications) pour le recevoir même Bêta Tool fermé.</p>
     <div class="modal-foot"><button type="button" class="btn ghost" data-a="test">${icon("bell")}Essayer maintenant</button><span class="grow"></span>
       <button type="button" class="btn ghost" data-close>Annuler</button><button class="btn">${icon("check")}Enregistrer</button></div></form>`, { ic: "sun" });
   const f = m.querySelector("form");
   f.onsubmit = async e => {
     e.preventDefault();
-    try { await api("/api/journee/prefs", { method: "PUT", json: { city: f.city.value, push: f.push.checked, time: f.time.value } }); closePanel(); toast("Enregistré"); paint(); }
+    try { await api("/api/journee/prefs", { method: "PUT", json: { city: f.city.value, push: f.push.checked, time: f.time.value, bins_push: f.bins_push.checked, bins_time: f.bins_time.value } }); closePanel(); toast("Enregistré"); paint(); }
     catch (err) { toast(err.message, "err"); }
   };
   m.querySelector("[data-a=test]").onclick = async () => { await api("/api/journee/test", { json: {} }); toast("Résumé envoyé : regarde tes notifications"); };
