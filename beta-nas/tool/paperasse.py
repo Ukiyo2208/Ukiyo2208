@@ -245,16 +245,20 @@ def page_count(pdf):
 
 def worker():
     while True:
-        job, src, name, user, source, cleanup = _queue.get()
-        try:
-            process(job, src, name, user, source)
-        finally:
-            if cleanup:
-                try:
-                    os.remove(src)
-                except OSError:
-                    pass
-        _queue.task_done()
+        try:  # une erreur passagère ne doit pas arrêter la boucle pour toujours
+            job, src, name, user, source, cleanup = _queue.get()
+            try:
+                process(job, src, name, user, source)
+            finally:
+                if cleanup:
+                    try:
+                        os.remove(src)
+                    except OSError:
+                        pass
+            _queue.task_done()
+        except Exception as e:  # noqa: BLE001
+            print("paperasse.worker :", e, flush=True)
+            time.sleep(1)
 
 
 def enqueue(src, name, user, source="upload", cleanup=True, preset=None):
@@ -456,8 +460,12 @@ def releve_dossiers(seen):
 def watcher():
     seen = {}
     while True:
-        time.sleep(30)
-        releve_dossiers(seen)
+        try:  # une erreur passagère ne doit pas arrêter la boucle pour toujours
+            time.sleep(30)
+            releve_dossiers(seen)
+        except Exception as e:  # noqa: BLE001
+            print("paperasse.watcher :", e, flush=True)
+            time.sleep(30)
 
 
 def annoncer(doc, texte, lien, kind="ok", push=True, title=None):
@@ -493,18 +501,22 @@ def rappels_du_jour(today=None):
 
 def reminders():
     while True:
-        changes = []
-        for doc, mark, texte, kind in rappels_du_jour():
-            annoncer(doc, texte, "#/paperasse/echeances", kind,
-                     title="Paperasse · expiration" if mark.startswith("x") else "Paperasse · échéance")
-            changes.append((doc["id"], mark))
-        if changes:
-            def go(d):
-                for doc_id, mark in changes:
-                    if doc_id in d["docs"]:
-                        d["docs"][doc_id].setdefault("reminded", []).append(mark)
-            store.update("paperasse", {"docs": {}, "settings": {"auto": False}}, go)
-        time.sleep(3600 * 3)
+        try:  # une erreur passagère ne doit pas arrêter la boucle pour toujours
+            changes = []
+            for doc, mark, texte, kind in rappels_du_jour():
+                annoncer(doc, texte, "#/paperasse/echeances", kind,
+                         title="Paperasse · expiration" if mark.startswith("x") else "Paperasse · échéance")
+                changes.append((doc["id"], mark))
+            if changes:
+                def go(d):
+                    for doc_id, mark in changes:
+                        if doc_id in d["docs"]:
+                            d["docs"][doc_id].setdefault("reminded", []).append(mark)
+                store.update("paperasse", {"docs": {}, "settings": {"auto": False}}, go)
+            time.sleep(3600 * 3)
+        except Exception as e:  # noqa: BLE001
+            print("paperasse.reminders :", e, flush=True)
+            time.sleep(30)
 
 
 def start():

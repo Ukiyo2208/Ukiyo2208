@@ -89,21 +89,25 @@ def build_options(job_id, mode, target):
 
 def worker():
     while True:
-        job_id = queue.get()
-        job = jobs[job_id]
-        update(job_id, status="starting")
-        try:
-            with yt_dlp.YoutubeDL(build_options(job_id, job["mode"], job["target"])) as ydl:
-                code = ydl.download([job["url"]])
-            update(job_id, status="done" if code == 0 else "error",
-                   error=None if code == 0 else "Certains éléments ont échoué")
-            activity.log(job.get("user"), "telecharger", ("Téléchargement terminé : " if code == 0 else "Téléchargement incomplet : ")
-                         + jobs[job_id]["title"], "#/telecharger", "ok" if code == 0 else "err")
+        try:  # une erreur passagère ne doit pas arrêter la boucle pour toujours
+            job_id = queue.get()
+            job = jobs[job_id]
+            update(job_id, status="starting")
+            try:
+                with yt_dlp.YoutubeDL(build_options(job_id, job["mode"], job["target"])) as ydl:
+                    code = ydl.download([job["url"]])
+                update(job_id, status="done" if code == 0 else "error",
+                       error=None if code == 0 else "Certains éléments ont échoué")
+                activity.log(job.get("user"), "telecharger", ("Téléchargement terminé : " if code == 0 else "Téléchargement incomplet : ")
+                             + jobs[job_id]["title"], "#/telecharger", "ok" if code == 0 else "err")
+            except Exception as e:  # noqa: BLE001
+                update(job_id, status="error", error=str(e))
+                activity.log(job.get("user"), "telecharger", "Échec du téléchargement : " + job["url"], "#/telecharger", "err")
+            update(job_id, finished=time.time())
+            queue.task_done()
         except Exception as e:  # noqa: BLE001
-            update(job_id, status="error", error=str(e))
-            activity.log(job.get("user"), "telecharger", "Échec du téléchargement : " + job["url"], "#/telecharger", "err")
-        update(job_id, finished=time.time())
-        queue.task_done()
+            print("downloader.worker :", e, flush=True)
+            time.sleep(1)
 
 
 def submit(text, mode, subfolder, keep=True, user="*", title=None):

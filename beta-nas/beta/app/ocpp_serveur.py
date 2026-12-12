@@ -85,7 +85,7 @@ class Borne(ChargePoint):
     async def apres_boot(self, **_):
         """Demande à la borne d'envoyer énergie, puissance et courant toutes les 30 s (par défaut,
         beaucoup de bornes, dont les Schneider, n'envoient que l'énergie)."""
-        asyncio.ensure_future(self.regler_mesures())
+        self._reglage = asyncio.ensure_future(self.regler_mesures())  # référence gardée jusqu'à la fin
 
     async def regler_mesures(self) -> None:
         for cle, valeur in (("MeterValuesSampledData", "Energy.Active.Import.Register,Power.Active.Import,Current.Import"),

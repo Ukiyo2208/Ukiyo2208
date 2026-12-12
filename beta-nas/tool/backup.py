@@ -119,13 +119,17 @@ def run(job_id, user):
 def scheduler():
     """Vérifie toutes les 30 s si une sauvegarde doit partir (heure et jour programmés)."""
     while True:
-        time.sleep(30)
-        now = time.localtime()
-        hhmm = time.strftime("%H:%M", now)
-        for j in jobs():
-            last = (j.get("last") or {}).get("at", 0)
-            if j.get("enabled") and j.get("time") == hhmm and now.tm_wday in j.get("days", []) and time.time() - last > 120:
-                threading.Thread(target=run, args=(j["id"], None), daemon=True).start()
+        try:  # une erreur passagère ne doit pas arrêter la boucle pour toujours
+            time.sleep(30)
+            now = time.localtime()
+            hhmm = time.strftime("%H:%M", now)
+            for j in jobs():
+                last = (j.get("last") or {}).get("at", 0)
+                if j.get("enabled") and j.get("time") == hhmm and now.tm_wday in j.get("days", []) and time.time() - last > 120:
+                    threading.Thread(target=run, args=(j["id"], None), daemon=True).start()
+        except Exception as e:  # noqa: BLE001
+            print("backup.scheduler :", e, flush=True)
+            time.sleep(30)
 
 
 @bp.get("/api/backup")

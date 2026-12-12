@@ -13,7 +13,7 @@ import shutil
 import threading
 import time
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 from flask import Blueprint, Response, g, jsonify, request
 
@@ -187,7 +187,7 @@ def save_group(user, book_id, name, members, gid=None):
     members = [m for m in dict.fromkeys(members) if m in valid]
     for m in members:
         card.add("x-addressbookserver-member").value = f"urn:uuid:{m}"
-    card.add("rev").value = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
+    card.add("rev").value = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     fname = old["file"] if old else "group-" + re.sub(r"[^\w.@-]", "_", gid)[:110] + ".vcf"
     with open(os.path.join(b["path"], fname), "w", encoding="utf-8") as f:
         f.write(card.serialize())
@@ -304,7 +304,7 @@ def write(user, book_id, d, cid=None, fname=None, old_path=None):
         card.add("note").value = str(d["notes"])[:5000]
     if d.get("url"):
         card.add("url").value = str(d["url"])[:300]
-    card.add("rev").value = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
+    card.add("rev").value = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     card.add("prodid").value = "-//Beta Tool//Contacts//FR"
     data = card.serialize()
     fname = fname or re.sub(r"[^\w.@-]", "_", str(_val(card, "uid")))[:120] + ".vcf"

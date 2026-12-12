@@ -39,6 +39,7 @@ class Presence:
         self.inconnus: dict[str, Vue] = {}  # dernière personne inconnue vue, par zone
         self._derniere_analyse: dict[str, float] = {}
         self._en_cours: set[str] = set()
+        self._taches: set[asyncio.Task] = set()
         self._ha = httpx.AsyncClient(
             base_url=config.ha_url, headers={"Authorization": f"Bearer {config.ha_token}"}, timeout=10
         )
@@ -176,7 +177,9 @@ class Presence:
                         entite = message["event"]["variables"]["trigger"]["entity_id"]
                         camera = self.config.camera(entite)
                         if camera:
-                            asyncio.create_task(self.analyser_camera(camera))
+                            t = asyncio.create_task(self.analyser_camera(camera))
+                            self._taches.add(t)
+                            t.add_done_callback(self._taches.discard)
             except (OSError, websockets.WebSocketException) as e:
                 log.warning("Connexion à Home Assistant perdue (%s), nouvel essai dans %d s", e, attente)
             await asyncio.sleep(attente)

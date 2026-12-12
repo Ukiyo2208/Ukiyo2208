@@ -101,7 +101,10 @@ class Bot(discord.Client):
         if requete.headers.get("Authorization") != f"Bearer {BETA_TOKEN}" or not BETA_TOKEN:
             return web.json_response({"erreur": "jeton"}, status=401)
         d = await requete.json()
-        urgent = any(m in (d.get("titre") or "") for m in ("🚨", "💧", "🔥", "⚠️", "🚪", "🛠️", "💾"))
+        if d.get("niveau"):  # Bêta dit lui-même ce qui est urgent (une suggestion « 🔥 Préchauffer ? » ne mérite pas un @here)
+            urgent = d["niveau"] in ("urgence", "attention")
+        else:  # Bêta Tool et anciennes versions : d'après le titre
+            urgent = any(m in (d.get("titre") or "") for m in ("🚨", "💧", "🔥", "⚠️", "🚪", "🛠️", "💾"))
         r = actions.Reponse(d.get("message") or "", titre=d.get("titre") or "Bêta", lien=d.get("lien") or "",
                             couleur=0xFF5D68 if urgent else 0x2F86FF)
         e, _ = embed(r)

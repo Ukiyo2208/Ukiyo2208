@@ -872,6 +872,8 @@ def edl_photo_get(eid, pid):
     if not any(e["id"] == eid for e in load(user)["edl"]):
         return jsonify(error="Introuvable"), 404
     path = store.path("immo", "edl", re.sub(r"\W", "", eid), re.sub(r"\W", "", pid) + ".jpg")
+    if not os.path.exists(path):
+        return jsonify(error="Pas de photo"), 404
     return send_file(path, mimetype="image/jpeg", max_age=86400)
 
 

@@ -258,15 +258,19 @@ def lancer():
 def boucle():
     fait = None
     while True:
-        time.sleep(60)
-        reg = load()["settings"]
-        maintenant = datetime.now()
-        if reg.get("actif") and maintenant.strftime("%H:%M") >= reg.get("heure", "02:30") and fait != maintenant.date():
-            fait = maintenant.date()
-            try:
-                analyse()
-            except Exception as e:  # noqa: BLE001
-                print("explorateur", e)
+        try:  # une erreur passagère ne doit pas arrêter la boucle pour toujours
+            time.sleep(60)
+            reg = load()["settings"]
+            maintenant = datetime.now()
+            if reg.get("actif") and maintenant.strftime("%H:%M") >= reg.get("heure", "02:30") and fait != maintenant.date():
+                fait = maintenant.date()
+                try:
+                    analyse()
+                except Exception as e:  # noqa: BLE001
+                    print("explorateur", e)
+        except Exception as e:  # noqa: BLE001
+            print("explorateur.boucle :", e, flush=True)
+            time.sleep(30)
 
 
 def start():

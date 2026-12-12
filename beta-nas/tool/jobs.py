@@ -75,20 +75,24 @@ class JobQueue:
 
     def _worker(self):
         while True:
-            job_id = self.queue.get()
-            job = self.get(job_id)
-            if not job:
-                continue
-            self.update(job_id, status="running", started=time.time())
-            try:
-                out = self.handler(job, lambda **kw: self.update(job_id, **kw))
-                self.update(job_id, status="done", progress=100, finished=time.time(), **(out or {}))
-                activity.log(job["user"], self.tool, f"{self.label} terminée : {job['title']}", f"#/{self.tool}")
+            try:  # une erreur passagère ne doit pas arrêter la boucle pour toujours
+                job_id = self.queue.get()
+                job = self.get(job_id)
+                if not job:
+                    continue
+                self.update(job_id, status="running", started=time.time())
+                try:
+                    out = self.handler(job, lambda **kw: self.update(job_id, **kw))
+                    self.update(job_id, status="done", progress=100, finished=time.time(), **(out or {}))
+                    activity.log(job["user"], self.tool, f"{self.label} terminée : {job['title']}", f"#/{self.tool}")
+                except Exception as e:  # noqa: BLE001
+                    msg = str(e) if isinstance(e, (ConvertError, ValueError)) else f"{type(e).__name__}: {e}"
+                    self.update(job_id, status="error", error=msg, finished=time.time())
+                    activity.log(job["user"], self.tool, f"Échec : {job['title']} ({msg[:80]})", f"#/{self.tool}", "err")
+                self.queue.task_done()
             except Exception as e:  # noqa: BLE001
-                msg = str(e) if isinstance(e, (ConvertError, ValueError)) else f"{type(e).__name__}: {e}"
-                self.update(job_id, status="error", error=msg, finished=time.time())
-                activity.log(job["user"], self.tool, f"Échec : {job['title']} ({msg[:80]})", f"#/{self.tool}", "err")
-            self.queue.task_done()
+                print("jobs._worker :", e, flush=True)
+                time.sleep(1)
 
     def _janitor(self):
         while True:

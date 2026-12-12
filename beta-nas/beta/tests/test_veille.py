@@ -445,3 +445,74 @@ def test_recalcul_des_recharges_apres_changement_de_prix(tmp_path):
     t.regler("base", 0.25, 0.30, 0.20, "23:00-07:00")
     v.recalculer_charges(t)
     assert v.charges[-1]["euros"] == 5.0 and "kwh_hc" not in v.bilan_charges(debut + 5 * 3600)["mois"]
+
+
+def test_pilote_respecte_le_delestage():
+    from app import pilotage
+    p = pilotage.Pilote(courant_max=16, cible=80)
+    b = _borne(courant=10)
+    # heures creuses : le pilote voudrait 16 A, mais le délestage a baissé la borne à 10 A
+    actions, _ = p.decider("creuses", b, 8000, True, 40, maintenant=0, plafond=10)
+    assert not any(a == "courant" for a, _ in actions)
+    actions, _ = p.decider("creuses", b, 3000, True, 40, maintenant=100)
+    assert ("courant", 16) in actions  # délestage fini : il remonte
+
+
+def test_heures_creuses_gardees_au_redemarrage(tmp_path):
+    from app import tarifs
+    t = tarifs.Tarif(None, 0.25, 0.27, 0.20, "22:00-06:00")
+    f = tmp_path / "charges.json"
+    v = veille.Veille(f)
+    v.tarif = t
+    nuit = datetime(2026, 12, 10, 23, 0).timestamp()
+    v.suivre_charge(_borne(session=0.0), 40, nuit)
+    v.suivre_charge(_borne(session=10.0), 60, nuit + 3600)
+    assert v.suivre_charge(_borne("Available", session=10.0), 60, nuit + 3700)
+    relu = veille.Veille(f).charges[-1]
+    assert relu["kwh_hc"] == 10.0 and relu["euros_hc"] == 2.0 and relu["tout_hp"] == 2.7
+
+
+def test_un_bug_n_arrete_pas_la_veille(monkeypatch, tmp_path):
+    import asyncio
+    from app import main
+    for k, val in {"BETA_TOKEN": "x", "BETA_DONNEES": str(tmp_path), "BETA_CONFIG": str(tmp_path / "absent.yaml"), "ALERTES": "non"}.items():
+        monkeypatch.setenv(k, val)
+    main.etat["settings"] = main.cfg.charger()
+    for k in ("veille", "electricite", "routines", "modes", "pilote", "tarif"):
+        main.etat.pop(k, None)
+
+    async def brute(fraiche=False):
+        return {"appareils": [], "personnes": [], "voiture": []}
+    vu = []
+
+    async def routines(*a, **k):
+        vu.append("routines")
+
+    async def casse(*a, **k):
+        raise RuntimeError("pilote cassé")
+    monkeypatch.setattr(main, "_maison_brute", brute)
+    monkeypatch.setattr(main, "_borne", lambda: None)
+    monkeypatch.setattr(main, "_piloter_charge", casse)
+    monkeypatch.setattr(main, "_routines_veille", routines)
+    asyncio.run(main._veiller(datetime(2026, 12, 12, 15, 0)))
+    assert vu == ["routines"]
+
+
+def test_resume_sans_home_assistant(monkeypatch, tmp_path):
+    import asyncio
+    from fastapi import HTTPException
+    from app import main, resume
+    for k, val in {"BETA_TOKEN": "x", "BETA_DONNEES": str(tmp_path), "BETA_CONFIG": str(tmp_path / "absent.yaml"), "ALERTES": "non"}.items():
+        monkeypatch.setenv(k, val)
+    main.etat["settings"] = main.cfg.charger()
+    main.etat.setdefault("surveillance", main.alertes_.Surveillance(20))
+
+    async def brute(fraiche=False):
+        raise HTTPException(503, "Home Assistant injoignable")
+
+    async def outil(*a):
+        return {}
+    monkeypatch.setattr(main, "_maison_brute", brute)
+    monkeypatch.setattr(resume, "lire_beta_tool", outil)
+    r = asyncio.run(main._resume(perso=False))
+    assert "Je n'arrive pas à joindre la maison" in r["texte"] and "Tout est calme" not in r["texte"]

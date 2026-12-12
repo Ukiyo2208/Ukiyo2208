@@ -157,14 +157,18 @@ def check(sub_id, first=False):
 
 def scheduler():
     while True:
-        time.sleep(60)
-        now = time.time()
-        for sub in list(load()["subs"].values()):
-            if sub.get("paused"):
-                continue
-            if now - (sub.get("last_check") or 0) >= sub.get("interval", 3) * 3600:
-                check(sub["id"])
-                time.sleep(5)  # ménage les sites suivis
+        try:  # une erreur passagère ne doit pas arrêter la boucle pour toujours
+            time.sleep(60)
+            now = time.time()
+            for sub in list(load()["subs"].values()):
+                if sub.get("paused"):
+                    continue
+                if now - (sub.get("last_check") or 0) >= sub.get("interval", 3) * 3600:
+                    check(sub["id"])
+                    time.sleep(5)  # ménage les sites suivis
+        except Exception as e:  # noqa: BLE001
+            print("subscriptions.scheduler :", e, flush=True)
+            time.sleep(30)
 
 
 def start():

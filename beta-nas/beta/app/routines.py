@@ -175,7 +175,7 @@ class Routines:
         hauteur, azimut = soleil(lat, lon, quand)
         chaud = saison == "ete" and temperature is not None and temperature >= r.volets_temperature
         index = {a["id"]: a for a in appareils}
-        appels, phrases = [], []
+        appels, phrases, change = [], [], False
         for cover, orientation in r.orientations.items():
             a = index.get(cover)
             if not a or volet_interdit(a) or a.get("etat") in ("unavailable", "unknown"):
@@ -191,11 +191,12 @@ class Routines:
                 phrases.append(f"{a.get('nom', cover)} fermé (soleil {orientation.lower() if len(orientation) > 1 else orientation})")
             elif ferme is not None and (parti or saison != "ete"):
                 del self.volets_fermes[cover]
+                change = True
                 bouge = pos is not None and abs(pos - ferme["mise"]) > 5  # quelqu'un l'a réglé à la main : on n'y touche plus
                 if not bouge:
                     appels.append(_position(cover, ferme["avant"], a))
                     phrases.append(f"{a.get('nom', cover)} rouvert")
-        if appels:
+        if appels or change:
             self.enregistrer()
         return appels, phrases
 

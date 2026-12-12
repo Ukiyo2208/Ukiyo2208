@@ -48,6 +48,8 @@ def bloque(type_: str, nom: str) -> bool:
 TYPES = ("bascule", "niveau", "choix", "bouton", "couleur", "lecture")
 
 
+_FERMETURES: set = set()  # sessions en cours de fermeture (référence gardée jusqu'à la fin)
+
 class ErreurPilote(RuntimeError):
     """Message lisible, affiché tel quel dans la page."""
 
@@ -1356,7 +1358,9 @@ class Pilotes:
         self.connexions.regler(cle, {k: v for k, v in valeurs.items() if k in connus}, P.secrets())
         ancien = self._caches.pop(cle, {})
         if ancien.get("gestionnaire"):  # Roborock : ferme l'ancienne session
-            asyncio.ensure_future(ancien["gestionnaire"].close())
+            t = asyncio.ensure_future(ancien["gestionnaire"].close())
+            _FERMETURES.add(t)
+            t.add_done_callback(_FERMETURES.discard)
 
     async def associer(self, cle: str, valeurs: dict) -> None:
         p = self.pilote(cle)

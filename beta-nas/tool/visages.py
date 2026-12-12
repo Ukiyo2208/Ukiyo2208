@@ -189,9 +189,13 @@ def run_async():
 
 def loop():
     while True:
-        time.sleep(1800)
-        if store.load("visages-reglages", {}).get("on"):
-            run_async()
+        try:  # une erreur passagère ne doit pas arrêter la boucle pour toujours
+            time.sleep(1800)
+            if store.load("visages-reglages", {}).get("on"):
+                run_async()
+        except Exception as e:  # noqa: BLE001
+            print("visages.loop :", e, flush=True)
+            time.sleep(30)
 
 
 def start():

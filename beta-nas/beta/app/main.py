@@ -607,8 +607,9 @@ def _pilote() -> pilotage_.Pilote:
 async def _piloter_charge(appareils: list[dict], b: dict | None, batterie: float | None, mode: str) -> None:
     """Mode de charge (malin, soleil, heures creuses) : lancer, arrêter, régler le courant de la borne."""
     _veille().fin_au_debranchement = mode != "normal"
+    plafond = int(b["courant_max"]) if b and _veille().ralentie and b.get("courant_max") else None  # le délestage a la priorité
     actions, avis = _pilote().decider(mode, b, veille_.puissance_reseau(appareils, etat["settings"].compteur_general),
-                                      _tarif().creuse(datetime.now()), batterie, (b or {}).get("demande"))
+                                      _tarif().creuse(datetime.now()), batterie, (b or {}).get("demande"), plafond=plafond)
     appels = []
     for quoi, valeur in actions:
         if quoi == "courant":
@@ -711,9 +712,19 @@ async def _detection(capteur: dict) -> None:
     _envoyer(m)
 
 
-def _tache(coro) -> None:
+_TACHES: set[asyncio.Task] = set()  # référence gardée : sinon une tâche en cours peut être effacée par le ramasse-miettes
+
+
+def _tache(coro, quoi: str = "Veille") -> asyncio.Task:
     t = asyncio.get_running_loop().create_task(coro)
-    t.add_done_callback(lambda t: t.cancelled() or not t.exception() or log.info("Veille : %s", t.exception()))
+    _TACHES.add(t)
+
+    def fin(t: asyncio.Task) -> None:
+        _TACHES.discard(t)
+        if not t.cancelled() and t.exception():
+            log.info("%s : %s", quoi, t.exception())
+    t.add_done_callback(fin)
+    return t
 
 
 async def _veille_en_boucle() -> None:
@@ -730,35 +741,63 @@ async def _veille_en_boucle() -> None:
 
 
 async def _veiller(maintenant: datetime | None = None) -> None:
+    """Un tour de veille. Chaque étape est isolée : une erreur (capteur bizarre, Home Assistant qui refuse un appel)
+    n'empêche plus les suivantes (coucher, vacances, routines…) de tourner."""
     donnees = await _maison_brute()
     appareils, personnes = donnees.get("appareils", []), donnees.get("personnes", [])
     v = maison.voiture(donnees.get("voiture", []), etat["settings"].voiture_nom)
     b, w, modes = _borne(), _veille(), _modes()
     batterie = veille_._nombre(((v or {}).get("champs", {}).get("batterie") or {}).get("etat"))
-    await _piloter_charge(appareils, b, batterie, modes.charge)
-    # au soleil, le courant suit déjà le surplus : le délestage le remonterait à contretemps
-    generale = veille_.puissance_generale(appareils, etat["settings"].compteur_general)
-    elec = _electricite()
-    elec.noter(generale)
-    alerte = elec.alerte(generale, _puissances(appareils) if generale is not None else None)
-    if alerte:
-        _envoyer(veille_.Message("abonnement", *alerte, niveau="attention"))
-    courant, message = (None, None) if _pilote().phase == "soleil" else w.delestage(generale, b)
-    if courant is not None and b:
-        await _services_ha([("number", "set_value", {"entity_id": b["entites"]["courant"], "value": courant})])
-    _envoyer(message)
-    _envoyer(w.suivre_charge(b, batterie))
-    _envoyer(w.voiture_verrou(v, personnes, maintenant))
-    _envoyer(w.rappel_charge(v, b, modes.vacances, maintenant))
-    _envoyer(w.coucher(appareils, v, b, _bouton_alarme(), maintenant, puissances=_puissances(appareils)))
-    await _routines_veille(donnees, appareils, personnes, maintenant)
-    if v and (v.get("champs") or {}).get("demarrage"):
-        outil = await _outil_du_jour()
-        _envoyer(w.prechauffage(v, outil.get("events") or [], veille_._nombre((donnees.get("meteo") or {}).get("temperature")),
-                                modes.saison(maintenant), modes.vacances, maintenant))
-    if modes.vacances:
-        await _services_ha(modes.simulation(appareils, maintenant))
-        _envoyer(w.resume_vacances(appareils, personnes, (_energie_cache.get("valeur") or {}).get("resume", {}).get("aujourdhui"), maintenant))
+    puissances: list[dict] | None = None
+
+    def mesures() -> list[dict]:  # calculées une seule fois par tour, et seulement si une étape en a besoin
+        nonlocal puissances
+        if puissances is None:
+            puissances = _puissances(appareils)
+        return puissances
+
+    async def piloter():
+        await _piloter_charge(appareils, b, batterie, modes.charge)
+
+    async def borne_et_abonnement():
+        generale = veille_.puissance_generale(appareils, etat["settings"].compteur_general)
+        elec = _electricite()
+        elec.noter(generale)
+        alerte = elec.alerte(generale, mesures() if generale is not None else None)
+        if alerte:
+            _envoyer(veille_.Message("abonnement", *alerte, niveau="attention"))
+        # au soleil, le courant suit déjà le surplus : le délestage le remonterait à contretemps
+        courant, message = (None, None) if _pilote().phase == "soleil" else w.delestage(generale, b)
+        if courant is not None and b:
+            await _services_ha([("number", "set_value", {"entity_id": b["entites"]["courant"], "value": courant})])
+        _envoyer(message)
+        _envoyer(w.suivre_charge(b, batterie))
+
+    async def voiture_et_soir():
+        _envoyer(w.voiture_verrou(v, personnes, maintenant))
+        _envoyer(w.rappel_charge(v, b, modes.vacances, maintenant))
+        if w._a_l_heure(w.heure_coucher, maintenant or datetime.now()):  # les puissances ne servent qu'à l'heure du coucher
+            _envoyer(w.coucher(appareils, v, b, _bouton_alarme(), maintenant, puissances=mesures()))
+
+    async def prechauffage():
+        if v and (v.get("champs") or {}).get("demarrage"):
+            outil = await _outil_du_jour()
+            _envoyer(w.prechauffage(v, outil.get("events") or [], veille_._nombre((donnees.get("meteo") or {}).get("temperature")),
+                                    modes.saison(maintenant), modes.vacances, maintenant))
+
+    async def vacances():
+        if modes.vacances:
+            await _services_ha(modes.simulation(appareils, maintenant))
+            _envoyer(w.resume_vacances(appareils, personnes, (_energie_cache.get("valeur") or {}).get("resume", {}).get("aujourdhui"), maintenant))
+
+    async def routines():
+        await _routines_veille(donnees, appareils, personnes, maintenant, mesures)
+
+    for etape in (piloter, borne_et_abonnement, voiture_et_soir, prechauffage, vacances, routines):
+        try:
+            await etape()
+        except Exception as e:  # noqa: BLE001
+            log.info("Veille (%s) : %s", etape.__name__, e)
 
 
 # ---------------------------------------------------------------- routines : appareils oubliés, volets, rapport du mois
@@ -768,9 +807,10 @@ def _routines() -> routines_.Routines:
     return etat["routines"]
 
 
-async def _routines_veille(donnees: dict, appareils: list[dict], personnes: list[dict], maintenant: datetime | None = None) -> None:
+async def _routines_veille(donnees: dict, appareils: list[dict], personnes: list[dict], maintenant: datetime | None = None,
+                           mesures=None) -> None:
     r = _routines()
-    for o in r.oublis(_puissances(appareils), appareils, veille_.maison_vide(personnes), maintenant.timestamp() if maintenant else None):
+    for o in r.oublis(mesures() if mesures else _puissances(appareils), appareils, veille_.maison_vide(personnes), maintenant.timestamp() if maintenant else None):
         boutons = []
         if o["interrupteur"]:
             r.coupables.add(o["interrupteur"])
@@ -936,8 +976,7 @@ async def _autre_bouton(ident: str, par: str) -> str:
 
 def _action_ha(ident: str) -> None:
     if BOUTONS.match(ident):
-        tache = asyncio.get_running_loop().create_task(action_bouton(ident, "l'appli Home Assistant"))
-        tache.add_done_callback(lambda t: t.cancelled() or not t.exception() or log.info("Bouton de notification : %s", t.exception()))
+        _tache(action_bouton(ident, "l'appli Home Assistant"), "Bouton de notification")
 
 
 def _diffuser(message: dict) -> None:
@@ -2658,7 +2697,10 @@ async def historique_entite(entite: str, heures: int = 24):
 
 async def _resume(perso: bool) -> dict:
     s: cfg.Settings = etat["settings"]
-    donnees = await _maison_brute()
+    try:
+        donnees, injoignable = await _maison_brute(), ""
+    except HTTPException as e:  # Home Assistant coupé : l'agenda, les colis et les alertes restent utiles
+        donnees, injoignable = {}, f"Je n'arrive pas à joindre la maison ({e.detail})."
     groupes = maison.groupes(donnees.get("appareils", []), donnees.get("appareils_ha", {}))
     outil = await resume_.lire_beta_tool(s.beta_tool_url, s.beta_tool_jeton)
     nuit = time.time() - 12 * 3600
@@ -2668,7 +2710,13 @@ async def _resume(perso: bool) -> dict:
         hier = (await _energie())["resume"]["hier"]
     except Exception:
         hier = None
-    return resume_.composer(donnees, groupes, outil, alertes, hier, perso)
+    r = resume_.composer(donnees, groupes, outil, alertes, hier, perso)
+    if injoignable:  # pas de « tout est calme » quand Bêta ne voit pas la maison
+        r["morceaux"] = [injoignable if m == "Tout est calme à la maison." else m for m in r["morceaux"]]
+        if injoignable not in r["morceaux"]:
+            r["morceaux"].insert(1, injoignable)
+        r["texte"] = " ".join(r["morceaux"])
+    return r
 
 
 @app.get("/v1/resume", dependencies=[Depends(verifier_jeton)])

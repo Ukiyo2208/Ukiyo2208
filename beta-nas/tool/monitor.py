@@ -217,16 +217,20 @@ def _probe_safe(mid):
 
 def scheduler():
     while True:
-        time.sleep(5)
-        now = time.time()
-        for m in list(monitors().values()):
-            if m.get("paused") or now - (m.get("last_check") or 0) < m.get("interval", 300):
-                continue
-            with _lock:
-                if m["id"] in _running:
+        try:  # une erreur passagère ne doit pas arrêter la boucle pour toujours
+            time.sleep(5)
+            now = time.time()
+            for m in list(monitors().values()):
+                if m.get("paused") or now - (m.get("last_check") or 0) < m.get("interval", 300):
                     continue
-                _running.add(m["id"])
-            _pool.submit(_probe_safe, m["id"])
+                with _lock:
+                    if m["id"] in _running:
+                        continue
+                    _running.add(m["id"])
+                _pool.submit(_probe_safe, m["id"])
+        except Exception as e:  # noqa: BLE001
+            print("monitor.scheduler :", e, flush=True)
+            time.sleep(30)
 
 
 def start():

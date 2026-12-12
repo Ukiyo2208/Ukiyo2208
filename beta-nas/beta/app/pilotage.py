@@ -61,8 +61,10 @@ class Pilote:
         return None
 
     def decider(self, mode: str, borne: dict | None, reseau_w: float | None, creuse: bool, batterie: float | None = None,
-                demande: dict | None = None, maintenant: float | None = None) -> tuple[list[tuple[str, object]], Avis | None]:
-        """Ce qu'il faut faire maintenant : [("charge", True|False), ("courant", ampères)] et un avis à envoyer."""
+                demande: dict | None = None, maintenant: float | None = None, plafond: int | None = None) -> tuple[list[tuple[str, object]], Avis | None]:
+        """Ce qu'il faut faire maintenant : [("charge", True|False), ("courant", ampères)] et un avis à envoyer.
+        `plafond` : courant que le délestage impose en ce moment (le pilote ne le dépasse pas, sinon il le
+        remonterait toutes les minutes pendant que le délestage le baisse)."""
         maintenant = time.time() if maintenant is None else maintenant
         if mode not in MODES[1:] or not borne or not borne.get("branchee") or not borne["entites"].get("controle"):
             self._assez = self._pas_assez = None
@@ -96,6 +98,8 @@ class Pilote:
                     voulu = en_charge and maintenant - self._pas_assez < PAUSE
                     courant = COURANT_MIN
                     phase = "soleil" if voulu else "pause"
+        if plafond is not None:
+            courant = max(COURANT_MIN, min(courant, plafond))
         actions: list[tuple[str, object]] = []
         if voulu and courant != courant_actuel and borne["entites"].get("courant") and maintenant - self._dernier_reglage >= ENTRE_REGLAGES:
             actions.append(("courant", courant))

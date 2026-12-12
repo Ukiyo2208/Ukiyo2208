@@ -555,14 +555,18 @@ def users():
 def loop():
     time.sleep(90)
     while True:
-        for user in users():
-            for x in due(user):
-                try:
-                    refresh(user, x["pid"], x["url"])
-                except Exception as e:  # noqa: BLE001
-                    print("prix", e, flush=True)
-                time.sleep(3)
-        time.sleep(3600)
+        try:  # une erreur passagère ne doit pas arrêter la boucle pour toujours
+            for user in users():
+                for x in due(user):
+                    try:
+                        refresh(user, x["pid"], x["url"])
+                    except Exception as e:  # noqa: BLE001
+                        print("prix", e, flush=True)
+                    time.sleep(3)
+            time.sleep(3600)
+        except Exception as e:  # noqa: BLE001
+            print("prix.loop :", e, flush=True)
+            time.sleep(30)
 
 
 def start():

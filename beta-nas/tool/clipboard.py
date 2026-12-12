@@ -161,14 +161,18 @@ def clear():
 
 def janitor():
     while True:
-        time.sleep(3600)
-        now = time.time()
+        try:  # une erreur passagère ne doit pas arrêter la boucle pour toujours
+            time.sleep(3600)
+            now = time.time()
 
-        def go(data):
-            for c in [c for c in data["clips"] if not c.get("pinned") and now - c["created"] > TTL]:
-                _remove_file(c)
-                data["clips"].remove(c)
-        store.update("clipboard/clips", {"clips": []}, go)
+            def go(data):
+                for c in [c for c in data["clips"] if not c.get("pinned") and now - c["created"] > TTL]:
+                    _remove_file(c)
+                    data["clips"].remove(c)
+            store.update("clipboard/clips", {"clips": []}, go)
+        except Exception as e:  # noqa: BLE001
+            print("clipboard.janitor :", e, flush=True)
+            time.sleep(30)
 
 
 def start():

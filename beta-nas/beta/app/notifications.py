@@ -63,7 +63,7 @@ def type_de(destination: str) -> str:
 
 
 def requete(destination: str, titre: str, message: str, lien: str = "", boutons: list[dict] | None = None,
-            etiquette: str = "", camera: str = "", ouvrir: dict | None = None) -> urllib.request.Request:
+            etiquette: str = "", camera: str = "", ouvrir: dict | None = None, niveau: str = "") -> urllib.request.Request:
     """La requête HTTP à envoyer pour une destination (séparée de l'envoi pour être testée).
     boutons : [{"id", "titre"}] (ou {"titre", "lien"} : ouvre un lien dans l'appli Home Assistant) : boutons d'action dans l'appli Home Assistant et sur le bot Discord ; la réponse
     revient à Bêta (événement mobile_app_notification_action, ou POST /v1/bouton par le bot).
@@ -98,7 +98,7 @@ def requete(destination: str, titre: str, message: str, lien: str = "", boutons:
         boutons = [b for b in boutons or [] if b.get("id")]  # les boutons-liens restent dans l'appli Home Assistant
         url = os.environ.get("DISCORD_BOT_URL", "http://discord:8803").rstrip("/") + "/notifier"
         return _json(url, {"titre": titre, "message": message, "lien": lien, **({"boutons": boutons} if boutons else {}),
-                           **({"camera": camera} if camera else {})},
+                           **({"camera": camera} if camera else {}), **({"niveau": niveau} if niveau else {})},
                      {"Authorization": f"Bearer {os.environ.get('BETA_TOKEN', '')}"})
     if genre == "ntfy":
         # Publication en JSON (accents compris) : https://ntfy.sh/sujet -> POST https://ntfy.sh {"topic": "sujet"}
@@ -153,7 +153,7 @@ def envoyer_maintenant(titre: str, message: str, lien: str = "", liste: list[str
     resultats = {}
     for d in pour_niveau(destinations() if liste is None else liste, niveau):
         try:
-            with urllib.request.urlopen(requete(d, titre, message, lien, boutons, etiquette, camera, ouvrir), timeout=15):
+            with urllib.request.urlopen(requete(d, titre, message, lien, boutons, etiquette, camera, ouvrir, niveau), timeout=15):
                 pass
             resultats[d] = "ok"
         except Exception as e:  # une destination en panne ne doit rien casser

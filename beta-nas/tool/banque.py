@@ -122,23 +122,28 @@ def sync(user):
 def loop():
     last = None
     while True:
-        time.sleep(1800)
-        now = datetime.now()
-        if now.hour < 4 or last == now.date():
-            continue
-        last = now.date()
-        for name in os.listdir(store.path("banque")) if os.path.isdir(store.path("banque")) else []:
-            user = name[:-5]
-            c = config(user)
-            if not c.get("accounts"):
+        try:  # une erreur passagère ne doit pas arrêter la boucle pour toujours
+            time.sleep(1800)
+            now = datetime.now()
+            if now.hour < 4 or last == now.date():
                 continue
-            try:
-                sync(user)
-            except Exception as e:  # noqa: BLE001
-                _save(user, lambda d: d.update(error=str(e)[:200]))
-            vu = c.get("valid_until", "")[:10]
-            if vu and (date.fromisoformat(vu) - date.today()).days in (7, 1):
-                activity.log(user, "budget", f"L'accès à ta banque expire le {date.fromisoformat(vu).strftime('%d/%m')} : renouvelle-le dans Budget › Réglages", "#/budget/reglages")
+            last = now.date()
+            for name in os.listdir(store.path("banque")) if os.path.isdir(store.path("banque")) else []:
+                user = name[:-5]
+                c = config(user)
+                if not c.get("accounts"):
+                    continue
+                try:
+                    sync(user)
+                except Exception as e:  # noqa: BLE001
+                    erreur = str(e)[:200]
+                    _save(user, lambda d: d.update(error=erreur))
+                vu = c.get("valid_until", "")[:10]
+                if vu and (date.fromisoformat(vu) - date.today()).days in (7, 1):
+                    activity.log(user, "budget", f"L'accès à ta banque expire le {date.fromisoformat(vu).strftime('%d/%m')} : renouvelle-le dans Budget › Réglages", "#/budget/reglages")
+        except Exception as e:  # noqa: BLE001
+            print("banque.loop :", e, flush=True)
+            time.sleep(30)
 
 
 def start():
@@ -222,7 +227,8 @@ def callback():
     try:
         sync(user)
     except Exception as e:  # noqa: BLE001
-        _save(user, lambda d: d.update(error=str(e)[:200]))
+        erreur = str(e)[:200]
+        _save(user, lambda d: d.update(error=erreur))
     return redirect("/#/budget/reglages?banque=ok")
 
 

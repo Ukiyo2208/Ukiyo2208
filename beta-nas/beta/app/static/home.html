@@ -1690,7 +1690,7 @@
       <p><button class="bouton" id="fermer-sonnette">Fermer</button></p></div>`;
     boite.hidden = false;
     clearInterval(boite.rafraichir);
-    boite.rafraichir = setInterval(() => { const i = $("image-sonnette"); if (i && i.complete) i.src = src(); }, 1500);  // image toutes les 1,5 s
+    boite.rafraichir = setInterval(() => { const i = $("image-sonnette"); if (i && i.complete && !document.hidden) i.src = src(); }, 1500);  // image toutes les 1,5 s
     const fermer = () => { clearInterval(boite.rafraichir); boite.hidden = true; boite.innerHTML = ""; };
     $("fermer-sonnette").onclick = fermer;
     clearTimeout(sonnetteFin); sonnetteFin = setTimeout(fermer, 90000);

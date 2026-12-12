@@ -351,27 +351,31 @@ def convert(job):
 
 def worker():
     while True:
-        job_id = queue.get()
-        job = jobs[job_id]
-        update(job_id, status="converting", started=time.time())
-        try:
-            result = convert(job)
-            saved = None
-            if job["nas"]:
-                folder = os.path.join(CONVERT_DIR, job["subfolder"])
-                os.makedirs(folder, exist_ok=True)
-                dest = unique_path(folder, os.path.basename(result))
-                shutil.copy2(result, dest)
-                saved = os.path.relpath(dest, CONVERT_DIR)
-            update(job_id, status="done", progress=100, result=result, output=os.path.basename(result),
-                   size=os.path.getsize(result), saved=saved)
-            activity.log(job.get("user"), "convertir", f"Conversion terminée : {os.path.basename(result)}", "#/convertir")
+        try:  # une erreur passagère ne doit pas arrêter la boucle pour toujours
+            job_id = queue.get()
+            job = jobs[job_id]
+            update(job_id, status="converting", started=time.time())
+            try:
+                result = convert(job)
+                saved = None
+                if job["nas"]:
+                    folder = os.path.join(CONVERT_DIR, job["subfolder"])
+                    os.makedirs(folder, exist_ok=True)
+                    dest = unique_path(folder, os.path.basename(result))
+                    shutil.copy2(result, dest)
+                    saved = os.path.relpath(dest, CONVERT_DIR)
+                update(job_id, status="done", progress=100, result=result, output=os.path.basename(result),
+                       size=os.path.getsize(result), saved=saved)
+                activity.log(job.get("user"), "convertir", f"Conversion terminée : {os.path.basename(result)}", "#/convertir")
+            except Exception as e:  # noqa: BLE001
+                update(job_id, status="error", error=str(e) if isinstance(e, ConvertError) else f"{type(e).__name__}: {e}")
+                activity.log(job.get("user"), "convertir", f"Échec de la conversion : {job['name']}", "#/convertir", "err")
+            finally:
+                update(job_id, finished=time.time())
+            queue.task_done()
         except Exception as e:  # noqa: BLE001
-            update(job_id, status="error", error=str(e) if isinstance(e, ConvertError) else f"{type(e).__name__}: {e}")
-            activity.log(job.get("user"), "convertir", f"Échec de la conversion : {job['name']}", "#/convertir", "err")
-        finally:
-            update(job_id, finished=time.time())
-        queue.task_done()
+            print("converter.worker :", e, flush=True)
+            time.sleep(1)
 
 
 def janitor():

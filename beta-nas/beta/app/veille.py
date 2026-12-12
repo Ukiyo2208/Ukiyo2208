@@ -153,6 +153,8 @@ class Veille:
         k = f"{cle}:{jour}"
         if k in self._faits:
             return False
+        if len(self._faits) > 200:  # Bêta tourne des mois : on oublie les jours passés
+            self._faits = {f for f in self._faits if f.endswith(f":{jour}")}
         self._faits.add(k)
         return True
 
@@ -256,16 +258,18 @@ class Veille:
         fin = s.get("fin_charge", maintenant)
         charge = {"debut": s["debut"], "fin": fin, "kwh": round(s["kwh"], 2), "euros": round(s["euros"], 2),
                   "batterie_debut": s.get("batterie_debut"), "batterie_fin": s.get("batterie_fin"), "pic_kw": round(s["pic_kw"], 1)}
+        hphc = bool(self.tarif and self.tarif.mode == "hphc")
+        if hphc:  # avant d'enregistrer : la part mesurée en heures creuses ne doit pas être perdue au redémarrage
+            charge["kwh_hc"] = round(s["kwh_hc"], 2)
+            charge["euros_hc"] = round(s.get("euros_hc", 0.0), 2)
+            charge["tout_hp"] = round(s["kwh"] * self.tarif.hp, 2)  # ce qu'elle aurait coûté tout en heures pleines
         self.charges.append(charge)
         del self.charges[:-200]
         self._sauver_charges()
         mois = datetime.fromtimestamp(fin).strftime("%Y-%m")
         du_mois = [c for c in self.charges if datetime.fromtimestamp(c["fin"]).strftime("%Y-%m") == mois]
         lignes = [f"⚡ {kwh(charge['kwh'])} en {duree(fin - s['debut'])} · {euros(charge['euros'])}"]
-        if self.tarif and self.tarif.mode == "hphc":
-            charge["kwh_hc"] = round(s["kwh_hc"], 2)
-            charge["euros_hc"] = round(s.get("euros_hc", 0.0), 2)
-            charge["tout_hp"] = round(s["kwh"] * self.tarif.hp, 2)  # ce qu'elle aurait coûté tout en heures pleines
+        if hphc:
             part = s["kwh_hc"] / s["kwh"] * 100
             hp_kwh, hp_euros = s["kwh"] - s["kwh_hc"], charge["euros"] - charge["euros_hc"]
             lignes.append(f"🌙 HC {kwh(s['kwh_hc'])} · {euros(charge['euros_hc'])}  ☀️ HP {kwh(hp_kwh)} · {euros(hp_euros)} ({part:.0f} % en creuses)")
@@ -392,6 +396,8 @@ class Veille:
                                       maintenant, 120 if genre == "sonnette" else SILENCE_CAMERA):
             return None
         jour = datetime.fromtimestamp(maintenant).strftime("%Y-%m-%d")
+        if jour not in self.detections_du_jour:
+            self.detections_du_jour = {j: n for j, n in self.detections_du_jour.items() if j >= datetime.fromtimestamp(maintenant - 7 * 86400).strftime("%Y-%m-%d")}
         self.detections_du_jour[jour] = self.detections_du_jour.get(jour, 0) + 1
         if genre == "colis":
             titre, texte = "📦 Colis déposé", f"La caméra {nom_cam} voit un colis."
