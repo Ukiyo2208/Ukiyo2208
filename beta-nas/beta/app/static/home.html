@@ -305,20 +305,67 @@
   .appareil-approuve { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--bord); border-radius: 12px; }
   .appareil-approuve small { color: var(--doux, #9fb0d8); flex: 1; }
 
-  /* ---------- Cour et Jardin : l'image 3D de la maison en illustration (déposée sur le NAS) ---------- */
-  .illustration-zone { position: relative; margin: 0 0 16px; padding: 12px 10px 4px; border-radius: var(--rayon); text-align: center;
-    background: radial-gradient(ellipse at 50% 62%, rgba(47, 139, 255, .22), transparent 60%), radial-gradient(ellipse at 50% 100%, rgba(123, 91, 255, .2), transparent 58%); }
-  .illustration-zone img { display: block; margin: 0 auto; width: min(100%, 860px, max(300px, calc((100svh - 320px) * 4 / 3)));
-    user-select: none; -webkit-user-drag: none; filter: drop-shadow(0 26px 34px rgba(0, 0, 0, .55)); animation: apparaitre-illu .5s ease; }
-  @keyframes apparaitre-illu { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
-  .illustration-zone .changer-illu { position: absolute; right: 10px; top: 10px; font-size: 12px; padding: 5px 10px; opacity: .7; cursor: pointer; }
-  .illustration-zone .changer-illu:hover { opacity: 1; }
-  .illustration-zone.vide { padding: 44px 16px; color: var(--doux); border: 1px dashed var(--bord); }
-  .illustration-zone.vide p { max-width: 520px; margin: 0 auto 14px; }
-  .illustration-zone.vide .changer-illu { position: static; opacity: 1; font-size: 14px; padding: 8px 14px; }
-  .illustration-zone.attente { min-height: 280px; }
-  @media (max-width: 600px) { .illustration-zone { overflow: hidden; } .illustration-zone img { width: 118%; margin-left: -9%; } }
-  body.mural .changer-illu { display: none !important; }
+  /* ---------- accueil : la maison en 3D (images déposées sur le NAS), pièces à gauche, chiffres en haut ---------- */
+  .accueil3d { display: grid; grid-template-columns: minmax(260px, 330px) 1fr; gap: 14px; margin-bottom: 14px; }
+  .a3d-pieces { padding: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-content: start; max-height: 700px; overflow-y: auto; }
+  .a3d-pieces h3 { grid-column: 1 / -1; margin: 6px 4px 2px; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--doux); font-weight: 600; }
+  .a3d-piece { display: flex; gap: 9px; align-items: center; padding: 8px 9px; border-radius: 12px; background: rgba(255, 255, 255, .04); border: 1px solid transparent;
+               text-align: left; color: inherit; min-width: 0; }
+  .a3d-piece:hover { border-color: var(--bord); background: rgba(255, 255, 255, .07); }
+  .a3d-piece .disque { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: rgba(255, 255, 255, .08); flex: none; color: var(--doux); }
+  .a3d-piece.actif .disque { background: linear-gradient(135deg, #ffb347, #ff8a3d); color: #fff; box-shadow: 0 0 12px rgba(255, 160, 70, .45); }
+  .a3d-piece .disque svg { width: 18px; height: 18px; }
+  .a3d-piece b { display: block; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .a3d-piece small { display: block; font-size: 11.5px; color: var(--doux); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .a3d-piece > span:last-child { min-width: 0; }
+  .a3d-centre { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .a3d-chiffres { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+  .a3d-chiffre { flex: none; display: flex; gap: 8px; align-items: center; padding: 7px 14px 7px 8px; border-radius: 999px; font-size: 13px; }
+  .a3d-chiffre .disque { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .08); }
+  .a3d-chiffre .disque svg { width: 15px; height: 15px; }
+  .a3d-chiffre b { font-weight: 700; } .a3d-chiffre small { color: var(--doux); }
+  .a3d-chiffre.soleil .disque { background: rgba(255, 211, 77, .2); color: var(--jaune); }
+  .a3d-chiffre.conso .disque { background: rgba(255, 140, 70, .2); color: #ffa45c; }
+  .a3d-chiffre.chaud .disque { background: rgba(255, 107, 122, .18); color: var(--rouge); }
+  .a3d-chiffre.froid .disque { background: rgba(79, 209, 255, .18); color: var(--cyan); }
+  .a3d-scene { position: relative; padding: 10px 10px 12px; overflow: hidden; touch-action: pan-y; user-select: none;
+               background: radial-gradient(ellipse at 50% 58%, rgba(47, 139, 255, .2), transparent 62%), radial-gradient(ellipse at 50% 100%, rgba(123, 91, 255, .16), transparent 60%), var(--verre); }
+  /* La maison qui tourne : les deux côtés empilés, l'un s'efface en pivotant pendant que l'autre arrive */
+  .a3d-tourne { position: relative; width: min(100%, 900px, max(300px, calc((100svh - 330px) * 4 / 3))); aspect-ratio: 4 / 3; margin: 0 auto; perspective: 1600px; }
+  .a3d-face { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; opacity: 0; transform: translateX(22%) rotateY(-35deg) scale(.88);
+              transition: transform 1s cubic-bezier(.55, .05, .25, 1), opacity .9s ease; pointer-events: none; }
+  .a3d-face.active { opacity: 1; transform: none; pointer-events: auto; }
+  .a3d-face img { width: 100%; height: 100%; object-fit: contain; -webkit-user-drag: none; filter: drop-shadow(0 28px 36px rgba(0, 0, 0, .55)); }
+  @media (prefers-reduced-motion: reduce) { .a3d-face { transform: none !important; transition: opacity .6s ease; } }
+  .a3d-fleche { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center;
+                border: 1px solid var(--bord); background: rgba(10, 16, 52, .55); color: var(--texte); font-size: 24px; line-height: 1; opacity: .55; transition: opacity .2s; }
+  .a3d-scene:hover .a3d-fleche, .a3d-fleche:focus-visible { opacity: 1; }
+  .a3d-fleche.g { left: 12px; } .a3d-fleche.d { right: 12px; }
+  .a3d-pied { display: flex; justify-content: center; margin-top: 4px; }
+  .a3d-cotes { display: flex; gap: 4px; padding: 3px; border-radius: 999px; background: rgba(0, 0, 0, .25); border: 1px solid var(--bord); }
+  .a3d-cotes button { border: 0; background: none; color: var(--doux); padding: 4px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 600; }
+  .a3d-cotes button.actif { background: var(--degrade); color: #fff; }
+  .a3d-changer { position: absolute; right: 12px; top: 12px; z-index: 2; font-size: 12px; padding: 5px 10px; opacity: .7; cursor: pointer; }
+  .a3d-changer:hover { opacity: 1; }
+  .a3d-vide { text-align: center; padding: 50px 16px; color: var(--doux); }
+  .a3d-vide p { max-width: 520px; margin: 0 auto 14px; }
+  .a3d-dehors { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 8px; }
+  .a3d-dehors > * { display: flex; gap: 10px; align-items: center; padding: 9px 11px; border-radius: 14px; text-align: left; color: inherit; }
+  .a3d-dehors .disque { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .08); flex: none; }
+  .a3d-dehors .on .disque { background: rgba(255, 211, 77, .25); color: var(--jaune); box-shadow: 0 0 12px rgba(255, 211, 77, .4); }
+  .a3d-dehors b { display: block; font-size: 13px; } .a3d-dehors small { color: var(--doux); font-size: 12px; }
+  .a3d-volets { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .a3d-volet { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: center; padding: 10px 12px; }
+  .a3d-volet .disque { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: rgba(176, 124, 255, .18); color: #c9a6ff; }
+  .a3d-volet b { display: block; font-size: 14px; } .a3d-volet small { color: var(--doux); font-size: 12px; }
+  .a3d-volet .boutons { display: flex; gap: 6px; }
+  .a3d-volet .boutons button { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--bord); background: rgba(255, 255, 255, .05); display: grid; place-items: center; }
+  .a3d-volet .boutons button:hover { border-color: var(--cyan); }
+  .a3d-volet input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: #b07cff; }
+  @media (max-width: 1000px) { .accueil3d { grid-template-columns: 1fr; } .a3d-pieces { order: 2; max-height: none; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); } }
+  @media (max-width: 600px) { .a3d-scene { padding: 6px 0 10px; } .a3d-tourne { width: 116%; margin-left: -8%; } .a3d-fleche { display: none; }
+    .a3d-pieces { grid-template-columns: 1fr 1fr; } .a3d-volets { grid-template-columns: 1fr; } }
+  body.mural .a3d-changer { display: none !important; }
   /* ---------- tablette murale (/home/?mural) ---------- */
   body.mural nav.vues, body.mural .actions-haut, body.mural #form-ia, body.mural #modes, body.mural #extras { display: none !important; }
   body.mural .horloge .heure { font-size: 64px; } body.mural .raccourcis { gap: 18px; }
@@ -498,6 +545,21 @@
   </nav>
 
   <section id="vue-maison">
+    <div class="accueil3d" id="accueil3d">
+      <aside class="a3d-pieces verre" id="a3d-pieces" aria-label="Pièces"></aside>
+      <div class="a3d-centre">
+        <div class="a3d-chiffres" id="a3d-chiffres"></div>
+        <div class="a3d-scene verre" id="a3d-scene" aria-roledescription="carrousel" aria-label="La maison, côté cour et côté jardin">
+          <div class="a3d-tourne" id="a3d-tourne"></div>
+          <button class="a3d-fleche g" type="button" data-a3d-tourner="-1" aria-label="Tourner autour de la maison" hidden>‹</button>
+          <button class="a3d-fleche d" type="button" data-a3d-tourner="1" aria-label="Tourner autour de la maison" hidden>›</button>
+          <div class="a3d-pied"><div class="a3d-cotes" id="a3d-cotes" role="tablist" aria-label="Côté de la maison"></div></div>
+          <label class="bouton secondaire a3d-changer" id="a3d-changer" hidden>Changer l'image<input type="file" accept="image/png,image/jpeg,image/webp" hidden data-a3d-fichier></label>
+        </div>
+        <div class="a3d-dehors" id="a3d-dehors"></div>
+      </div>
+    </div>
+    <div class="a3d-volets" id="a3d-volets"></div>
     <div class="modes" id="modes"></div>
     <div class="raccourcis" id="raccourcis"></div>
     <div class="disposition" id="disposition">
@@ -1517,70 +1579,21 @@
   }
   const iconeEtage = (rang) => rang === 0 ? "arbre" : rang <= 1 ? "porte" : rang >= 3 ? "toit" : "lit";
 
-  // Dehors, deux niveaux : la Cour (devant : parking, allée, portail…) et le Jardin (derrière : terrasse, pelouse…),
-  // chacun illustré par l'image 3D de la maison déposée sur le NAS. Une pièce du dehors qui ne parle pas de jardin va dans la cour.
-  const ZONES = { __cour: "Cour", __jardin: "Jardin" };
-  const RE_JARDIN = /jardin|terrasse|piscine|potager|pelouse|arriere|verger/;
-  const RE_DEHORS = /jardin|\bcour\b|terrasse|exterieur|dehors|parking|allee|portail|piscine|potager|facade|terrain|pelouse/;
-  function zoneDe(x) {
-    const n = sansAccent(x.piece || "");
-    if (!((x.etage && rangEtage(x.etage) === 0) || RE_DEHORS.test(n))) return "";
-    return RE_JARDIN.test(n) ? "__jardin" : "__cour";
-  }
-  const dansNiveau = (x, n) => ZONES[n] ? zoneDe(x) === n : x.etage === n && !zoneDe(x);
-  const nomNiveau = (n) => ZONES[n] || n;
-
-  let plan3d = null;
-  const urls3d = {};  // "cour:version" -> image (adresse locale), "…" pendant le chargement
-  function urlIllustration(vue) {
-    if (!plan3d) {
-      plan3d = { vues: {}, modifiable: false, attente: true };
-      api("/v1/maison/plan3d").then((r) => { plan3d = r; afficher(); }).catch(() => { plan3d = { vues: {}, modifiable: false }; afficher(); });
-    }
-    if (plan3d.attente) return undefined;
-    const v = plan3d.vues?.[vue];
-    if (!v?.image) return null;
-    const cle = `${vue}:${v.version}`;
-    if (urls3d[cle] === undefined) {
-      urls3d[cle] = "…";
-      fetch(`/v1/maison/plan3d/${vue}/image?v=${v.version}`, { headers: jeton ? { Authorization: `Bearer ${jeton}` } : {} })
-        .then((r) => r.ok ? r.blob() : null).then((b) => { urls3d[cle] = b ? URL.createObjectURL(b) : null; afficher(); })
-        .catch(() => { urls3d[cle] = null; afficher(); });
-    }
-    return urls3d[cle] === "…" ? undefined : urls3d[cle];
-  }
-  function illustration(n) {
-    const vue = n.slice(2), url = urlIllustration(vue), de = vue === "cour" ? "de la cour" : "du jardin";
-    const changer = plan3d?.modifiable ? `<label class="bouton secondaire changer-illu">${url ? "Changer l'image" : `Déposer l'image ${de}`}
-      <input type="file" accept="image/png,image/jpeg,image/webp" hidden data-illustration="${vue}"></label>` : "";
-    if (url) return `<figure class="illustration-zone"><img src="${url}" alt="La maison, côté ${e(ZONES[n].toLowerCase())}" draggable="false">${changer}</figure>`;
-    if (url === null) return `<div class="illustration-zone vide"><p>Pas encore d'image ${de}. ${plan3d.modifiable
-      ? "Dépose une image de ta maison (PNG à fond transparent, de préférence) : elle reste sur le NAS." : "Elle se dépose depuis le Wi-Fi de la maison."}</p>${changer}</div>`;
-    return `<div class="illustration-zone attente"></div>`;
-  }
-  document.addEventListener("change", async (ev) => {
-    const champ = ev.target.closest("[data-illustration]");
-    if (!champ || !champ.files[0]) return;
-    const donnees = new FormData(); donnees.append("image", champ.files[0]);
-    try {
-      const r = await fetch(`/v1/maison/plan3d/${champ.dataset.illustration}/image`, { method: "PUT", body: donnees, headers: jeton ? { Authorization: `Bearer ${jeton}` } : {} });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `erreur ${r.status}`);
-      plan3d = null; afficher();
-    } catch (err) { parler(err.message); }
-  });
-
   function afficherEtages(tous, etages) {
-    const haut = [...etages].sort((a, b) => rangEtage(b) - rangEtage(a)).concat(Object.keys(ZONES));
+    $("disposition").classList.toggle("sans-etages", !etages.length);
+    $("etages").hidden = !etages.length;
+    if (!etages.length) return;
+    const haut = [...etages].sort((a, b) => rangEtage(b) - rangEtage(a));
     const ligne = (n) => {
-      const gs = tous.filter((g) => dansNiveau(g, n)), rang = ZONES[n] ? 0 : rangEtage(n);
+      const gs = tous.filter((g) => g.etage === n), rang = rangEtage(n);
       const lum = gs.map((g) => ent(g.principal)).filter((a) => a && dom(a) === "light" && a.etat === "on").length;
-      const capteurs = maison.appareils.filter((a) => dansNiveau(a, n));
+      const capteurs = maison.appareils.filter((a) => a.etage === n);
       const t = moyenne(capteurs.filter((a) => dom(a) === "sensor" && a.attr?.device_class === "temperature").map((a) => nb(a.etat)).filter((v) => v != null));
       const alerte = capteurs.some((a) => dom(a) === "binary_sensor" && a.etat === "on" && ["motion", "occupancy", "presence", "moisture", "smoke"].includes(a.attr?.device_class));
       const pieces = new Set(gs.map((g) => g.piece_id).filter(Boolean)).size;
       const classe = rang >= 3 && n === haut[0] ? "toit" : rang === 0 ? "dehors" : "";
       return `<button class="niveau ${classe} ${n === etage ? "actif" : ""}" data-etage="${e(n)}">
-        <span class="ico-niveau">${ico(n === "__cour" ? "voiture" : iconeEtage(rang))}</span><b>${e(nomNiveau(n))}</b>
+        <span class="ico-niveau">${ico(iconeEtage(rang))}</span><b>${e(n)}</b>
         <span class="stats"><span>${pieces} pièce${pieces > 1 ? "s" : ""}</span>${lum ? `<span class="chaud">${ico("ampoule")}${lum}</span>` : ""}
           ${t != null ? `<span>${ico("thermo")}${degres(t)}</span>` : ""}${alerte ? `<span class="alerte">${ico("alerte")}</span>` : ""}</span></button>`;
     };
@@ -1612,8 +1625,8 @@
   function afficher() {
     const liste = maison.appareils;
     parId = new Map(liste.map((a) => [a.id, a]));
-    const etages = [...new Set(liste.filter((a) => !zoneDe(a)).map((a) => a.etage).filter(Boolean))];  // le dehors : Cour et Jardin
-    if (etage && !etages.includes(etage) && !ZONES[etage]) etage = "";
+    const etages = [...new Set(liste.map((a) => a.etage).filter(Boolean))];
+    if (etage && !etages.includes(etage)) etage = "";
     const tous = (maison.groupes || liste.filter((a) => dom(a) !== "scene").map((a) => (
       { id: a.id, nom: a.nom, type: "autre", principal: a.id, entites: [a.id], piece: a.piece, piece_id: a.piece_id, etage: a.etage })))
       .concat(camerasDirectes.map((c) => {
@@ -1621,10 +1634,11 @@
         return { id: `cam:${c.id}`, nom: c.nom, type: "camera_directe", camera: c, entites: [], piece: pg?.piece || c.piece || "", piece_id: pg?.piece_id || "", etage: pg?.etage || "" };
       }));
     afficherRaccourcis(tous);
+    afficherAccueil3d(tous);
     afficherEtages(tous, etages);
-    const visibles = tous.filter((g) => !etage || dansNiveau(g, etage));
+    const visibles = tous.filter((g) => !etage || g.etage === etage);
 
-    $("titre-vue").innerHTML = e(nomNiveau(etage) || "Toute la maison");
+    $("titre-vue").innerHTML = e(etage || "Toute la maison");
     $("filtre-vue").innerHTML = categorie ? `<span class="puce-filtre r-${categorie}">${ico(CATEGORIES[categorie].icone)}${e(CATEGORIES[categorie].nom)}<button data-categorie="" aria-label="Enlever le filtre">✕</button></span>` : "";
     $("direct").classList.toggle("vivant", fluxVivant);
     $("direct").title = fluxVivant ? "Les changements de Home Assistant arrivent en direct" : "Mise à jour toutes les 4 secondes";
@@ -1635,17 +1649,215 @@
     $("extras").hidden = !!((categorie && categorie !== "voiture") || etage);
     $("carte-famille").style.display = categorie === "voiture" ? "none" : "";
 
-    const illu = ZONES[etage] && !categorie ? illustration(etage) : "";
     if (categorie) remplacer($("pieces"), vueCategorie(visibles, etages));
-    else remplacer($("pieces"), illu + (ZONES[etage] && !visibles.length
-      ? `<div class="vide">Aucun appareil rangé ${etage === "__cour" ? "dans la cour" : "dans le jardin"}. Dans Home Assistant, mets-les dans une pièce
-         « ${e(ZONES[etage])} »${etage === "__cour" ? ", « Parking » ou « Allée »" : ", « Terrasse » ou « Piscine »"}, ou dans un étage « Extérieur ».</div>` : vuePieces(visibles)));
+    else remplacer($("pieces"), vuePieces(visibles));
     if (ficheOuverte && !["range", "select-one"].includes(document.activeElement?.type)) afficherFiche();
     const nbA = liste.filter((a) => a.alexa).length, nbH = liste.filter((a) => a.homekit).length;
     const c = maison.compte;
     $("info").textContent = modePartage ? `Touche « Alexa » ou « HomeKit » pour montrer ou cacher un appareil. Partagés : Alexa ${nbA}, HomeKit ${nbH}${nbH > 149 ? " (149 au maximum !)" : ""}.`
       : maison.avertissement || (c ? `${c.tuiles} tuiles · ${c.appareils} appareils et ${c.entites} entités lus dans Home Assistant` : "");
   }
+
+  // ---------------------------------------------------------------- accueil : la maison en 3D
+  // Deux images de la maison (cour, jardin), déposées sur le NAS, en simple illustration : la maison « tourne »
+  // toute seule d'un côté à l'autre (toutes les 10 s), ou au doigt (glisser) et aux flèches.
+  const COTES = { cour: "Cour", jardin: "Jardin" };
+  let plan3d = null, vue3d = "cour", rendu3d = "", minuterie3d = null, survol3d = false;
+  const images3d = new Map();  // "cour:version" -> promesse de l'image (adresse locale)
+  const BASCULABLES = ["light", "switch", "input_boolean", "fan"];
+  const RE_FERME = /garage|portail|gate|serrure|verrou|alarme/;
+  const ICONES_3D = { light: "ampoule", switch: "prise", input_boolean: "prise", fan: "ventilo", cover: "volet", camera: "camera", climate: "flocon",
+    lock: "serrure", alarm_control_panel: "bouclier", sensor: "thermo", binary_sensor: "alerte", media_player: "tele", vacuum: "robot", lawn_mower: "arbre" };
+  const fermeA3d = (a, nom) => !a || ["lock", "alarm_control_panel"].includes(dom(a)) || INTERDITS.includes(a.attr?.device_class) || RE_FERME.test(sansAccent(nom));
+
+  async function chargerPlan3d() {
+    try { plan3d = await api("/v1/maison/plan3d"); } catch (_) { plan3d = { vues: {}, modifiable: false }; }
+    rendu3d = ""; afficherScene3d();
+  }
+  function imageVue(vue) {
+    const v = plan3d?.vues?.[vue];
+    if (!v?.image) return Promise.resolve(null);
+    const cle = `${vue}:${v.version}`;
+    if (!images3d.has(cle)) {
+      images3d.set(cle, fetch(`/v1/maison/plan3d/${vue}/image?v=${v.version}`, { headers: jeton ? { Authorization: `Bearer ${jeton}` } : {} })
+        .then((r) => r.ok ? r.blob() : null).then((b) => b ? URL.createObjectURL(b) : null).catch(() => null));
+    }
+    return images3d.get(cle);
+  }
+  // Les côtés montrés : ceux qui ont une image (et, depuis la maison, aussi ceux encore à déposer)
+  const cotes3d = () => Object.keys(COTES).filter((c) => plan3d?.vues?.[c]?.image || plan3d?.modifiable);
+  async function afficherScene3d() {
+    if (!plan3d || plan3d.attente) return;
+    const cotes = cotes3d(), cle = cotes.map((c) => `${c}:${plan3d.vues?.[c]?.version || 0}`).join("|") + plan3d.modifiable;
+    $("a3d-scene").hidden = !cotes.length;
+    if (!cotes.length) return;
+    if (!cotes.includes(vue3d)) vue3d = cotes[0];
+    if (rendu3d !== cle) {
+      rendu3d = cle;
+      const urls = await Promise.all(cotes.map(imageVue));
+      if (rendu3d !== cle) return;
+      $("a3d-tourne").innerHTML = cotes.map((c, i) => `<figure class="a3d-face ${c === vue3d ? "active" : ""}" data-face="${c}">${urls[i]
+        ? `<img src="${urls[i]}" alt="La maison, côté ${COTES[c].toLowerCase()}" draggable="false">`
+        : `<div class="a3d-vide"><p>Pas encore d'image ${c === "cour" ? "de la cour" : "du jardin"}. Dépose une image de ta maison
+            (PNG à fond transparent, de préférence) : elle reste sur le NAS.</p><label class="bouton">Déposer l'image
+            <input type="file" accept="image/png,image/jpeg,image/webp" hidden data-a3d-fichier></label></div>`}</figure>`).join("");
+      document.querySelectorAll("[data-a3d-tourner]").forEach((b) => { b.hidden = cotes.length < 2; });
+      $("a3d-cotes").parentElement.hidden = cotes.length < 2;
+      $("a3d-cotes").innerHTML = cotes.map((c) => `<button type="button" role="tab" data-a3d-vue="${c}">${COTES[c]}</button>`).join("");
+      relancer3d();
+    }
+    document.querySelectorAll("[data-a3d-vue]").forEach((b) => { b.classList.toggle("actif", b.dataset.a3dVue === vue3d); b.setAttribute("aria-selected", b.dataset.a3dVue === vue3d); });
+    $("a3d-changer").hidden = !(plan3d.modifiable && plan3d.vues?.[vue3d]?.image);
+  }
+  // Passe à l'autre côté : celui qui part pivote vers l'arrière, celui qui arrive vient de l'autre bord
+  function tourner3d(vers, sens = 1) {
+    const cotes = cotes3d();
+    if (cotes.length < 2) return;
+    const suivant = vers || cotes[(cotes.indexOf(vue3d) + sens + cotes.length) % cotes.length];
+    if (suivant === vue3d) return;
+    const part = document.querySelector(`.a3d-face[data-face="${vue3d}"]`), vient = document.querySelector(`.a3d-face[data-face="${suivant}"]`);
+    if (part && vient) {
+      vient.style.transition = "none"; vient.style.transform = `translateX(${sens * 22}%) rotateY(${-sens * 35}deg) scale(.88)`;
+      void vient.offsetWidth;
+      vient.style.transition = ""; vient.style.transform = "";
+      part.style.transform = `translateX(${-sens * 22}%) rotateY(${sens * 35}deg) scale(.88)`;
+      part.classList.remove("active"); vient.classList.add("active");
+      setTimeout(() => { if (!part.classList.contains("active")) { part.style.transition = "none"; part.style.transform = ""; void part.offsetWidth; part.style.transition = ""; } }, 1050);
+    }
+    vue3d = suivant; afficherScene3d();
+  }
+  function relancer3d() {
+    clearInterval(minuterie3d);
+    minuterie3d = setInterval(() => {
+      if (document.hidden || survol3d || $("accueil3d").hidden || $("vue-maison").hidden) return;
+      tourner3d(null, 1);
+    }, 10000);
+  }
+
+  function etatCourt(a) {
+    if (!a) return "introuvable";
+    const d = dom(a), at = a.attr || {};
+    if (d === "light") return a.etat === "on" ? `allumée${at.brightness ? ` · ${Math.round(at.brightness / 2.55)} %` : ""}` : "éteinte";
+    if (d === "cover") return at.current_position != null ? `${at.current_position ? "ouvert" : "fermé"} · ${at.current_position} %` : a.etat === "closed" ? "fermé" : "ouvert";
+    if (d === "sensor") return `${a.etat}${at.unit_of_measurement ? " " + at.unit_of_measurement : ""}`;
+    if (d === "climate") return a.etat === "off" ? "arrêt" : `${at.current_temperature ?? "—"} ° → ${at.temperature ?? "—"} °`;
+    if (d === "lock") return a.etat === "locked" ? "verrouillée" : "ouverte";
+    return { on: "en marche", off: "arrêt", unavailable: "injoignable", home: "à la maison", not_home: "absent" }[a.etat] || a.etat;
+  }
+  function iconePiece(nom) {
+    const n = sansAccent(nom);
+    return [[/cuisine/, "flamme"], [/salon|sejour|tele/, "tele"], [/chambre|suite/, "lit"], [/bain|douche|sdb/, "pluie"], [/buanderie|linge|cellier/, "linge"],
+      [/garage|parking/, "voiture"], [/jardin|cour|terrasse|exterieur/, "arbre"], [/entree|hall|wc|toilette|couloir|palier/, "porte"], [/escalier|grenier|comble/, "toit"],
+      [/bureau|jeu|domolab/, "prise"]].find(([re]) => re.test(n))?.[1] || "maison";
+  }
+  function afficherPieces3d(tous) {
+    const pieces = new Map();
+    for (const g of tous) if (g.piece_id) {
+      if (!pieces.has(g.piece_id)) pieces.set(g.piece_id, { nom: g.piece, etage: g.etage || "", groupes: [] });
+      pieces.get(g.piece_id).groupes.push(g);
+    }
+    const parEtage = new Map();
+    for (const [id, p] of pieces) {
+      const capteurs = maison.appareils.filter((a) => a.piece_id === id);
+      const t = capteurs.find((a) => dom(a) === "sensor" && a.attr?.device_class === "temperature");
+      const h = capteurs.find((a) => dom(a) === "sensor" && a.attr?.device_class === "humidity");
+      const w = capteurs.filter((a) => dom(a) === "sensor" && a.attr?.device_class === "power").reduce((x, a) => x + (nb(a.etat) || 0), 0);
+      const lum = p.groupes.map((g) => ent(g.principal)).filter((a) => a && dom(a) === "light" && a.etat === "on").length;
+      const tele = p.groupes.map((g) => ent(g.principal)).some((a) => a && dom(a) === "media_player" && ["on", "playing"].includes(a.etat));
+      const infos = [nb(t?.etat) != null && `${nb(t.etat).toFixed(1).replace(".", ",")} °C`, nb(h?.etat) != null && `${Math.round(nb(h.etat))} %`,
+        w > 0 && `${Math.round(w)} W`, tele && "TV", lum && `${lum} allumée${lum > 1 ? "s" : ""}`].filter(Boolean);
+      const html = `<button class="a3d-piece ${lum || tele ? "actif" : ""}" data-a3d-piece="${e(id)}" title="${e(p.nom)}">
+        <span class="disque">${ico(iconePiece(p.nom))}</span><span><b>${e(p.nom)}</b><small>${e(infos.join(" · ") || `${p.groupes.length} appareil${p.groupes.length > 1 ? "s" : ""}`)}</small></span></button>`;
+      if (!parEtage.has(p.etage)) parEtage.set(p.etage, []);
+      parEtage.get(p.etage).push([p.nom, html]);
+    }
+    const ordre = [...parEtage.keys()].sort((a, b) => { const r = (x) => { const v = rangEtage(x); return v === 0 ? 9 : v; }; return (a === "") - (b === "") || r(a) - r(b); });
+    $("a3d-pieces").innerHTML = ordre.length ? ordre.map((n) => (ordre.length > 1 ? `<h3>${e(n || "Autres")}</h3>` : "")
+      + parEtage.get(n).sort(([x], [y]) => x.localeCompare(y, "fr")).map(([, h]) => h).join("")).join("")
+      : `<p class="doux" style="grid-column:1/-1;font-size:13px;margin:6px">Range tes appareils dans des pièces dans Home Assistant : elles apparaîtront ici.</p>`;
+  }
+  function afficherChiffres3d() {
+    const d = energieCourte, ch = [];
+    const pastille = (cls, icone, valeur, sous) => `<div class="a3d-chiffre verre ${cls}"><span class="disque">${ico(icone)}</span><b>${valeur}</b>${sous ? `<small>${e(sous)}</small>` : ""}</div>`;
+    if (d?.solaire?.watts != null) ch.push(pastille("soleil", "soleil", `${d.solaire.watts.toLocaleString("fr-FR")} W`, "solaire"));
+    if (d?.puissance?.maintenant != null) ch.push(pastille("conso", "eclair", `${d.puissance.maintenant.toLocaleString("fr-FR")} W`, "conso"));
+    if (d?.resume?.aujourdhui) ch.push(pastille("", "eclair", kwh(d.resume.aujourdhui.kwh), euros(d.resume.aujourdhui.euros)));
+    const dedans = moyenne(maison.appareils.filter((a) => dom(a) === "sensor" && a.attr?.device_class === "temperature" && a.piece_id && rangEtage(a.etage || "") !== 0)
+      .map((a) => nb(a.etat)).filter((v) => v != null && v > -30 && v < 60));
+    if (dedans != null) ch.push(pastille("chaud", "thermo", degres(dedans).replace(" °", " °C"), "dedans"));
+    if (maison.meteo?.temperature != null) ch.push(pastille("froid", "thermo", `${Math.round(maison.meteo.temperature)} °C`, "dehors"));
+    const lum = maison.appareils.filter((a) => dom(a) === "light"), on = lum.filter((a) => a.etat === "on").length;
+    if (lum.length) ch.push(pastille(on ? "soleil" : "", "ampoule", on, `/ ${lum.length} allumées`));
+    const ici = maison.personnes.filter((p) => p.etat === "home").length;
+    if (maison.personnes.length) ch.push(pastille("", "maison", ici, ici > 1 ? "à la maison" : ici ? "à la maison" : "personne"));
+    $("a3d-chiffres").innerHTML = ch.join("");
+  }
+  function afficherDehors3d(tous) {
+    const dehors = tous.filter((g) => rangEtage(g.etage || "") === 0 || /jardin|cour|terrasse|exterieur|parking|allee/.test(sansAccent(g.piece || "")));
+    const tuiles = dehors.map((g) => {
+      const a = ent(g.principal); if (!a) return "";
+      const d = dom(a), ferme = fermeA3d(a, g.nom);
+      if (!(BASCULABLES.includes(d) || (d === "cover" && ferme))) return "";
+      const on = allume(a) && d !== "cover";
+      const attrs = ferme ? `data-fiche="${e(g.id)}"` : `data-act="basculer" data-id="${e(a.id)}"`;
+      return `<button class="verre ${on ? "on" : ""}" ${attrs}><span class="disque">${ico(ICONES_3D[d] || "maison")}</span>
+        <span><b>${e(g.nom)}</b><small>${ferme ? "🔒 " : ""}${e(etatCourt(a))}</small></span></button>`;
+    }).filter(Boolean);
+    $("a3d-dehors").innerHTML = tuiles.join("");
+  }
+  function afficherVolets3d(tous) {
+    const volets = tous.map((g) => [g, ent(g.principal)]).filter(([g, a]) => a && dom(a) === "cover" && !fermeA3d(a, g.nom));
+    $("a3d-volets").innerHTML = volets.map(([g, a]) => {
+      const pos = a.attr?.current_position;
+      return `<div class="a3d-volet verre"><span class="disque">${ico("volet")}</span><span><b>${e(g.nom)}</b><small>${e(g.piece || "")}${g.piece ? " · " : ""}${e(etatCourt(a))}</small></span>
+        <span class="boutons"><button data-act="ouvrir" data-id="${e(a.id)}" aria-label="Ouvrir ${e(g.nom)}">${ico("haut")}</button>
+        <button data-act="stop" data-id="${e(a.id)}" aria-label="Arrêter ${e(g.nom)}">${ico("stop")}</button>
+        <button data-act="fermer" data-id="${e(a.id)}" aria-label="Fermer ${e(g.nom)}">${ico("bas")}</button></span>
+        ${pos != null ? `<input type="range" min="0" max="100" value="${pos}" data-act="position" data-id="${e(a.id)}" aria-label="Position de ${e(g.nom)}">` : ""}</div>`;
+    }).join("");
+  }
+  function afficherAccueil3d(tous) {
+    $("accueil3d").hidden = !!categorie;
+    $("a3d-volets").hidden = !!categorie;
+    if (categorie) return;
+    if (!plan3d) { plan3d = { vues: {}, modifiable: false, attente: true }; chargerPlan3d(); }
+    afficherPieces3d(tous); afficherChiffres3d(); afficherDehors3d(tous); afficherVolets3d(tous);
+    afficherScene3d();
+  }
+
+  $("accueil3d").addEventListener("click", (ev) => {
+    const v = ev.target.closest("[data-a3d-vue]");
+    if (v) { const cotes = cotes3d(); tourner3d(v.dataset.a3dVue, cotes.indexOf(v.dataset.a3dVue) > cotes.indexOf(vue3d) ? 1 : -1); return relancer3d(); }
+    const t = ev.target.closest("[data-a3d-tourner]");
+    if (t) { tourner3d(null, Number(t.dataset.a3dTourner)); return relancer3d(); }
+    const piece = ev.target.closest("[data-a3d-piece]");
+    if (piece) {
+      if (etage) { etage = ""; memoire.ecrire("home_etage", ""); afficher(); }
+      const cible = document.querySelector(`#pieces [data-piece-id="${CSS.escape(piece.dataset.a3dPiece)}"]`);
+      if (cible) cible.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  });
+  $("accueil3d").addEventListener("change", async (ev) => {
+    const champ = ev.target.closest("[data-a3d-fichier]");
+    if (!champ || !champ.files[0]) return;
+    const donnees = new FormData(); donnees.append("image", champ.files[0]);
+    try {
+      const r = await fetch(`/v1/maison/plan3d/${vue3d}/image`, { method: "PUT", body: donnees, headers: jeton ? { Authorization: `Bearer ${jeton}` } : {} });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `erreur ${r.status}`);
+      await chargerPlan3d();
+    } catch (err) { parler(err.message); }
+  });
+  // Glisser le doigt (ou la souris) sur la maison pour en faire le tour ; elle attend quand la souris la survole
+  let depart3d = null;
+  $("a3d-scene").addEventListener("pointerenter", (ev) => { if (ev.pointerType === "mouse") survol3d = true; });
+  $("a3d-scene").addEventListener("pointerleave", () => { survol3d = false; });
+  $("a3d-scene").addEventListener("pointerdown", (ev) => { if (!ev.target.closest("button, label, input")) depart3d = ev.clientX; });
+  $("a3d-scene").addEventListener("pointerup", (ev) => {
+    if (depart3d == null) return;
+    const dx = ev.clientX - depart3d; depart3d = null;
+    if (Math.abs(dx) > 40) { tourner3d(null, dx < 0 ? 1 : -1); relancer3d(); }
+  });
+  $("a3d-scene").addEventListener("pointercancel", () => { depart3d = null; });
 
   // Une catégorie (raccourci du haut) : ses appareils, étage par étage, avec « tout éteindre » par étage
   function vueCategorie(visibles, etages) {
@@ -1654,7 +1866,7 @@
     const tete = (btns.length ? `<div class="boutons-categorie">${btns.map((r) => `<button class="scene appli" data-raccourci="${e(r.id)}" title="${e(detailBouton(r))}">${e(r.icone || EMOJI_CAT[categorie] || "📱")} ${e(r.nom)}</button>`).join("")}</div>` : "")
       + (categorie === "energie" ? `<p style="margin:0 0 14px"><a class="bouton secondaire" href="#energie">Voir la consommation détaillée</a></p>` : "")
       + (categorie === "voiture" ? blocBorne() : "");
-    if (!choisis.length) return tete + (categorie === "voiture" && (maison.voiture || maison.borne) ? "" : `<div class="vide">Aucun appareil « ${e(CATEGORIES[categorie].nom)} »${etage ? ` à ${e(nomNiveau(etage))}` : ""}.</div>`);
+    if (!choisis.length) return tete + (categorie === "voiture" && (maison.voiture || maison.borne) ? "" : `<div class="vide">Aucun appareil « ${e(CATEGORIES[categorie].nom)} »${etage ? ` à ${e(etage)}` : ""}.</div>`);
     return tete + vueCategorieEtages(choisis, etages);
   }
   function vueCategorieEtages(choisis, etages) {
