@@ -954,7 +954,7 @@ Deux API, chacune avec sa clé, révocable à tout moment :
 
 - **Appli web** : indique l'adresse de Bêta Nova (ex. `https://nova.exemple.fr`) en créant la clé. Seule cette adresse a
   le droit d'appeler l'API depuis le navigateur (CORS) ; les autres sites n'ont rien.
-- **Droits Bêta home** : « lecture » (GET seulement) ou « lire et commander ». Une clé ne gère jamais les clés et ne
+- **Droits Bêta home** : « lecture » (GET seulement) ou « lire et commander », plus « mails, agenda et photos » (le centre). Une clé ne gère jamais les clés et ne
   commande jamais l'alarme, la voiture ni l'écran Android : ça reste la tablette de la maison, sur le Wi-Fi, avec le code.
 - **Qui utilise l'API** : sous chaque clé ou jeton, les appels des dernières 24 h, les adresses (Tailscale : `100.x.y.z`),
   le dernier appel, et un bouton **Journal** (heure, adresse, méthode, chemin, réponse ; 300 derniers appels gardés).
@@ -971,11 +971,22 @@ Deux API, chacune avec sa clé, révocable à tout moment :
   Adresses pour Bêta Nova : `https://NOM-DU-NAS.TON-TAILNET.ts.net:18800` et `…:18080`, joignables seulement depuis tes
   appareils Tailscale (ce n'est pas Funnel : rien n'est ouvert sur Internet). Si la commande `tailscale` n'existe pas
   en SSH avec l'appli Tailscale d'UGOS, cherche-la avec `sudo find / -name tailscale -type f 2>/dev/null`.
-- **Affichage dans Bêta Nova** : l'API renvoie des données (JSON), pas un écran. Il faut donc un peu de code dans Bêta Nova :
+- **Le centre, sans rien développer** : `https://NOM-DU-NAS.TON-TAILNET.ts.net:18800/nova/` est une page toute prête pour
+  le téléphone : la maison, l'agenda des 7 jours, les mails non lus, les souvenirs et dernières photos d'Immich, et un
+  champ pour parler à Bêta. Ouvre-la dans le navigateur (et « Ajouter à l'écran d'accueil »), ou mets-la dans Bêta Nova
+  en lien ou en `<iframe src="…/nova/">`. Elle demande la clé une fois (gardée sur le téléphone ; `…/nova/?cle=bh_…` la
+  donne directement, puis l'enlève de l'adresse). La clé doit avoir **« Mails, agenda et photos »** coché, sinon la page
+  ne montre que la maison.
+  - Tout vient d'un seul appel, `GET /v1/centre`, utilisable aussi par ton propre code.
+  - Mails et agenda : ceux du compte de Bêta Tool à qui appartient `BETA_TOOL_JETON`. Ce jeton doit avoir les droits
+    « Lire les mails » (`mails:read`) et « Lire l'agenda » (`agenda:read`) ; sinon la carte le dit.
+  - Photos : passées par Bêta (la clé d'Immich reste sur le NAS), avec des adresses signées qui expirent au bout d'1 h ;
+    seulement les photos que le centre vient de montrer, jamais toute la photothèque.
+- **Affichage dans Bêta Nova, avec ton propre code** : l'API renvoie des données (JSON), pas un écran. Dans ce cas il faut un peu de code dans Bêta Nova :
   copie `exemples/beta-nova/beta-api.js` dans l'appli, puis
   `new BetaApi({ home: { url, cle }, tool: { url, jeton } }).afficher(element)` affiche des cartes prêtes (maison, journée,
   champ pour parler à Bêta). Ou utilise seulement les données : `resume()`, `maison()`, `parler(texte)`, `journee()`,
-  `courses()`, `commandeTool(texte)`.
+  `courses()`, `commandeTool(texte)`, `centre()`.
 
 ## API pour la tablette
 

@@ -7,6 +7,8 @@
 //   });
 //   await beta.afficher(document.querySelector("#beta"));   // cartes toutes prêtes : maison, journée, champ pour parler à Bêta
 //
+// Encore plus simple : rien à coder, ouvre (ou mets en iframe) https://nas.TON-TAILNET.ts.net:18800/nova/ : maison, agenda,
+// mails et photos sur une page. Ou en un appel : await beta.centre().
 // Ou seulement les données : await beta.resume(), await beta.journee(), await beta.parler("allume le salon").
 // Ne mets pas les clés dans un dépôt public : garde-les dans les réglages de l'appli (localStorage du téléphone).
 
@@ -33,6 +35,15 @@ export class BetaApi {
   moi() { return this.#home("/v1/moi"); }                                     // test de connexion : nom et droits de la clé
   resume() { return this.#home("/v1/resume"); }                                // { texte } : météo, maison, voiture, trajet
   maison() { return this.#home("/v1/maison/etat"); }                           // appareils, personnes, météo, borne…
+  // Tout en un appel (clé avec « Mails, agenda et photos ») : { maison, agenda, mails, photos, perso, commandes }.
+  // Les adresses des photos sont complétées : on peut les mettre telles quelles dans <img src> (valables 1 h).
+  async centre() {
+    const d = await this.#home("/v1/centre");
+    const base = this.home.url.replace(/\/$/, "");
+    for (const p of [...(d.photos?.souvenirs || []), ...(d.photos?.recentes || [])]) p.url = base + p.url;
+    return d;
+  }
+  pageCentre() { return this.home.url.replace(/\/$/, "") + "/nova/"; }       // la page toute prête, pour un lien ou une iframe
   parler(texte) { return this.#home("/v1/texte", { method: "POST", body: JSON.stringify({ texte }) }); }  // { reponse }
 
   // --- Bêta Tool

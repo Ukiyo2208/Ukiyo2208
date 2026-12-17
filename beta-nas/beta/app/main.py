@@ -35,6 +35,7 @@ from . import routines as routines_
 from . import quotidien as quotidien_
 from . import foyer as foyer_
 from . import cles as cles_
+from . import centre as centre_
 from . import tarifs as tarifs_
 from . import pilotage as pilotage_
 from . import aiguillage, carte as carte_, https_local, direct as direct_, mammouth as mammouth_, ocpp_serveur
@@ -180,7 +181,7 @@ async def journal_des_cles(request: Request, appel_suivant):
 statistiques = st.Statistiques()
 _PAS_SUIVIS = (
     "/static", "/favicon.ico", "/v1/stats", "/v1/nas", "/v1/appairage", "/v1/tri/etat", "/v1/papiers", "/v1/maison/appareils",
-    "/tableau", "/tri", "/home", "/v1/maison/etat", "/v1/maison/flux", "/v1/maison/image", "/v1/maison/plan3d", "/v1/maison/camera", "/v1/cameras", "/v1/android", "/v1/automatisations", "/v1/plex", "/v1/ponts", "/docs", "/openapi.json", "/dev", "/v1/direct",
+    "/tableau", "/tri", "/home", "/nova", "/v1/centre/photo", "/v1/maison/etat", "/v1/maison/flux", "/v1/maison/image", "/v1/maison/plan3d", "/v1/maison/camera", "/v1/cameras", "/v1/android", "/v1/automatisations", "/v1/plex", "/v1/ponts", "/docs", "/openapi.json", "/dev", "/v1/direct",
 )
 
 
@@ -3484,6 +3485,88 @@ async def resume_du_matin(voix: bool = False):
     """Le résumé du matin (sans l'agenda ni les tâches : la tablette est partagée), avec la voix si `voix=1`."""
     r = await _resume(perso=False)
     return r | {"audio_wav_base64": await _voix(r["texte"]) if voix else None}
+
+
+# ---------------------------------------------------------------- centre de Bêta Nova : tout en un appel, et la page /nova/
+
+def _secret_photos() -> bytes:
+    if "secret_photos" not in etat:  # propre à ce démarrage : les adresses de photos meurent aussi au redémarrage
+        etat["secret_photos"] = secrets.token_bytes(32)
+    return etat["secret_photos"]
+
+
+def _voit_le_perso(request: Request) -> bool:
+    """Jeton principal ou maison : oui ; une clé : seulement avec le droit « perso »."""
+    cle = getattr(request.state, "cle", None)
+    return cle is None or "perso" in cle.get("droits", [])
+
+
+@app.get("/v1/centre", dependencies=[Depends(verifier_jeton)])
+async def centre(request: Request):
+    """Tout pour l'écran de Bêta Nova en un appel : la maison, et (droit « perso ») les photos d'Immich, les mails et l'agenda."""
+    s: cfg.Settings = etat["settings"]
+    cle = getattr(request.state, "cle", None)
+    perso = _voit_le_perso(request)
+    out: dict = {"perso": perso, "commandes": cle is None or "commandes" in cle.get("droits", []), "erreurs": []}
+
+    async def maison_():
+        try:
+            r = await _resume(perso=False)
+            return {"texte": r.get("texte", ""), "morceaux": r.get("morceaux", [])}
+        except Exception as e:
+            log.warning("centre : résumé impossible (%s)", e)
+            out["erreurs"].append("Le résumé de la maison n'a pas pu être fait.")
+            return {"texte": "", "morceaux": []}
+
+    async def photos_():
+        if not s.immich_cle:
+            return {"erreur": "Immich n'est pas relié (IMMICH_CLE)."}
+        secret = _secret_photos()
+        souvenirs_, recentes = await asyncio.gather(quotidien_.souvenirs_immich(s.immich_url, s.immich_cle),
+                                                    centre_.photos_recentes(s.immich_url, s.immich_cle, 12))
+        vus: set = set()
+        souv = []
+        for p in souvenirs_[:12]:
+            if p["id"] not in vus:
+                vus.add(p["id"])
+                souv.append({"id": p["id"], "legende": quotidien_.legende_souvenir(p["annees"]), "url": centre_.signer(p["id"], secret)})
+        rec = [{"id": i, "url": centre_.signer(i, secret)} for i in recentes if i not in vus]
+        return {"souvenirs": souv, "recentes": rec}
+
+    if perso:
+        maison_r, photos_r, ma = await asyncio.gather(maison_(), photos_(), centre_.mails_et_agenda(s.beta_tool_url, s.beta_tool_jeton))
+        out.update(maison=maison_r, photos=photos_r, mails=ma["mails"], agenda=ma["agenda"])
+    else:
+        out["maison"] = await maison_()
+        out["refus"] = "Cette clé n'a pas le droit « perso » : ni mails, ni agenda, ni photos."
+    out["quand"] = datetime.now().strftime("%H:%M")
+    return out
+
+
+@app.get("/v1/centre/photo/{ident}", include_in_schema=False)
+async def centre_photo(ident: str, e: int = 0, s: str = ""):
+    """Une photo montrée par le centre : adresse signée, valable une heure (une balise <img> ne peut pas envoyer de jeton)."""
+    reglages: cfg.Settings = etat["settings"]
+    if not centre_.signature_valide(ident, e, s, _secret_photos()):
+        raise HTTPException(status_code=403, detail="Adresse de photo expirée ou fausse : recharge le centre")
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            r = await client.get(f"{reglages.immich_url}/api/assets/{ident}/thumbnail", params={"size": "preview"},
+                                 headers={"x-api-key": reglages.immich_cle})
+            r.raise_for_status()
+    except httpx.HTTPError as err:
+        raise HTTPException(status_code=502, detail="Immich ne répond pas") from err
+    return Response(r.content, media_type=r.headers.get("content-type", "image/jpeg"), headers={"Cache-Control": "private, max-age=3600"})
+
+
+@app.get("/nova", include_in_schema=False)
+async def page_nova_sans_barre():
+    return RedirectResponse("/nova/")
+
+
+@app.get("/nova/", include_in_schema=False)
+async def page_nova():
+    return HTMLResponse((STATIQUE / "nova.html").read_text(encoding="utf-8"))
 
 
 def _fr(x: float, n: int = 1) -> str:

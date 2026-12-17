@@ -22,7 +22,8 @@ from urllib.parse import urlsplit
 
 from .quotidien import _ecrire, _lire
 
-DROITS = {"lecture": "Lire l'état de la maison (GET)", "commandes": "Lire et commander (allumer, éteindre, parler à Bêta…)"}
+DROITS = {"lecture": "Lire l'état de la maison (GET)", "commandes": "Lire et commander (allumer, éteindre, parler à Bêta…)",
+          "perso": "Voir les mails, l'agenda et les photos (centre de Bêta Nova)"}
 PREFIXE = "bh_"
 JOURNAL_MAX = 300
 

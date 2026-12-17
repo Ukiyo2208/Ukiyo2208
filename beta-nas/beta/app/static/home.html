@@ -943,6 +943,7 @@
       <div class="abo-reglages">
         <label class="abo-ligne"><span>Nom</span><input id="cl-nom" placeholder="Bêta Nova" maxlength="60"></label>
         <label class="abo-ligne"><span>Droits</span><select id="cl-droits"><option value="commandes">Lire et commander</option><option value="lecture">Lecture seule</option></select></label>
+        <label class="abo-ligne"><span>Mails, agenda et photos<small>pour le centre de Bêta Nova (/nova/) : tes mails non lus, ton agenda et tes photos Immich</small></span><input type="checkbox" id="cl-perso"></label>
         <label class="abo-ligne"><span>Adresse de l'appli web<small>pour qu'elle puisse appeler Bêta depuis le navigateur (CORS) ; vide si ce n'est pas une appli web</small></span><input id="cl-origine" placeholder="https://nova.exemple.fr" maxlength="200"></label>
         <label class="abo-ligne sous"><span>Valable</span><select id="cl-jours"><option value="0">sans fin</option><option value="30">30 jours</option><option value="365">1 an</option></select></label>
       </div>
@@ -2829,7 +2830,7 @@
   async function chargerCles() {
     let d;
     try { d = await api("/v1/cles"); } catch (err) { $("cl-liste").innerHTML = `<div class="doux">${e(err.message === "401" ? "Connecte-toi d'abord." : err.message)}</div>`; return; }
-    $("cl-liste").innerHTML = d.cles.length ? d.cles.map((c) => `<div class="rt-volet"><span>${e(c.nom)} <small>${e(c.debut)} · ${c.droits.includes("commandes") ? "lire et commander" : "lecture seule"}
+    $("cl-liste").innerHTML = d.cles.length ? d.cles.map((c) => `<div class="rt-volet"><span>${e(c.nom)} <small>${e(c.debut)} · ${c.droits.includes("commandes") ? "lire et commander" : "lecture seule"}${c.droits.includes("perso") ? " + mails, agenda, photos" : ""}
       ${c.origines.length ? " · " + e(c.origines.join(", ")) : ""} · ${c.utilisee ? "utilisée le " + dateCourte(c.utilisee) + (c.ip ? " (" + e(c.ip) + ")" : "") : "jamais utilisée"}${c.expire ? " · expire le " + dateCourte(c.expire) : ""}
       <br>📈 ${c.appels_24h} appel${c.appels_24h > 1 ? "s" : ""} en 24 h${c.refus_24h ? ` dont ${c.refus_24h} refusé${c.refus_24h > 1 ? "s" : ""}` : ""}${c.adresses.length ? " · depuis " + e(c.adresses.join(", ")) : ""}${c.dernier ? ` · dernier : ${e(c.dernier.m)} ${e(c.dernier.p)}` : ""}</small></span>
       <button class="bouton secondaire" type="button" data-cle-journal="${e(c.id)}">Journal</button>
@@ -2860,12 +2861,12 @@
     if (t.id !== "cl-creer") return;
     try {
       const origine = $("cl-origine").value.trim();
-      const c = await api("/v1/cles", { method: "POST", body: JSON.stringify({ nom: $("cl-nom").value.trim() || "Bêta Nova", droits: [$("cl-droits").value], origines: origine ? [origine] : [], jours: +$("cl-jours").value }) });
+      const c = await api("/v1/cles", { method: "POST", body: JSON.stringify({ nom: $("cl-nom").value.trim() || "Bêta Nova", droits: [$("cl-droits").value, ...($("cl-perso").checked ? ["perso"] : [])], origines: origine ? [origine] : [], jours: +$("cl-jours").value }) });
       const zone = $("cl-nouvelle");
       zone.hidden = false;
-      zone.textContent = `Clé « ${c.nom} » (montrée une seule fois, copie-la maintenant) :\n${c.cle}\n\nAdresse de Bêta : ${location.origin}  (par Tailscale : https://NOM-DU-NAS.TON-TAILNET.ts.net:18800, voir le README)\nEn-tête : Authorization: Bearer ${c.cle}\nTest : GET /v1/moi · Documentation : /docs`;
+      zone.textContent = `Clé « ${c.nom} » (montrée une seule fois, copie-la maintenant) :\n${c.cle}\n\nAdresse de Bêta : ${location.origin}  (par Tailscale : https://NOM-DU-NAS.TON-TAILNET.ts.net:18800, voir le README)\nEn-tête : Authorization: Bearer ${c.cle}\nTest : GET /v1/moi · Tout en un appel : GET /v1/centre · Page toute prête : ${location.origin}/nova/ · Documentation : /docs`;
       try { await navigator.clipboard.writeText(c.cle); $("rt-etat").textContent = "Clé créée et copiée ✓"; } catch { $("rt-etat").textContent = "Clé créée ✓"; }
-      $("cl-nom").value = ""; $("cl-origine").value = "";
+      $("cl-nom").value = ""; $("cl-origine").value = ""; $("cl-perso").checked = false;
       chargerCles();
     } catch (err) { $("rt-etat").textContent = err.message; }
   });
