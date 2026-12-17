@@ -118,3 +118,31 @@ def test_menu_de_la_semaine():
     assert len(avant & {p["id"] for p in etat["semaine"]["plats"]}) == 2  # 8 plats : 3 nouveaux seulement, puis on complète
     manquants = recipes.ingredients_manquants(toutes[:2], [{"text": "Farine", "checked": False}, {"text": "œufs", "checked": True}])
     assert [m["text"] for m in manquants] == ["3 œufs", "1 ingrédient 0", "1 ingrédient 1"]
+
+
+def test_jeton_appli_web_cors(monkeypatch):
+    import api
+    import garde
+    from app import app
+    garde.vider()
+    _journal(monkeypatch)
+    store.save("api/jetons", {"tokens": []})
+    c = app.test_client()
+    # création directe (la route demande une session du navigateur)
+    with app.test_request_context(json={"name": "Bêta Nova", "scopes": ["assistant:use"], "origins": ["https://Nova.exemple.fr/"]}):
+        import flask
+        flask.g.user = {"name": "papa", "role": "admin"}
+        jeton = api.new_token().get_json()["token"]
+    assert api.cors_origins() == {"https://nova.exemple.fr"}
+    pre = c.options("/api/v1/widget", headers={"Origin": "https://nova.exemple.fr", "Access-Control-Request-Method": "GET"})
+    assert pre.status_code == 204 and pre.headers["Access-Control-Allow-Origin"] == "https://nova.exemple.fr"
+    r = c.get("/api/v1/me", headers={"Authorization": f"Bearer {jeton}", "Origin": "https://nova.exemple.fr"})
+    assert r.status_code == 200 and r.headers["Access-Control-Allow-Origin"] == "https://nova.exemple.fr"
+    assert "Access-Control-Allow-Origin" not in c.get("/api/v1/me", headers={"Authorization": f"Bearer {jeton}", "Origin": "https://pirate.exemple"}).headers
+    tid = next(t["id"] for t in api.tokens() if t["name"] == "Bêta Nova")
+    r = api.resume(tid)
+    assert r["calls_24h"] == 2 and r["last"]["p"] == "/api/v1/me" and r["last"]["s"] == 200
+    for _ in range(5):
+        assert c.get("/api/v1/me", headers={"Authorization": "Bearer bt_faux"}, environ_base={"REMOTE_ADDR": "81.2.69.160"}).status_code == 401
+    assert c.get("/api/v1/me", headers={"Authorization": f"Bearer {jeton}"}, environ_base={"REMOTE_ADDR": "81.2.69.160"}).status_code == 429
+    garde.vider()

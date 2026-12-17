@@ -151,16 +151,44 @@ def admin_only(fn):
     return wrapper
 
 
+def _cors_api():
+    """L'origine de la requête, si c'est l'adresse d'appli web d'un jeton d'API ; sinon ""."""
+    o = (request.headers.get("Origin") or "").rstrip("/").lower()
+    return o if o and o in api.cors_origins() else ""
+
+
+@app.after_request
+def cors_api(resp):
+    if request.path == "/api/v1" or request.path.startswith("/api/v1/"):
+        if getattr(g, "api_token_id", None):  # journal : qui utilise l'API, d'où, pour quoi
+            api.noter(g.api_token_id, _ip(), request.method, request.path, resp.status_code)
+        o = _cors_api()
+        if o:
+            resp.headers.update({"Access-Control-Allow-Origin": o, "Vary": "Origin", "Access-Control-Max-Age": "600",
+                                 "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE",
+                                 "Access-Control-Allow-Headers": "Authorization, Content-Type"})
+            if request.headers.get("Access-Control-Request-Private-Network") == "true":  # site public → adresse Tailscale
+                resp.headers["Access-Control-Allow-Private-Network"] = "true"
+    return resp
+
+
 @app.before_request
 def gatekeeper():
     g.user = auth.current()
     g.api_scopes = None
+    g.api_token_id = None
     path = request.path
     if path == "/api/v1" or path.startswith("/api/v1/"):  # API externe : jeton personnel (ou session du navigateur)
+        if request.method == "OPTIONS" and _cors_api():  # appli web d'une autre adresse (Bêta Nova…) : pré-vérification
+            return app.response_class(status=204)
         header = request.headers.get("Authorization", "")
         if header.startswith("Bearer "):
+            ip = _ip()
+            if garde.attente(ip):
+                return jsonify(error="Trop de jetons faux : réessaie dans 15 minutes"), 429
             found = api.resolve(header[7:].strip())
             if not found:
+                _refus(ip, "", "jetons d'API")
                 return jsonify(error="Jeton invalide, expiré ou révoqué"), 401
             g.user, g.api_scopes = found
         elif g.user:

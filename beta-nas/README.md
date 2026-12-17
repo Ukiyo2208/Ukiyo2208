@@ -943,6 +943,40 @@ accessibles que depuis le NAS lui-même.
 
 ---
 
+## API pour Bêta Nova (téléphone, par Tailscale)
+
+Deux API, chacune avec sa clé, révocable à tout moment :
+
+| | Où créer la clé | Adresse | Documentation |
+|---|---|---|---|
+| **Bêta home** | Bêta home › Options › Routines › **Clés d'API** (`bh_…`) | `/v1/…` | `/docs` |
+| **Bêta Tool** | Bêta Tool › Réglages › **API** (`bt_…`, droit « Commandes vocales et widget » au minimum) | `/api/v1/…` | `/api/v1/openapi.json` |
+
+- **Appli web** : indique l'adresse de Bêta Nova (ex. `https://nova.exemple.fr`) en créant la clé. Seule cette adresse a
+  le droit d'appeler l'API depuis le navigateur (CORS) ; les autres sites n'ont rien.
+- **Droits Bêta home** : « lecture » (GET seulement) ou « lire et commander ». Une clé ne gère jamais les clés et ne
+  commande jamais l'alarme, la voiture ni l'écran Android : ça reste la tablette de la maison, sur le Wi-Fi, avec le code.
+- **Qui utilise l'API** : sous chaque clé ou jeton, les appels des dernières 24 h, les adresses (Tailscale : `100.x.y.z`),
+  le dernier appel, et un bouton **Journal** (heure, adresse, méthode, chemin, réponse ; 300 derniers appels gardés).
+  Les jetons faux comptent dans la protection « connexions refusées » (pause de 15 min et alerte).
+- **Tailscale en HTTPS** : une appli web en `https://` ne peut pas appeler une adresse en `http://`. Sur le NAS (SSH),
+  avec Tailscale installé et « HTTPS Certificates » activé dans la console Tailscale (DNS) :
+
+  ```bash
+  sudo tailscale serve --bg --https=18800 http://127.0.0.1:8800   # Bêta home
+  sudo tailscale serve --bg --https=18080 http://127.0.0.1:8080   # Bêta Tool
+  sudo tailscale serve status
+  ```
+
+  Adresses pour Bêta Nova : `https://NOM-DU-NAS.TON-TAILNET.ts.net:18800` et `…:18080`, joignables seulement depuis tes
+  appareils Tailscale (ce n'est pas Funnel : rien n'est ouvert sur Internet). Si la commande `tailscale` n'existe pas
+  en SSH avec l'appli Tailscale d'UGOS, cherche-la avec `sudo find / -name tailscale -type f 2>/dev/null`.
+- **Affichage dans Bêta Nova** : l'API renvoie des données (JSON), pas un écran. Il faut donc un peu de code dans Bêta Nova :
+  copie `exemples/beta-nova/beta-api.js` dans l'appli, puis
+  `new BetaApi({ home: { url, cle }, tool: { url, jeton } }).afficher(element)` affiche des cartes prêtes (maison, journée,
+  champ pour parler à Bêta). Ou utilise seulement les données : `resume()`, `maison()`, `parler(texte)`, `journee()`,
+  `courses()`, `commandeTool(texte)`.
+
 ## API pour la tablette
 
 `POST http://IP_DU_NAS:8800/v1/commande` avec l'en-tête `Authorization: Bearer <BETA_TOKEN>`,

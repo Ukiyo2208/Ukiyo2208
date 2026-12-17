@@ -4,12 +4,15 @@
 Chaque membre crée ses jetons dans Réglages → API, avec les droits choisis (lecture des mails,
 envoi, agenda, contacts…). Un jeton s'utilise dans l'en-tête « Authorization: Bearer bt_… » ;
 il ne donne accès qu'aux données de son propriétaire et peut être révoqué à tout moment.
-Seul son empreinte (SHA-256) est gardée sur le NAS."""
+Seul son empreinte (SHA-256) est gardée sur le NAS. Chaque appel fait avec un jeton est noté (heure, adresse,
+méthode, chemin, réponse ; 300 derniers) : Réglages → API montre qui utilise l'API et pour quoi."""
 
 import hashlib
 import hmac
+import re
 import secrets
 import time
+from urllib.parse import urlsplit
 from datetime import datetime, timedelta
 from functools import wraps
 
@@ -58,6 +61,7 @@ def resolve(token):
         user = {"name": u["name"], "role": u["role"]}
     else:
         user = {"name": t["user"], "role": "admin"}
+    g.api_token_id = t["id"]
     if time.time() - t.get("used", 0) > 60:  # pas d'écriture à chaque appel
         def go(d):
             for x in d["tokens"]:
@@ -65,6 +69,53 @@ def resolve(token):
                     x["used"], x["ip"] = time.time(), request.remote_addr
         store.update("api/jetons", {"tokens": []}, go)
     return user, set(t["scopes"])
+
+
+# --- Journal des appels ------------------------------------------------------------------------
+
+JOURNAL_MAX = 300
+_journal = {"lignes": None, "sauve": 0.0}
+
+
+def _lignes():
+    if _journal["lignes"] is None:
+        _journal["lignes"] = store.load("api/journal", {"lignes": []})["lignes"]
+    return _journal["lignes"]
+
+
+def noter(tid, ip, method, path, status, now=None):
+    now = now or time.time()
+    lignes = _lignes()
+    lignes.append({"tok": tid, "t": round(now, 1), "ip": (ip or "")[:45], "m": method[:7], "p": path.split("?")[0][:120], "s": int(status)})
+    del lignes[:-JOURNAL_MAX]
+    if now - _journal["sauve"] > 30:  # sur le disque au plus toutes les 30 s
+        _journal["sauve"] = now
+        store.save("api/journal", {"lignes": lignes})
+
+
+def resume(tid, now=None):
+    now = now or time.time()
+    siens = [x for x in _lignes() if x["tok"] == tid]
+    jour = [x for x in siens if now - x["t"] < 86400]
+    return {"calls_24h": len(jour), "refused_24h": sum(x["s"] >= 400 for x in jour), "ips": sorted({x["ip"] for x in jour if x["ip"]}),
+            "last": siens[-1] if siens else None}
+
+
+def origin(o):
+    """Adresse d'une appli web (ex. Bêta Nova) autorisée à appeler l'API depuis le navigateur : « https://nova.exemple.fr »."""
+    o = str(o or "").strip()
+    if not o:
+        return ""
+    p = urlsplit(o if "://" in o else "https://" + o)
+    if p.scheme not in ("http", "https") or not p.hostname or not re.fullmatch(r"[A-Za-z0-9.\-\[\]:]+", p.netloc):
+        raise ValueError(f"Adresse d'appli web illisible : {o}")
+    return f"{p.scheme}://{p.netloc}".lower()
+
+
+def cors_origins():
+    """Adresses des applis web de tous les jetons valides (CORS de /api/v1)."""
+    now = time.time()
+    return {o for t in tokens() if not (t.get("expires") and t["expires"] < now) for o in t.get("origins", [])}
 
 
 def need(scope):
@@ -87,7 +138,7 @@ def need(scope):
 def my_tokens():
     if getattr(g, "api_scopes", None) not in (None, "*"):
         raise PermissionError("Les jetons se gèrent depuis Bêta Tool, pas avec un jeton")
-    mine = [{k: v for k, v in t.items() if k not in ("hash", "user")} for t in tokens() if t["user"] == g.user["name"]]
+    mine = [{k: v for k, v in t.items() if k not in ("hash", "user")} | resume(t["id"]) for t in tokens() if t["user"] == g.user["name"]]
     return jsonify(tokens=sorted(mine, key=lambda t: -t["created"]), scopes=SCOPES, base=request.host_url.rstrip("/") + "/api/v1",
                    open=auth.mode() != "accounts")
 
@@ -102,11 +153,22 @@ def new_token():
     if not scopes:
         raise ValueError("Choisis au moins un droit")
     days = int(d.get("days") or 0)
+    origins = sorted({o for o in (origin(x) for x in (d.get("origins") or [])[:5]) if o})
     token = "bt_" + secrets.token_urlsafe(32)
-    entry = {"id": secrets.token_hex(6), "user": g.user["name"], "name": name, "scopes": scopes, "hash": _hash(token),
+    entry = {"id": secrets.token_hex(6), "user": g.user["name"], "name": name, "scopes": scopes, "hash": _hash(token), "origins": origins,
              "prefix": token[:7] + "…", "created": time.time(), "expires": time.time() + days * 86400 if days > 0 else None, "used": 0}
     store.update("api/jetons", {"tokens": []}, lambda x: x["tokens"].append(entry))
     return jsonify(token=token, id=entry["id"])
+
+
+@bp.get("/api/me/tokens/<tid>/journal")
+def token_journal(tid):
+    """Les derniers appels faits avec un de mes jetons."""
+    if getattr(g, "api_scopes", None) not in (None, "*"):
+        raise PermissionError("Le journal se lit depuis Bêta Tool, pas avec un jeton")
+    if not any(t["id"] == tid and t["user"] == g.user["name"] for t in tokens()):
+        raise ValueError("Jeton introuvable")
+    return jsonify(calls=[x for x in reversed(_lignes()) if x["tok"] == tid][:100])
 
 
 @bp.delete("/api/me/tokens/<tid>")

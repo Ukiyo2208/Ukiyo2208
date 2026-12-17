@@ -12,8 +12,11 @@ export async function settingsTab(el) {
       <p class="hint" style="margin-top:0">Un jeton permet à une autre appli (Home Assistant, Raccourcis iPhone, n8n, un script…) d'accéder à <b>tes</b> mails, ton agenda ou tes contacts, avec seulement les droits que tu choisis. Tu peux le révoquer à tout moment.</p>
       <div class="acc-list">${d.tokens.length ? d.tokens.map(t => `<div class="acc-row"><span class="tile violet">${icon("key")}</span>
         <div class="grow"><b>${esc(t.name)}</b> <code class="meta">${esc(t.prefix)}</code>
-          <small class="meta">${t.scopes.map(s => esc(d.scopes[s] || s)).join(" · ")}</small>
+          <small class="meta">${t.scopes.map(s => esc(d.scopes[s] || s)).join(" · ")}</small>${(t.origins || []).length ? `<small class="meta">Appli web : ${t.origins.map(esc).join(", ")}</small>` : ""}
+          <small class="meta">📈 ${t.calls_24h} appel(s) en 24 h${t.refused_24h ? ` dont ${t.refused_24h} refusé(s)` : ""}${t.ips.length ? ` · depuis ${t.ips.map(esc).join(", ")}` : ""}${t.last ? ` · dernier : ${esc(t.last.m)} ${esc(t.last.p)}` : ""}</small>
+          <div class="tk-journal" data-journal-of="${t.id}" hidden></div>
           <small class="meta">Créé ${ago(t.created)} · ${t.used ? `utilisé ${ago(t.used)}` : "jamais utilisé"}${t.expires ? ` · expire le ${new Date(t.expires * 1000).toLocaleDateString("fr-FR")}` : ""}</small></div>
+        <button class="btn ghost small" data-journal="${t.id}">${icon("clock")}Journal</button>
         <button class="btn ghost small" data-revoke="${t.id}">${icon("x")}Révoquer</button></div>`).join("") : `<p class="meta">Aucun jeton.</p>`}</div>
       <div class="row" style="margin-top:12px"><button class="btn" id="tk-new">${icon("plus")}Créer un jeton</button>
         <a class="btn ghost" href="/api/v1/openapi.json" target="_blank" rel="noopener">${icon("code")}Description OpenAPI</a></div></div>
@@ -69,6 +72,16 @@ rest:
   el.querySelector("#tk-copyw").onclick = async () => { await navigator.clipboard.writeText(widgetScript(d.base)); toast("Script copié"); };
   el.querySelector("#tk-new").onclick = () => create(el, d);
   el.onclick = async e => {
+    const j = e.target.closest("[data-journal]");
+    if (j) {
+      const zone = el.querySelector(`[data-journal-of="${j.dataset.journal}"]`);
+      if (!zone.hidden) { zone.hidden = true; return; }
+      zone.hidden = false;
+      const { calls } = await api(`/api/me/tokens/${j.dataset.journal}/journal`);
+      zone.innerHTML = calls.length ? calls.map(x => `<small class="meta">${new Date(x.t * 1000).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+        · ${esc(x.ip)} · ${esc(x.m)} ${esc(x.p)} · ${x.s < 400 ? "✓" : "✕"} ${x.s}</small>`).join("") : `<small class="meta">Aucun appel avec ce jeton.</small>`;
+      return;
+    }
     const b = e.target.closest("[data-revoke]");
     if (!b || !confirm("Révoquer ce jeton ? Les applis qui l'utilisent n'auront plus accès.")) return;
     await api(`/api/me/tokens/${b.dataset.revoke}`, { method: "DELETE" });
@@ -82,6 +95,8 @@ function create(el, d) {
     <label class="field">Nom</label><input type="text" name="name" required placeholder="Ex. Home Assistant, Raccourci « Mes mails »">
     <label class="field" style="margin-top:12px">Droits</label>
     <div class="tk-scopes">${Object.entries(d.scopes).map(([k, v]) => `<label class="check"><input type="checkbox" name="scope" value="${k}" ${k.endsWith(":read") ? "checked" : ""}> ${esc(v)} <code class="meta">${k}</code></label>`).join("")}</div>
+    <label class="field" style="margin-top:12px">Adresse de l'appli web (facultatif)</label><input type="text" name="origin" placeholder="https://nova.exemple.fr">
+    <p class="hint">Pour une appli web (Bêta Nova…) qui appelle l'API depuis le navigateur. Laisse vide pour Home Assistant, un raccourci ou un script.</p>
     <label class="field" style="margin-top:12px">Durée</label><select name="days"><option value="0">Sans limite</option><option value="30">30 jours</option><option value="90">3 mois</option><option value="365">1 an</option></select>
     <p class="hint">Donne seulement les droits utiles : un affichage sur Home Assistant n'a besoin que de « Lire ».</p>
     <div class="modal-foot"><button type="button" class="btn ghost" data-close>Annuler</button><button class="btn">${icon("check")}Créer</button></div></form>`, { ic: "key" });
@@ -89,7 +104,7 @@ function create(el, d) {
     e.preventDefault();
     const f = e.target;
     try {
-      const r = await api("/api/me/tokens", { json: { name: f.name.value, days: +f.days.value, scopes: [...f.querySelectorAll("[name=scope]:checked")].map(x => x.value) } });
+      const r = await api("/api/me/tokens", { json: { name: f.name.value, days: +f.days.value, origins: f.origin.value.trim() ? [f.origin.value.trim()] : [], scopes: [...f.querySelectorAll("[name=scope]:checked")].map(x => x.value) } });
       closePanel();
       const s = modal("Ton jeton", `<p class="hint" style="margin-top:0">Copie-le maintenant : pour ta sécurité, il ne sera plus jamais affiché.</p>
         <div class="tk-token"><code>${esc(r.token)}</code><button class="btn small" data-copy>${icon("copy")}Copier</button></div>

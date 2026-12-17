@@ -297,6 +297,7 @@
   .rt-volet { display: flex; align-items: center; gap: 8px; font-size: 14px; } .rt-volet > span { flex: 1; min-width: 0; }
   .rt-volet small { color: var(--doux); }
   .rt-volet select { background: rgba(0, 0, 0, .35); border: 1px solid var(--bord); border-radius: 10px; padding: 5px 6px; color: inherit; font: inherit; }
+  .cl-journal { overflow-x: auto; margin: 4px 0 8px; font-size: 12px; }
   .rt-choix { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
   .rt-choix button { border: 1px solid var(--bord); background: rgba(255, 255, 255, .05); color: inherit; border-radius: 999px; padding: 5px 10px; font: inherit; font-size: 13px; cursor: pointer; }
   .rt-choix button.actif { background: linear-gradient(135deg, #2f8bff, #22c1c3); border-color: transparent; color: #fff; }
@@ -934,6 +935,20 @@
       <p class="doux" style="font-size:12px;margin:8px 0 4px">Le dimanche, la liste des nouvelles versions (images à version figée de docker-compose.yml, Home Assistant, HACS…) avec les notes de version. Rien n'est installé tout seul.</p>
       <p style="margin:8px 0 0"><button class="bouton secondaire" type="button" id="fy-maj-go">Vérifier maintenant</button></p>
       <pre class="rt-rapport" id="fy-maj-texte" hidden></pre>
+    </section>
+    <section class="abonnement" aria-label="Clés d'API">
+      <div class="abo-tete"><h3>🗝️ Clés d'API</h3></div>
+      <p class="doux" style="font-size:12px;margin:8px 0 4px">Pour une autre appli, par exemple Bêta Nova sur ton téléphone par Tailscale. Chaque clé se révoque
+        à tout moment ; elle ne commande jamais l'alarme, la voiture ni l'écran Android (seulement la tablette de la maison).</p>
+      <div class="abo-reglages">
+        <label class="abo-ligne"><span>Nom</span><input id="cl-nom" placeholder="Bêta Nova" maxlength="60"></label>
+        <label class="abo-ligne"><span>Droits</span><select id="cl-droits"><option value="commandes">Lire et commander</option><option value="lecture">Lecture seule</option></select></label>
+        <label class="abo-ligne"><span>Adresse de l'appli web<small>pour qu'elle puisse appeler Bêta depuis le navigateur (CORS) ; vide si ce n'est pas une appli web</small></span><input id="cl-origine" placeholder="https://nova.exemple.fr" maxlength="200"></label>
+        <label class="abo-ligne sous"><span>Valable</span><select id="cl-jours"><option value="0">sans fin</option><option value="30">30 jours</option><option value="365">1 an</option></select></label>
+      </div>
+      <p style="margin:8px 0 0"><button class="bouton secondaire" type="button" id="cl-creer">Créer la clé</button></p>
+      <div id="cl-nouvelle" class="rt-rapport" hidden></div>
+      <div id="cl-liste"></div>
     </section>
     <section class="abonnement" aria-label="Raccourci Siri">
       <div class="abo-tete"><h3>🎙 Dis Siri, Bêta</h3></div>
@@ -2411,7 +2426,7 @@
     if (pageMedia) { afficherMusique(); chargerPlex(); if (["musique", "plex"].includes(h)) $(`vue-${h}`).scrollIntoView(); }
     if (vue === "automatisations") chargerAutos();
     if (vue === "energie") chargerEnergie();
-    if (vue === "routines") { chargerRoutines(); chargerQuotidien(); chargerFoyer(); }
+    if (vue === "routines") { chargerRoutines(); chargerQuotidien(); chargerFoyer(); chargerCles(); }
     if (vue === "android") ouvrirAndroid(); else fermerAndroid();
   }
   window.addEventListener("hashchange", ouvrirVue);
@@ -2807,6 +2822,52 @@
     if (t.id === "fy-ecran-heure" && t.value) return reglerFoyer({ ecran_heure: t.value });
     if (t.id === "fy-ecran-avance") return reglerFoyer({ ecran_avance: +t.value });
     if (t.id === "fy-ecran-piece") return reglerFoyer({ ecran_piece: t.value });
+  });
+
+  // ---------------------------------------------------------------- Clés d'API (Bêta Nova…)
+  const dateCourte = (t) => new Date(t * 1000).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
+  async function chargerCles() {
+    let d;
+    try { d = await api("/v1/cles"); } catch (err) { $("cl-liste").innerHTML = `<div class="doux">${e(err.message === "401" ? "Connecte-toi d'abord." : err.message)}</div>`; return; }
+    $("cl-liste").innerHTML = d.cles.length ? d.cles.map((c) => `<div class="rt-volet"><span>${e(c.nom)} <small>${e(c.debut)} · ${c.droits.includes("commandes") ? "lire et commander" : "lecture seule"}
+      ${c.origines.length ? " · " + e(c.origines.join(", ")) : ""} · ${c.utilisee ? "utilisée le " + dateCourte(c.utilisee) + (c.ip ? " (" + e(c.ip) + ")" : "") : "jamais utilisée"}${c.expire ? " · expire le " + dateCourte(c.expire) : ""}
+      <br>📈 ${c.appels_24h} appel${c.appels_24h > 1 ? "s" : ""} en 24 h${c.refus_24h ? ` dont ${c.refus_24h} refusé${c.refus_24h > 1 ? "s" : ""}` : ""}${c.adresses.length ? " · depuis " + e(c.adresses.join(", ")) : ""}${c.dernier ? ` · dernier : ${e(c.dernier.m)} ${e(c.dernier.p)}` : ""}</small></span>
+      <button class="bouton secondaire" type="button" data-cle-journal="${e(c.id)}">Journal</button>
+      <button class="bouton secondaire" type="button" data-cle-suppr="${e(c.id)}">Révoquer</button></div>
+      <div class="cl-journal" id="cl-j-${e(c.id)}" hidden></div>`).join("") : `<div class="doux">Aucune clé pour l'instant.</div>`;
+  }
+  const heureCourte = (t) => new Date(t * 1000).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  async function afficherJournal(id) {
+    const zone = $("cl-j-" + id);
+    if (!zone.hidden) { zone.hidden = true; return; }
+    zone.hidden = false; zone.textContent = "…";
+    try {
+      const { appels } = await api(`/v1/cles/${id}/journal?nombre=50`);
+      zone.innerHTML = appels.length ? `<table class="rt-carnet"><tr><th>Quand</th><th>Adresse</th><th>Appel</th><th>Réponse</th></tr>`
+        + appels.map((x) => `<tr><td>${e(heureCourte(x.t))}</td><td>${e(x.ip)}</td><td>${e(x.m)} ${e(x.p)}</td><td>${x.s < 400 ? "✓" : "✕"} ${x.s}</td></tr>`).join("") + "</table>"
+        : `<div class="doux">Aucun appel avec cette clé.</div>`;
+    } catch (err) { zone.textContent = err.message; }
+  }
+  $("vue-routines").addEventListener("click", async (ev) => {
+    const t = ev.target.closest("button");
+    if (!t) return;
+    if (t.dataset.cleJournal) return afficherJournal(t.dataset.cleJournal);
+    if (t.dataset.cleSuppr) {
+      if (!confirm("Révoquer cette clé ? L'appli qui l'utilise n'aura plus accès.")) return;
+      try { await api(`/v1/cles/${t.dataset.cleSuppr}`, { method: "DELETE" }); } catch (err) { $("rt-etat").textContent = err.message; }
+      return chargerCles();
+    }
+    if (t.id !== "cl-creer") return;
+    try {
+      const origine = $("cl-origine").value.trim();
+      const c = await api("/v1/cles", { method: "POST", body: JSON.stringify({ nom: $("cl-nom").value.trim() || "Bêta Nova", droits: [$("cl-droits").value], origines: origine ? [origine] : [], jours: +$("cl-jours").value }) });
+      const zone = $("cl-nouvelle");
+      zone.hidden = false;
+      zone.textContent = `Clé « ${c.nom} » (montrée une seule fois, copie-la maintenant) :\n${c.cle}\n\nAdresse de Bêta : ${location.origin}  (par Tailscale : https://NOM-DU-NAS.TON-TAILNET.ts.net:18800, voir le README)\nEn-tête : Authorization: Bearer ${c.cle}\nTest : GET /v1/moi · Documentation : /docs`;
+      try { await navigator.clipboard.writeText(c.cle); $("rt-etat").textContent = "Clé créée et copiée ✓"; } catch { $("rt-etat").textContent = "Clé créée ✓"; }
+      $("cl-nom").value = ""; $("cl-origine").value = "";
+      chargerCles();
+    } catch (err) { $("rt-etat").textContent = err.message; }
   });
 
   // ---------------------------------------------------------------- Recharges : coût HC / HP, batterie chargée et utilisée

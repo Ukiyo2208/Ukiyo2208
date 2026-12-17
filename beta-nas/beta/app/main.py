@@ -23,7 +23,6 @@ import httpx
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -35,6 +34,7 @@ from . import resume as resume_
 from . import routines as routines_
 from . import quotidien as quotidien_
 from . import foyer as foyer_
+from . import cles as cles_
 from . import tarifs as tarifs_
 from . import pilotage as pilotage_
 from . import aiguillage, carte as carte_, https_local, direct as direct_, mammouth as mammouth_, ocpp_serveur
@@ -139,15 +139,43 @@ app = FastAPI(
 app.mount("/static", StaticFiles(directory=STATIQUE), name="static")
 
 
-# Un site peut lire /v1/nas depuis le navigateur s'il figure dans BETA_CORS
-_reglages_demarrage = cfg.charger()
-if _reglages_demarrage.cors_origines:
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=_reglages_demarrage.cors_origines,
-        allow_methods=["GET"],
-        allow_headers=["Authorization"],
-    )
+# Appli web d'une autre adresse (CORS) : les sites de BETA_CORS peuvent lire (GET, ex. /v1/nas) ; l'adresse d'appli
+# d'une clé d'API (Bêta Nova…) peut aussi commander, avec sa clé. Les autres sites n'ont aucun en-tête CORS.
+def _cles() -> cles_.Cles:
+    if "cles" not in etat:
+        etat["cles"] = cles_.Cles(Path(etat["settings"].donnees) / "cles_api.json")
+    return etat["cles"]
+
+
+@app.middleware("http")
+async def cors_dynamique(request: Request, appel_suivant):
+    origine = (request.headers.get("origin") or "").rstrip("/").lower()
+    if not origine or "settings" not in etat:
+        return await appel_suivant(request)
+    des_cles = origine in _cles().origines()
+    if not des_cles and origine not in {o.lower() for o in etat["settings"].cors_origines}:
+        return await appel_suivant(request)
+    entetes = {"Access-Control-Allow-Origin": origine, "Vary": "Origin", "Access-Control-Max-Age": "600",
+               "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE" if des_cles else "GET",
+               "Access-Control-Allow-Headers": "Authorization, Content-Type"}
+    if request.method == "OPTIONS" and request.headers.get("access-control-request-method"):
+        if request.headers.get("access-control-request-private-network") == "true":  # site public → adresse Tailscale
+            entetes["Access-Control-Allow-Private-Network"] = "true"
+        return Response(status_code=204, headers=entetes)
+    reponse = await appel_suivant(request)
+    for k, v in entetes.items():
+        reponse.headers[k] = v
+    return reponse
+
+
+@app.middleware("http")
+async def journal_des_cles(request: Request, appel_suivant):
+    """Note chaque appel fait avec une clé d'API : qui (la clé), d'où, quoi, et la réponse."""
+    reponse = await appel_suivant(request)
+    cle = getattr(request.state, "cle", None)
+    if cle:
+        _cles().noter(cle["id"], getattr(request.state, "ip", ""), request.method, request.url.path, reponse.status_code)
+    return reponse
 
 statistiques = st.Statistiques()
 _PAS_SUIVIS = (
@@ -231,14 +259,21 @@ def verifier_jeton(request: Request, identifiants: HTTPAuthorizationCredentials 
         if attente:
             raise HTTPException(status_code=429, detail=f"Trop de jetons faux : réessaie dans {attente // 60 + 1} min",
                                 headers={"Retry-After": str(attente)})
-        if not secrets.compare_digest(recu.encode(), etat["settings"].beta_token.encode()):
-            if _garde.echec(ip):
-                pause = "" if foyer_.Garde.locale(ip) else " Cette adresse est bloquée 15 minutes."
-                _envoyer(veille_.Message(f"refus:{ip}", "🔒 Connexions refusées",
-                                         f"{foyer_.Garde.ESSAIS} jetons faux en quelques minutes depuis {ip} ({request.url.path}).{pause} "
-                                         "Si ce n'est pas un appareil à toi resté avec un ancien jeton, change BETA_TOKEN.", niveau="attention"))
-            raise HTTPException(status_code=401, detail="Jeton invalide")
-        return
+        if secrets.compare_digest(recu.encode(), etat["settings"].beta_token.encode()):
+            return
+        cle = _cles().resoudre(recu, ip)
+        if cle:  # clé d'API (Bêta Nova…) : ses droits, et jamais la gestion des clés
+            request.state.cle, request.state.ip = cle, ip  # l'appel sera noté dans son journal (même refusé)
+            if not cles_.autorise(cle, request.method):
+                raise HTTPException(status_code=403, detail=f"La clé « {cle['nom']} » est en lecture seule")
+            request.state.cle = cle
+            return
+        if _garde.echec(ip):
+            pause = "" if foyer_.Garde.locale(ip) else " Cette adresse est bloquée 15 minutes."
+            _envoyer(veille_.Message(f"refus:{ip}", "🔒 Connexions refusées",
+                                     f"{foyer_.Garde.ESSAIS} jetons faux en quelques minutes depuis {ip} ({request.url.path}).{pause} "
+                                     "Si ce n'est pas un appareil à toi resté avec un ancien jeton ou une clé révoquée, change BETA_TOKEN.", niveau="attention"))
+        raise HTTPException(status_code=401, detail="Jeton invalide")
     if not depuis_la_maison(request):
         raise HTTPException(status_code=401, detail="Jeton requis hors du réseau de la maison")
 
@@ -450,7 +485,7 @@ def verifier_lecture(request: Request, identifiants: HTTPAuthorizationCredential
     if not recu and depuis_la_maison(request):
         return
     autorises = [t for t in (s.beta_token, s.lecture_token) if t]
-    if not any(secrets.compare_digest(recu, t.encode()) for t in autorises):
+    if not any(secrets.compare_digest(recu, t.encode()) for t in autorises) and not _cles().resoudre(recu.decode(errors="ignore")):
         raise HTTPException(status_code=401, detail="Jeton invalide")
 
 
@@ -3137,6 +3172,61 @@ async def mot_effacer(ident: str):
 async def mises_a_jour():
     """Vérifie tout de suite les nouvelles versions (rien n'est installé : la mise à jour reste à faire à la main)."""
     return {"texte": await _mises_a_jour(forcer=True) or "Tout est à jour (pour les images à version figée et Home Assistant)."}
+
+
+# ---------------------------------------------------------------- clés d'API (Bêta Nova sur le téléphone, par Tailscale…)
+def verifier_maitre(request: Request, identifiants: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> None:
+    """BETA_TOKEN ou la maison : une clé d'API ne peut pas créer ni révoquer de clé."""
+    verifier_jeton(request, identifiants)
+    if getattr(request.state, "cle", None):
+        raise HTTPException(status_code=403, detail="Une clé d'API ne peut pas gérer les clés")
+
+
+class NouvelleCle(BaseModel):
+    nom: str
+    droits: list[str] = ["commandes"]
+    origines: list[str] = []  # adresse de l'appli web (ex. https://nova.exemple.fr)
+    jours: int = 0  # 0 = sans fin
+
+
+@app.get("/v1/cles", dependencies=[Depends(verifier_maitre)])
+async def cles_liste(request: Request):
+    k = _cles()
+    return {"cles": [cles_.Cles.publique(c) | k.resume(c["id"]) for c in k.cles], "droits": cles_.DROITS,
+            "adresse": str(request.base_url).rstrip("/"), "journal": k.journal_de(None, 30)}
+
+
+@app.get("/v1/cles/{ident}/journal", dependencies=[Depends(verifier_maitre)])
+async def cles_journal(ident: str, nombre: int = 100):
+    """Les derniers appels faits avec cette clé : heure, adresse (Tailscale : 100.x), méthode, chemin, réponse."""
+    return {"appels": _cles().journal_de(ident, max(1, min(300, nombre)))}
+
+
+@app.post("/v1/cles", dependencies=[Depends(verifier_maitre)])
+async def cles_creer(n: NouvelleCle):
+    """La clé n'est montrée qu'une fois : seule son empreinte est gardée sur le NAS."""
+    try:
+        cle, info = _cles().creer(n.nom, n.droits, n.origines, max(0, min(3650, n.jours)))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    log.info("Clé d'API créée : %s (%s)", info["nom"], ", ".join(info["droits"]))
+    return {"cle": cle, **info}
+
+
+@app.delete("/v1/cles/{ident}", dependencies=[Depends(verifier_maitre)])
+async def cles_revoquer(ident: str):
+    if not _cles().revoquer(ident):
+        raise HTTPException(status_code=404, detail="Clé inconnue")
+    return {"ok": True}
+
+
+@app.get("/v1/moi", dependencies=[Depends(verifier_jeton)])
+async def moi(request: Request):
+    """Pour « Tester la connexion » dans une appli : qui je suis pour Bêta."""
+    cle = getattr(request.state, "cle", None)
+    if cle:
+        return {"nom": cle["nom"], "droits": cle["droits"], "type": "cle"}
+    return {"nom": "Bêta home", "droits": list(cles_.DROITS), "type": "maison" if not request.headers.get("authorization") else "jeton principal"}
 
 
 # --- mémoire perso (Bêta IA › Mémoire)

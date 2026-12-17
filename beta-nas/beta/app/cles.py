@@ -1,0 +1,130 @@
+"""Clés d'API de Bêta home, pour d'autres applis (Bêta Nova sur le téléphone, par Tailscale…).
+
+- Chaque clé a un nom, des droits et, pour une appli web, l'adresse de l'appli (CORS) ;
+- elle se crée et se révoque dans Bêta home › Options › Clés d'API ; seule son empreinte (SHA-256) est gardée ;
+- droits : « lecture » (GET seulement) ou « commandes » (aussi allumer, éteindre, parler à Bêta…) ;
+- chaque appel fait avec une clé est noté (heure, adresse, méthode, chemin, réponse) : Bêta home montre qui utilise
+  l'API, combien de fois et pour quoi (300 derniers appels gardés) ;
+- une clé ne gère jamais les clés, et ne passe jamais les protections de la tablette (alarme, voiture, Android :
+  seulement sur le Wi-Fi de la maison, appareil approuvé et code).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import re
+import secrets
+import threading
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from .quotidien import _ecrire, _lire
+
+DROITS = {"lecture": "Lire l'état de la maison (GET)", "commandes": "Lire et commander (allumer, éteindre, parler à Bêta…)"}
+PREFIXE = "bh_"
+JOURNAL_MAX = 300
+
+
+def _empreinte(cle: str) -> str:
+    return hashlib.sha256(cle.encode()).hexdigest()
+
+
+def origine_propre(o: str) -> str:
+    """« https://nova.exemple.fr/app/ » → « https://nova.exemple.fr » ; "" si ce n'est pas une adresse web."""
+    o = str(o or "").strip()
+    if not o:
+        return ""
+    p = urlsplit(o if "://" in o else "https://" + o)
+    if p.scheme not in ("http", "https") or not p.hostname or not re.fullmatch(r"[A-Za-z0-9.\-\[\]:]+", p.netloc):
+        raise ValueError(f"Adresse d'appli web illisible : {o}")
+    return f"{p.scheme}://{p.netloc}".lower()
+
+
+class Cles:
+    def __init__(self, fichier: Path | None) -> None:
+        self.fichier = fichier
+        d = _lire(fichier, {})
+        self.cles: list[dict] = d.get("cles", [])
+        self.journal: list[dict] = d.get("journal", [])  # [{cle, t, ip, m, p, s}] du plus ancien au plus récent
+        self._verrou = threading.Lock()
+        self._sauve = 0.0
+
+    def _enregistrer(self) -> None:
+        self._sauve = time.time()
+        _ecrire(self.fichier, {"cles": self.cles, "journal": self.journal})
+
+    def noter(self, ident: str, ip: str, methode: str, chemin: str, statut: int, maintenant: float | None = None) -> None:
+        """Un appel fait avec la clé (gardé sur le disque au plus toutes les 30 s)."""
+        maintenant = maintenant or time.time()
+        with self._verrou:
+            self.journal.append({"cle": ident, "t": round(maintenant, 1), "ip": ip[:45], "m": methode[:7], "p": chemin.split("?")[0][:120], "s": int(statut)})
+            del self.journal[:-JOURNAL_MAX]
+            if maintenant - self._sauve > 30:
+                self._enregistrer()
+
+    def journal_de(self, ident: str | None = None, nombre: int = 100) -> list[dict]:
+        """Les derniers appels (d'une clé, ou de toutes), du plus récent au plus ancien, avec le nom de la clé."""
+        noms = {c["id"]: c["nom"] for c in self.cles}
+        lignes = [x for x in reversed(self.journal) if ident is None or x["cle"] == ident][:nombre]
+        return [x | {"nom": noms.get(x["cle"], "clé révoquée")} for x in lignes]
+
+    def resume(self, ident: str, maintenant: float | None = None) -> dict:
+        maintenant = maintenant or time.time()
+        siens = [x for x in self.journal if x["cle"] == ident]
+        jour = [x for x in siens if maintenant - x["t"] < 86400]
+        return {"appels_24h": len(jour), "refus_24h": sum(x["s"] >= 400 for x in jour),
+                "adresses": sorted({x["ip"] for x in jour if x["ip"]}), "dernier": siens[-1] if siens else None}
+
+    def creer(self, nom: str, droits: list[str], origines: list[str] | None = None, jours: int = 0) -> tuple[str, dict]:
+        nom = re.sub(r"\s+", " ", str(nom or "")).strip()[:60]
+        if not nom:
+            raise ValueError("Donne un nom à la clé (ex. Bêta Nova)")
+        droits = [d for d in DROITS if d in (droits or [])]
+        if not droits:
+            raise ValueError("Choisis au moins un droit")
+        origines = sorted({x for x in (origine_propre(o) for o in (origines or [])[:5]) if x})
+        cle = PREFIXE + secrets.token_urlsafe(32)
+        entree = {"id": secrets.token_hex(5), "nom": nom, "droits": droits, "origines": origines, "empreinte": _empreinte(cle),
+                  "debut": cle[:7] + "…", "creee": time.time(), "expire": time.time() + jours * 86400 if jours > 0 else None,
+                  "utilisee": 0, "ip": ""}
+        with self._verrou:
+            self.cles.append(entree)
+            self._enregistrer()
+        return cle, self.publique(entree)
+
+    def resoudre(self, cle: str, ip: str = "", maintenant: float | None = None) -> dict | None:
+        """La clé valide correspondante (et note sa dernière utilisation), sinon None."""
+        if not cle.startswith(PREFIXE):
+            return None
+        maintenant = maintenant or time.time()
+        e = _empreinte(cle)
+        trouvee = next((c for c in self.cles if hmac.compare_digest(c["empreinte"], e)), None)
+        if not trouvee or (trouvee.get("expire") and trouvee["expire"] < maintenant):
+            return None
+        if maintenant - trouvee.get("utilisee", 0) > 60:  # pas d'écriture à chaque appel
+            with self._verrou:
+                trouvee.update(utilisee=maintenant, ip=ip[:45])
+                self._enregistrer()
+        return trouvee
+
+    def revoquer(self, ident: str) -> bool:
+        with self._verrou:
+            avant = len(self.cles)
+            self.cles = [c for c in self.cles if c["id"] != ident]
+            self._enregistrer()  # son journal reste visible (« clé révoquée ») jusqu'à ce qu'il soit poussé dehors
+            return len(self.cles) != avant
+
+    def origines(self) -> set[str]:
+        maintenant = time.time()
+        return {o for c in self.cles if not (c.get("expire") and c["expire"] < maintenant) for o in c.get("origines", [])}
+
+    @staticmethod
+    def publique(c: dict) -> dict:
+        return {k: c.get(k) for k in ("id", "nom", "droits", "origines", "debut", "creee", "expire", "utilisee", "ip")}
+
+
+def autorise(cle: dict, methode: str) -> bool:
+    """« lecture » : GET et HEAD seulement ; « commandes » : tout."""
+    return "commandes" in cle.get("droits", []) or methode in ("GET", "HEAD")
