@@ -202,7 +202,7 @@ enregistrées : seules les empreintes des visages enregistrés sont gardées (`d
 ## Le site : `http://IP_DU_NAS:8800`
 
 Quatre sections en haut de chaque page (`static/nav.js`, en bas de l'écran sur téléphone) : **Bêta Home** (`/home/`),
-**Bêta IA** (`/`), **Bêta Map** (`/carte/`), **Bêta Média** (`/media/` : Plex, radios, enceintes) et **Bêta Tool** (port 8080),
+**Bêta IA** (`/`), **Bêta Hub** (`/hub/` : le quotidien), **Bêta Map** (`/carte/`), **Bêta Média** (`/media/` : Plex, radios, enceintes) et **Bêta Tool** (port 8080),
 plus un menu **Plus** (Papiers du NAS, Marques en direct, Tableau de bord, réglages de Bêta Tool). Le mode dev (marques en
 direct, `/dev/`) est aussi dans Bêta Home › ⋯ Options.
 
@@ -943,50 +943,83 @@ accessibles que depuis le NAS lui-même.
 
 ---
 
-## API pour Bêta Nova (téléphone, par Tailscale)
+## Bêta Hub : `http://IP_DU_NAS:8800/hub/` (le quotidien)
 
-Deux API, chacune avec sa clé, révocable à tout moment :
+Une page, pensée pour le téléphone comme pour l'ordinateur, qui rassemble ce qui sert tous les jours. Les vrais outils
+(PDF, conversions, dézipper, traitement de texte…) restent dans Bêta Tool.
 
-| | Où créer la clé | Adresse | Documentation |
-|---|---|---|---|
-| **Bêta home** | Bêta home › Options › Routines › **Clés d'API** (`bh_…`) | `/v1/…` | `/docs` |
-| **Bêta Tool** | Bêta Tool › Réglages › **API** (`bt_…`, droit « Commandes vocales et widget » au minimum) | `/api/v1/…` | `/api/v1/openapi.json` |
+| Onglet | Contenu |
+|---|---|
+| 🏠 **Accueil** | la maison en bref, l'agenda des 7 jours, les mails non lus, les tâches du jour, les colis, les souvenirs Immich, les papiers (échéances, derniers rangés) |
+| 🍳 **Notes & cuisine** | la liste de courses par rayon, le menu de la semaine, les notes (touche pour lire), les recettes (photo, ingrédients, étapes) |
+| 🎬 **Médias** | les vidéos du NAS (Téléchargeur de YouTube : avec leur vignette) dans un lecteur web, Plex (en cours, à reprendre, ajouts), les radios, la musique du NAS, les photos d'Immich (+ envoyer une photo du téléphone dans Immich) |
+| 📁 **Fichiers** | l'explorateur du NAS (mêmes dossiers et mêmes règles que dans Bêta Tool), ouvrir, télécharger, **envoyer ici**, **scanner un papier** (→ Paperasse) |
+| 🗝️ **Clés** | les clés de l'API du Hub (seulement depuis la maison ou avec le BETA_TOKEN) |
 
+**Réglages** : Bêta Hub lit Bêta Tool avec `BETA_TOOL_JETON` (dans `.env`) et Immich avec `IMMICH_CLE`. Le jeton de Bêta Tool
+(Bêta Tool › Réglages › API) a besoin des droits :
+- « Lire les mails » (`mails:read`) et « Lire l'agenda » (`agenda:read`) ;
+- « Bêta Hub : notes, recettes… » (`hub:read`) ;
+- « Bêta Hub : parcourir et ouvrir les fichiers » (`fichiers:read`) et « envoyer des fichiers » (`fichiers:write`) ;
+- « Commandes vocales et widget » (`assistant:use`), qui sert aussi au scan vers Paperasse.
+
+Tout est vu avec les droits du compte de Bêta Tool à qui appartient ce jeton : ses mails, son agenda, ses notes ; ni les
+dossiers privés ni les papiers des autres comptes. Pour envoyer des photos dans Immich, la clé `IMMICH_CLE` doit avoir le
+droit `asset.upload`.
+
+**Vidéos YouTube** : le Téléchargeur de Bêta Tool garde la vignette à côté de la vidéo (`Titre [id].webp`). Le Hub l'affiche
+et lit la vidéo dans le navigateur, avec l'avance rapide. Un format que le navigateur ne lit pas (certains `.mkv`, `.avi`)
+se télécharge avec ⬇ ou s'ouvre dans Plex.
+
+## Les trois API (Bêta Nova sur le téléphone, par Tailscale)
+
+Trois API séparées, chacune avec ses clés, révocables à tout moment. Une clé n'ouvre que son API.
+
+| | Pour quoi | Où créer la clé | Adresse | Documentation |
+|---|---|---|---|---|
+| **Bêta Home** | la maison : lumières, chauffage, état, parler à Bêta | Bêta home › Options › Routines › **Clés d'API** (`bh_…`) | `/v1/…` | `/docs` |
+| **Bêta Hub** | le quotidien : mails, agenda, tâches, colis, notes, recettes, courses, vidéos, musique, radios, Plex, photos, fichiers, scan | `/hub/` › onglet **Clés** (`hub_…`) | `/hub/api/…` | `/docs`, section « Bêta Hub » |
+| **Bêta Tool** | les outils | Bêta Tool › Réglages › **API** (`bt_…`) | `/api/v1/…` (port 8080) | `/api/v1/openapi.json` |
+
+- **Droits Bêta Home** : « lecture » (GET seulement) ou « lire et commander ». Une clé ne gère jamais les clés et ne
+  commande jamais l'alarme, la voiture ni l'écran Android : ça reste la tablette de la maison, sur le Wi-Fi, avec le code.
+- **Droits Bêta Hub** : « lecture » (voir le quotidien), « fichiers » (parcourir et ouvrir les fichiers du NAS et les papiers),
+  « envoi » (photos dans Immich, scans dans Paperasse, fichiers sur le NAS).
+  - Un seul appel donne tout l'accueil : `GET /hub/api/tout`. Les médias : `GET /hub/api/medias`. Puis `GET /hub/api/notes/{id}`,
+    `GET /hub/api/recettes/{id}`, `GET /hub/api/fichiers/racines`, `GET /hub/api/fichiers?racine=…&chemin=…`,
+    `POST /hub/api/photos`, `POST /hub/api/scan`, `POST /hub/api/fichiers` (formulaire, champ `fichier`).
+  - Les photos, vidéos et fichiers ont des adresses signées (`/hub/api/f?…`), valables 1 h (images) ou 12 h (vidéos,
+    fichiers), à mettre telles quelles dans `<img>`, `<video>` ou `<audio>` : une balise ne sait pas envoyer de clé. Elles
+    ne donnent que ce que le Hub vient de montrer, et meurent au redémarrage de Bêta. Les clés d'Immich et de Bêta Tool
+    ne quittent jamais le NAS.
 - **Appli web** : indique l'adresse de Bêta Nova (ex. `https://nova.exemple.fr`) en créant la clé. Seule cette adresse a
   le droit d'appeler l'API depuis le navigateur (CORS) ; les autres sites n'ont rien.
-- **Droits Bêta home** : « lecture » (GET seulement) ou « lire et commander », plus « mails, agenda et photos » (le centre). Une clé ne gère jamais les clés et ne
-  commande jamais l'alarme, la voiture ni l'écran Android : ça reste la tablette de la maison, sur le Wi-Fi, avec le code.
 - **Qui utilise l'API** : sous chaque clé ou jeton, les appels des dernières 24 h, les adresses (Tailscale : `100.x.y.z`),
   le dernier appel, et un bouton **Journal** (heure, adresse, méthode, chemin, réponse ; 300 derniers appels gardés).
-  Les jetons faux comptent dans la protection « connexions refusées » (pause de 15 min et alerte).
+  Les clés fausses comptent dans la protection « connexions refusées » (pause de 15 min et alerte).
 - **Tailscale en HTTPS** : une appli web en `https://` ne peut pas appeler une adresse en `http://`. Sur le NAS (SSH),
-  avec Tailscale installé et « HTTPS Certificates » activé dans la console Tailscale (DNS) :
+  avec Tailscale lancé et « HTTPS Certificates » activé dans la console Tailscale (DNS) :
 
   ```bash
-  sudo tailscale serve --bg --https=18800 http://127.0.0.1:8800   # Bêta home
+  sudo tailscale serve --bg --https=18800 http://127.0.0.1:8800   # Bêta Home + Bêta Hub
   sudo tailscale serve --bg --https=18080 http://127.0.0.1:8080   # Bêta Tool
   sudo tailscale serve status
   ```
 
   Adresses pour Bêta Nova : `https://NOM-DU-NAS.TON-TAILNET.ts.net:18800` et `…:18080`, joignables seulement depuis tes
-  appareils Tailscale (ce n'est pas Funnel : rien n'est ouvert sur Internet). Si la commande `tailscale` n'existe pas
-  en SSH avec l'appli Tailscale d'UGOS, cherche-la avec `sudo find / -name tailscale -type f 2>/dev/null`.
-- **Le centre, sans rien développer** : `https://NOM-DU-NAS.TON-TAILNET.ts.net:18800/nova/` est une page toute prête pour
-  le téléphone : la maison, l'agenda des 7 jours, les mails non lus, les souvenirs et dernières photos d'Immich, et un
-  champ pour parler à Bêta. Ouvre-la dans le navigateur (et « Ajouter à l'écran d'accueil »), ou mets-la dans Bêta Nova
-  en lien ou en `<iframe src="…/nova/">`. Elle demande la clé une fois (gardée sur le téléphone ; `…/nova/?cle=bh_…` la
-  donne directement, puis l'enlève de l'adresse). La clé doit avoir **« Mails, agenda et photos »** coché, sinon la page
-  ne montre que la maison.
-  - Tout vient d'un seul appel, `GET /v1/centre`, utilisable aussi par ton propre code.
-  - Mails et agenda : ceux du compte de Bêta Tool à qui appartient `BETA_TOOL_JETON`. Ce jeton doit avoir les droits
-    « Lire les mails » (`mails:read`) et « Lire l'agenda » (`agenda:read`) ; sinon la carte le dit.
-  - Photos : passées par Bêta (la clé d'Immich reste sur le NAS), avec des adresses signées qui expirent au bout d'1 h ;
-    seulement les photos que le centre vient de montrer, jamais toute la photothèque.
-- **Affichage dans Bêta Nova, avec ton propre code** : l'API renvoie des données (JSON), pas un écran. Dans ce cas il faut un peu de code dans Bêta Nova :
-  copie `exemples/beta-nova/beta-api.js` dans l'appli, puis
-  `new BetaApi({ home: { url, cle }, tool: { url, jeton } }).afficher(element)` affiche des cartes prêtes (maison, journée,
-  champ pour parler à Bêta). Ou utilise seulement les données : `resume()`, `maison()`, `parler(texte)`, `journee()`,
-  `courses()`, `commandeTool(texte)`, `centre()`.
+  appareils Tailscale (ce n'est pas Funnel : rien n'est ouvert sur Internet). Tailscale n'est pas dans le Centre
+  d'applications d'UGOS : il se lance avec Docker (image officielle `tailscale/tailscale`, réseau « host »), comme
+  l'explique le guide d'UGREEN. Dans ce cas, les commandes ci-dessus se tapent dans le conteneur :
+  `sudo docker exec tailscale tailscale serve …`.
+- **Dans Bêta Nova, sans rien développer** : ouvre `https://NOM-DU-NAS.TON-TAILNET.ts.net:18800/hub/` (et « Ajouter à
+  l'écran d'accueil »), ou mets-le en `<iframe>`. La page demande la clé `hub_…` une fois (gardée sur le téléphone ;
+  `…/hub/?cle=hub_…` la donne directement, puis l'enlève de l'adresse). Dans une iframe, la barre de navigation de Bêta
+  est cachée.
+- **Avec ton propre code** : copie `exemples/beta-nova/beta-api.js` dans l'appli, puis
+  `new BetaApi({ home: { url, cle }, hub: { url, cle }, tool: { url, jeton } })`. Pour le Hub : `hubTout()`, `hubMedias()`,
+  `hubNote(id)`, `hubRecette(id)`, `hubFichiers(racine, chemin)`, `envoyerPhoto(fichier)`, `scanner(fichier)`,
+  `envoyerFichier(fichier, racine, chemin)`. Pour la maison : `resume()`, `maison()`, `parler(texte)`. Pour les outils :
+  `journee()`, `courses()`, `commandeTool(texte)`. Et `afficher(element)` pose des cartes toutes prêtes.
 
 ## API pour la tablette
 

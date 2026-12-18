@@ -22,9 +22,13 @@ from urllib.parse import urlsplit
 
 from .quotidien import _ecrire, _lire
 
-DROITS = {"lecture": "Lire l'état de la maison (GET)", "commandes": "Lire et commander (allumer, éteindre, parler à Bêta…)",
-          "perso": "Voir les mails, l'agenda et les photos (centre de Bêta Nova)"}
+DROITS = {"lecture": "Lire l'état de la maison (GET)", "commandes": "Lire et commander (allumer, éteindre, parler à Bêta…)"}
 PREFIXE = "bh_"
+# Bêta Hub a ses propres clés (hub_…) : le quotidien, séparé de la maison et des outils
+DROITS_HUB = {"lecture": "Voir : mails, agenda, tâches, colis, notes, recettes, courses, médias, photos",
+              "fichiers": "Parcourir et ouvrir les fichiers du NAS et les papiers de Paperasse",
+              "envoi": "Envoyer : photos dans Immich, scans dans Paperasse, fichiers sur le NAS"}
+PREFIXE_HUB = "hub_"
 JOURNAL_MAX = 300
 
 
@@ -44,8 +48,9 @@ def origine_propre(o: str) -> str:
 
 
 class Cles:
-    def __init__(self, fichier: Path | None) -> None:
+    def __init__(self, fichier: Path | None, prefixe: str = PREFIXE, droits: dict | None = None) -> None:
         self.fichier = fichier
+        self.prefixe, self.droits = prefixe, droits or DROITS
         d = _lire(fichier, {})
         self.cles: list[dict] = d.get("cles", [])
         self.journal: list[dict] = d.get("journal", [])  # [{cle, t, ip, m, p, s}] du plus ancien au plus récent
@@ -82,13 +87,13 @@ class Cles:
         nom = re.sub(r"\s+", " ", str(nom or "")).strip()[:60]
         if not nom:
             raise ValueError("Donne un nom à la clé (ex. Bêta Nova)")
-        droits = [d for d in DROITS if d in (droits or [])]
+        droits = [d for d in self.droits if d in (droits or [])]
         if not droits:
             raise ValueError("Choisis au moins un droit")
         origines = sorted({x for x in (origine_propre(o) for o in (origines or [])[:5]) if x})
-        cle = PREFIXE + secrets.token_urlsafe(32)
+        cle = self.prefixe + secrets.token_urlsafe(32)
         entree = {"id": secrets.token_hex(5), "nom": nom, "droits": droits, "origines": origines, "empreinte": _empreinte(cle),
-                  "debut": cle[:7] + "…", "creee": time.time(), "expire": time.time() + jours * 86400 if jours > 0 else None,
+                  "debut": cle[:len(self.prefixe) + 4] + "…", "creee": time.time(), "expire": time.time() + jours * 86400 if jours > 0 else None,
                   "utilisee": 0, "ip": ""}
         with self._verrou:
             self.cles.append(entree)
@@ -97,7 +102,7 @@ class Cles:
 
     def resoudre(self, cle: str, ip: str = "", maintenant: float | None = None) -> dict | None:
         """La clé valide correspondante (et note sa dernière utilisation), sinon None."""
-        if not cle.startswith(PREFIXE):
+        if not cle.startswith(self.prefixe):
             return None
         maintenant = maintenant or time.time()
         e = _empreinte(cle)

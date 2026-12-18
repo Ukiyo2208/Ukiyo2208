@@ -1,20 +1,25 @@
-// Bêta home + Bêta Tool pour une appli web (Bêta Nova) : à copier dans l'appli, sans aucune dépendance.
+// Les trois API de Bêta pour une appli web (Bêta Nova) : à copier dans l'appli, sans aucune dépendance.
+// Chacune a sa clé, à créer et révoquer à part :
+//   - Bêta Home (la maison)            : Bêta home › Options › Routines › Clés d'API (bh_…)
+//   - Bêta Hub  (le quotidien)         : https://NAS:18800/hub/ › onglet « Clés » (hub_…)
+//   - Bêta Tool (les outils)           : Bêta Tool › Réglages › API (bt_…)
 //
 //   import { BetaApi } from "./beta-api.js";
 //   const beta = new BetaApi({
-//     home: { url: "https://nas.TON-TAILNET.ts.net:18800", cle: "bh_…" },     // Bêta home › Options › Clés d'API
-//     tool: { url: "https://nas.TON-TAILNET.ts.net:18080", jeton: "bt_…" },   // Bêta Tool › Réglages › API (droit « Commandes vocales et widget »)
+//     home: { url: "https://nas.TON-TAILNET.ts.net:18800", cle: "bh_…" },
+//     hub:  { url: "https://nas.TON-TAILNET.ts.net:18800", cle: "hub_…" },
+//     tool: { url: "https://nas.TON-TAILNET.ts.net:18080", jeton: "bt_…" },
 //   });
 //   await beta.afficher(document.querySelector("#beta"));   // cartes toutes prêtes : maison, journée, champ pour parler à Bêta
 //
-// Encore plus simple : rien à coder, ouvre (ou mets en iframe) https://nas.TON-TAILNET.ts.net:18800/nova/ : maison, agenda,
-// mails et photos sur une page. Ou en un appel : await beta.centre().
-// Ou seulement les données : await beta.resume(), await beta.journee(), await beta.parler("allume le salon").
+// Encore plus simple, sans rien coder : ouvre (ou mets en iframe) https://nas.TON-TAILNET.ts.net:18800/hub/ (Bêta Hub).
+// Ou seulement les données : await beta.hubTout(), await beta.resume(), await beta.parler("allume le salon").
 // Ne mets pas les clés dans un dépôt public : garde-les dans les réglages de l'appli (localStorage du téléphone).
 
 export class BetaApi {
-  constructor({ home, tool } = {}) {
+  constructor({ home, hub, tool } = {}) {
     this.home = home || null;
+    this.hub = hub || null;
     this.tool = tool || null;
   }
 
@@ -35,16 +40,43 @@ export class BetaApi {
   moi() { return this.#home("/v1/moi"); }                                     // test de connexion : nom et droits de la clé
   resume() { return this.#home("/v1/resume"); }                                // { texte } : météo, maison, voiture, trajet
   maison() { return this.#home("/v1/maison/etat"); }                           // appareils, personnes, météo, borne…
-  // Tout en un appel (clé avec « Mails, agenda et photos ») : { maison, agenda, mails, photos, perso, commandes }.
-  // Les adresses des photos sont complétées : on peut les mettre telles quelles dans <img src> (valables 1 h).
-  async centre() {
-    const d = await this.#home("/v1/centre");
-    const base = this.home.url.replace(/\/$/, "");
-    for (const p of [...(d.photos?.souvenirs || []), ...(d.photos?.recentes || [])]) p.url = base + p.url;
+  parler(texte) { return this.#home("/v1/texte", { method: "POST", body: JSON.stringify({ texte }) }); }  // { reponse }
+
+  // --- Bêta Hub (le quotidien). Les adresses de photos, vidéos et fichiers sont complétées : on peut les mettre telles
+  // quelles dans <img>, <video> ou <audio> (signées, valables 1 à 12 h, sans clé).
+  #hub(chemin, options) { return this.#appel(this.hub, this.hub?.cle, "/hub/api" + chemin, options); }
+  #complet(d) {
+    const base = this.hub.url.replace(/\/$/, "");
+    const fix = (x) => {
+      if (Array.isArray(x)) return x.forEach(fix);
+      if (!x || typeof x !== "object") return;
+      for (const [k, v] of Object.entries(x)) {
+        if (typeof v === "string" && v.startsWith("/hub/api/f?")) x[k] = base + v;
+        else fix(v);
+      }
+    };
+    fix(d);
     return d;
   }
-  pageCentre() { return this.home.url.replace(/\/$/, "") + "/nova/"; }       // la page toute prête, pour un lien ou une iframe
-  parler(texte) { return this.#home("/v1/texte", { method: "POST", body: JSON.stringify({ texte }) }); }  // { reponse }
+  hubMoi() { return this.#hub("/moi"); }
+  async hubTout() { return this.#complet(await this.#hub("/tout")); }        // maison en bref, mails, agenda, tâches, colis, notes, recettes, courses, papiers, photos
+  async hubMedias() { return this.#complet(await this.#hub("/medias")); }    // vidéos, musique, radios, Plex, photos
+  hubNote(id) { return this.#hub(`/notes/${encodeURIComponent(id)}`); }
+  async hubRecette(id) { return this.#complet(await this.#hub(`/recettes/${encodeURIComponent(id)}`)); }
+  async hubFichiers(racine, chemin = "") {                                    // droit « fichiers »
+    return this.#complet(await this.#hub(`/fichiers?racine=${encodeURIComponent(racine)}&chemin=${encodeURIComponent(chemin)}`));
+  }
+  #envoi(chemin, fichier, champs = {}) {                                      // droit « envoi »
+    const fd = new FormData();
+    for (const [k, v] of Object.entries(champs)) fd.append(k, v);
+    fd.append("fichier", fichier);
+    return fetch(this.hub.url.replace(/\/$/, "") + "/hub/api" + chemin, { method: "POST", body: fd, headers: { Authorization: `Bearer ${this.hub.cle}` } })
+      .then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.detail || `Erreur ${r.status}`); return d; });
+  }
+  envoyerPhoto(fichier) { return this.#envoi("/photos", fichier); }           // → Immich
+  scanner(fichier) { return this.#envoi("/scan", fichier); }                  // → Paperasse
+  envoyerFichier(fichier, racine, chemin = "") { return this.#envoi("/fichiers", fichier, { racine, chemin }); }
+  pageHub() { return this.hub.url.replace(/\/$/, "") + "/hub/"; }
 
   // --- Bêta Tool
   journee() { return this.#tool("/widget"); }                                  // rendez-vous, tâches, poubelles, colis, mails

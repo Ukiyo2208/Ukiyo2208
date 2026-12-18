@@ -35,7 +35,7 @@ from . import routines as routines_
 from . import quotidien as quotidien_
 from . import foyer as foyer_
 from . import cles as cles_
-from . import centre as centre_
+from . import hub as hub_
 from . import tarifs as tarifs_
 from . import pilotage as pilotage_
 from . import aiguillage, carte as carte_, https_local, direct as direct_, mammouth as mammouth_, ocpp_serveur
@@ -153,7 +153,7 @@ async def cors_dynamique(request: Request, appel_suivant):
     origine = (request.headers.get("origin") or "").rstrip("/").lower()
     if not origine or "settings" not in etat:
         return await appel_suivant(request)
-    des_cles = origine in _cles().origines()
+    des_cles = origine in _cles().origines() or origine in _cles_hub().origines()
     if not des_cles and origine not in {o.lower() for o in etat["settings"].cors_origines}:
         return await appel_suivant(request)
     entetes = {"Access-Control-Allow-Origin": origine, "Vary": "Origin", "Access-Control-Max-Age": "600",
@@ -175,13 +175,13 @@ async def journal_des_cles(request: Request, appel_suivant):
     reponse = await appel_suivant(request)
     cle = getattr(request.state, "cle", None)
     if cle:
-        _cles().noter(cle["id"], getattr(request.state, "ip", ""), request.method, request.url.path, reponse.status_code)
+        (_cles_hub() if getattr(request.state, "registre", "") == "hub" else _cles()).noter(cle["id"], getattr(request.state, "ip", ""), request.method, request.url.path, reponse.status_code)
     return reponse
 
 statistiques = st.Statistiques()
 _PAS_SUIVIS = (
     "/static", "/favicon.ico", "/v1/stats", "/v1/nas", "/v1/appairage", "/v1/tri/etat", "/v1/papiers", "/v1/maison/appareils",
-    "/tableau", "/tri", "/home", "/nova", "/v1/centre/photo", "/v1/maison/etat", "/v1/maison/flux", "/v1/maison/image", "/v1/maison/plan3d", "/v1/maison/camera", "/v1/cameras", "/v1/android", "/v1/automatisations", "/v1/plex", "/v1/ponts", "/docs", "/openapi.json", "/dev", "/v1/direct",
+    "/tableau", "/tri", "/home", "/nova", "/hub/api/f", "/hub/", "/v1/maison/etat", "/v1/maison/flux", "/v1/maison/image", "/v1/maison/plan3d", "/v1/maison/camera", "/v1/cameras", "/v1/android", "/v1/automatisations", "/v1/plex", "/v1/ponts", "/docs", "/openapi.json", "/dev", "/v1/direct",
 )
 
 
@@ -250,6 +250,14 @@ def depuis_la_maison(request: Request) -> bool:
 _garde = foyer_.Garde()
 
 
+def _jeton_faux(ip: str, request: Request) -> None:
+    if _garde.echec(ip):
+        pause = "" if foyer_.Garde.locale(ip) else " Cette adresse est bloquée 15 minutes."
+        _envoyer(veille_.Message(f"refus:{ip}", "🔒 Connexions refusées",
+                                 f"{foyer_.Garde.ESSAIS} jetons faux en quelques minutes depuis {ip} ({request.url.path}).{pause} "
+                                 "Si ce n'est pas un appareil à toi resté avec un ancien jeton ou une clé révoquée, change BETA_TOKEN.", niveau="attention"))
+
+
 def verifier_jeton(request: Request, identifiants: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> None:
     """Pas de jeton à la maison ; hors du réseau local, le BETA_TOKEN est obligatoire.
     5 jetons faux en 10 min depuis une adresse d'Internet : 15 min de pause et une alerte (à la maison : l'alerte seulement)."""
@@ -269,11 +277,7 @@ def verifier_jeton(request: Request, identifiants: HTTPAuthorizationCredentials 
                 raise HTTPException(status_code=403, detail=f"La clé « {cle['nom']} » est en lecture seule")
             request.state.cle = cle
             return
-        if _garde.echec(ip):
-            pause = "" if foyer_.Garde.locale(ip) else " Cette adresse est bloquée 15 minutes."
-            _envoyer(veille_.Message(f"refus:{ip}", "🔒 Connexions refusées",
-                                     f"{foyer_.Garde.ESSAIS} jetons faux en quelques minutes depuis {ip} ({request.url.path}).{pause} "
-                                     "Si ce n'est pas un appareil à toi resté avec un ancien jeton ou une clé révoquée, change BETA_TOKEN.", niveau="attention"))
+        _jeton_faux(ip, request)
         raise HTTPException(status_code=401, detail="Jeton invalide")
     if not depuis_la_maison(request):
         raise HTTPException(status_code=401, detail="Jeton requis hors du réseau de la maison")
@@ -3487,86 +3491,338 @@ async def resume_du_matin(voix: bool = False):
     return r | {"audio_wav_base64": await _voix(r["texte"]) if voix else None}
 
 
-# ---------------------------------------------------------------- centre de Bêta Nova : tout en un appel, et la page /nova/
+# ---------------------------------------------------------------- Bêta Hub : le quotidien (/hub/) et son API à part (/hub/api/…, clés hub_…)
 
-def _secret_photos() -> bytes:
-    if "secret_photos" not in etat:  # propre à ce démarrage : les adresses de photos meurent aussi au redémarrage
-        etat["secret_photos"] = secrets.token_bytes(32)
-    return etat["secret_photos"]
-
-
-def _voit_le_perso(request: Request) -> bool:
-    """Jeton principal ou maison : oui ; une clé : seulement avec le droit « perso »."""
-    cle = getattr(request.state, "cle", None)
-    return cle is None or "perso" in cle.get("droits", [])
+def _cles_hub() -> cles_.Cles:
+    if "cles_hub" not in etat:
+        etat["cles_hub"] = cles_.Cles(Path(etat["settings"].donnees) / "cles_hub.json", cles_.PREFIXE_HUB, cles_.DROITS_HUB)
+    return etat["cles_hub"]
 
 
-@app.get("/v1/centre", dependencies=[Depends(verifier_jeton)])
-async def centre(request: Request):
-    """Tout pour l'écran de Bêta Nova en un appel : la maison, et (droit « perso ») les photos d'Immich, les mails et l'agenda."""
+def _secret_hub() -> bytes:
+    if "secret_hub" not in etat:  # propre à ce démarrage : les adresses signées meurent aussi au redémarrage
+        etat["secret_hub"] = secrets.token_bytes(32)
+    return etat["secret_hub"]
+
+
+def _verifier_hub(request: Request, identifiants: HTTPAuthorizationCredentials | None, droit: str | None) -> dict | None:
+    """BETA_TOKEN ou la maison : tout ; une clé hub_… : ses droits. Une clé de Bêta Home (bh_…) n'ouvre pas le Hub."""
+    recu = identifiants.credentials if identifiants else ""
+    if not recu:
+        if not depuis_la_maison(request):
+            raise HTTPException(status_code=401, detail="Clé Bêta Hub requise hors du réseau de la maison")
+        return None
+    ip = foyer_.ip_client(request.client.host if request.client else "", request.headers)
+    attente = _garde.attente(ip)
+    if attente:
+        raise HTTPException(status_code=429, detail=f"Trop de clés fausses : réessaie dans {attente // 60 + 1} min",
+                            headers={"Retry-After": str(attente)})
+    if secrets.compare_digest(recu.encode(), etat["settings"].beta_token.encode()):
+        return None
+    cle = _cles_hub().resoudre(recu, ip)
+    if not cle:
+        _jeton_faux(ip, request)
+        raise HTTPException(status_code=401, detail="Clé Bêta Hub invalide (une clé bh_… de Bêta Home n'ouvre pas le Hub)")
+    request.state.cle, request.state.ip, request.state.registre = cle, ip, "hub"
+    if droit and droit not in cle["droits"]:
+        raise HTTPException(status_code=403, detail=f"La clé « {cle['nom']} » n'a pas le droit « {cles_.DROITS_HUB[droit]} »")
+    return cle
+
+
+def hub_cle(request: Request, identifiants: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> dict | None:
+    return _verifier_hub(request, identifiants, None)
+
+
+def hub_lecture(request: Request, identifiants: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> dict | None:
+    return _verifier_hub(request, identifiants, "lecture")
+
+
+def hub_fichiers(request: Request, identifiants: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> dict | None:
+    return _verifier_hub(request, identifiants, "fichiers")
+
+
+def hub_envoi(request: Request, identifiants: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> dict | None:
+    return _verifier_hub(request, identifiants, "envoi")
+
+
+def hub_maitre(request: Request, identifiants: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> None:
+    if _verifier_hub(request, identifiants, None):
+        raise HTTPException(status_code=403, detail="Une clé d'API ne peut pas gérer les clés")
+
+
+def _peut(cle: dict | None, droit: str) -> bool:
+    return cle is None or droit in cle["droits"]
+
+
+def _url(sorte: str, duree: int = hub_.DUREE_IMAGE, **params) -> str:
+    return hub_.signer(sorte, _secret_hub(), duree, **params)
+
+
+@app.get("/hub", include_in_schema=False)
+async def page_hub_sans_barre():
+    return RedirectResponse("/hub/")
+
+
+@app.get("/hub/", include_in_schema=False)
+async def page_hub():
+    return HTMLResponse((STATIQUE / "hub.html").read_text(encoding="utf-8"))
+
+
+@app.get("/nova", include_in_schema=False)
+@app.get("/nova/", include_in_schema=False)
+async def page_nova():  # ancien nom du centre
+    return RedirectResponse("/hub/")
+
+
+@app.get("/hub/api/moi", tags=["Bêta Hub"])
+async def hub_moi(cle: dict | None = Depends(hub_cle)):
+    """Test de connexion : nom et droits de la clé."""
+    if cle:
+        return {"nom": cle["nom"], "droits": cle["droits"], "type": "cle"}
+    return {"nom": "Bêta Hub", "droits": list(cles_.DROITS_HUB), "type": "maître"}
+
+
+async def _photos_hub() -> dict:
     s: cfg.Settings = etat["settings"]
-    cle = getattr(request.state, "cle", None)
-    perso = _voit_le_perso(request)
-    out: dict = {"perso": perso, "commandes": cle is None or "commandes" in cle.get("droits", []), "erreurs": []}
+    if not s.immich_cle:
+        return {"erreur": "Immich n'est pas relié (IMMICH_CLE)."}
+    souvenirs_, recentes = await asyncio.gather(quotidien_.souvenirs_immich(s.immich_url, s.immich_cle),
+                                                hub_.photos_recentes(s.immich_url, s.immich_cle, 18))
+    vus: set = set()
+    souv = []
+    for p in souvenirs_[:12]:
+        if p["id"] not in vus:
+            vus.add(p["id"])
+            souv.append({"id": p["id"], "legende": quotidien_.legende_souvenir(p["annees"]), "url": _url("photo", id=p["id"])})
+    return {"souvenirs": souv, "recentes": [{"id": i, "url": _url("photo", id=i), "miniature": _url("photo", id=i, t="thumbnail")}
+                                            for i in recentes if i not in vus]}
+
+
+@app.get("/hub/api/tout", tags=["Bêta Hub"])
+async def hub_tout(cle: dict | None = Depends(hub_lecture)):
+    """Le quotidien en un appel : la maison en bref, mails, agenda (7 jours), tâches, colis, notes, recettes, courses,
+    menu, papiers (Paperasse) et photos. Chaque partie peut être {"erreur": …} sans casser les autres."""
+    s: cfg.Settings = etat["settings"]
+    erreurs: list[str] = []
 
     async def maison_():
         try:
             r = await _resume(perso=False)
             return {"texte": r.get("texte", ""), "morceaux": r.get("morceaux", [])}
         except Exception as e:
-            log.warning("centre : résumé impossible (%s)", e)
-            out["erreurs"].append("Le résumé de la maison n'a pas pu être fait.")
+            log.warning("hub : résumé de la maison impossible (%s)", e)
+            erreurs.append("Le résumé de la maison n'a pas pu être fait.")
             return {"texte": "", "morceaux": []}
 
-    async def photos_():
-        if not s.immich_cle:
-            return {"erreur": "Immich n'est pas relié (IMMICH_CLE)."}
-        secret = _secret_photos()
-        souvenirs_, recentes = await asyncio.gather(quotidien_.souvenirs_immich(s.immich_url, s.immich_cle),
-                                                    centre_.photos_recentes(s.immich_url, s.immich_cle, 12))
-        vus: set = set()
-        souv = []
-        for p in souvenirs_[:12]:
-            if p["id"] not in vus:
-                vus.add(p["id"])
-                souv.append({"id": p["id"], "legende": quotidien_.legende_souvenir(p["annees"]), "url": centre_.signer(p["id"], secret)})
-        rec = [{"id": i, "url": centre_.signer(i, secret)} for i in recentes if i not in vus]
-        return {"souvenirs": souv, "recentes": rec}
-
-    if perso:
-        maison_r, photos_r, ma = await asyncio.gather(maison_(), photos_(), centre_.mails_et_agenda(s.beta_tool_url, s.beta_tool_jeton))
-        out.update(maison=maison_r, photos=photos_r, mails=ma["mails"], agenda=ma["agenda"])
-    else:
-        out["maison"] = await maison_()
-        out["refus"] = "Cette clé n'a pas le droit « perso » : ni mails, ni agenda, ni photos."
-    out["quand"] = datetime.now().strftime("%H:%M")
+    maison_r, photos_r, q = await asyncio.gather(maison_(), _photos_hub(), hub_.quotidien(s.beta_tool_url, s.beta_tool_jeton))
+    h = q["hub"]
+    out: dict = {"quand": datetime.now().strftime("%H:%M"), "droits": cle["droits"] if cle else list(cles_.DROITS_HUB), "maitre": cle is None, "erreurs": erreurs,
+                 "maison": maison_r, "mails": q["mails"], "agenda": q["agenda"], "photos": photos_r}
+    if "erreur" in h:
+        for k in ("taches", "colis", "notes", "recettes", "courses", "paperasse"):
+            out[k] = {"erreur": h["erreur"]}
+        out["menu"] = None
+        return out
+    out |= {"taches": h.get("taches", []), "colis": h.get("colis", []), "notes": h.get("notes", []), "courses": h.get("courses", []),
+            "menu": h.get("menu"),
+            "recettes": [r | {"image": _url("recette", id=r["id"]) if r.get("image") else ""} for r in h.get("recettes", [])]}
+    papiers = h.get("paperasse")
+    if papiers is not None:
+        voir = _peut(cle, "fichiers")
+        for liste in ("echeances", "recents"):
+            papiers[liste] = [d | {"url": _url("papier", id=d["id"]) if voir else ""} for d in papiers.get(liste, [])]
+    out["paperasse"] = papiers
     return out
 
 
-@app.get("/v1/centre/photo/{ident}", include_in_schema=False)
-async def centre_photo(ident: str, e: int = 0, s: str = ""):
-    """Une photo montrée par le centre : adresse signée, valable une heure (une balise <img> ne peut pas envoyer de jeton)."""
-    reglages: cfg.Settings = etat["settings"]
-    if not centre_.signature_valide(ident, e, s, _secret_photos()):
-        raise HTTPException(status_code=403, detail="Adresse de photo expirée ou fausse : recharge le centre")
+@app.get("/hub/api/medias", tags=["Bêta Hub"])
+async def hub_medias(cle: dict | None = Depends(hub_lecture)):
+    """Vidéos (téléchargées sur le NAS, avec leur vignette), musique du NAS, radios, Plex et photos. Les adresses de
+    lecture sont signées : on peut les mettre telles quelles dans <video>, <audio> ou <img> (valables 12 h)."""
+    s: cfg.Settings = etat["settings"]
+
+    async def nas_():
+        try:
+            return await hub_.lire_tool(s.beta_tool_url, s.beta_tool_jeton, "/api/v1/medias")
+        except (ValueError, LookupError, httpx.HTTPError) as e:
+            return {"erreur": str(e) if isinstance(e, ValueError) else "Bêta Tool ne répond pas."}
+
+    nas_r, plex_r, photos_r = await asyncio.gather(nas_(), _plex().apercu(), _photos_hub())
+    if "erreur" not in nas_r:
+        d = hub_.DUREE_MEDIA
+        nas_r["videos"] = [v | {"url": _url("media", d, r=v["racine"], p=v["chemin"]),
+                                "vignette": _url("media", d, r=v["racine"], p=v["vignette"]) if v.get("vignette") else ""} for v in nas_r["videos"]]
+        nas_r["musique"] = [m | {"url": _url("media", d, r=m["racine"], p=m["chemin"])} for m in nas_r["musique"]]
+    for liste in ("en_cours", "reprendre", "ajouts"):
+        for m in plex_r.get(liste, []):
+            m["image"] = _url("plex", c=m["image"]) if str(m.get("image", "")).startswith("/library/") else ""
+    return {"videos": nas_r.get("videos", []), "musique": nas_r.get("musique", []), "erreur_nas": nas_r.get("erreur", ""),
+            "radios": maison.RADIOS, "plex": plex_r, "photos": photos_r}
+
+
+@app.get("/hub/api/notes/{ident}", tags=["Bêta Hub"], dependencies=[Depends(hub_lecture)])
+async def hub_note(ident: str):
+    return await _tool_hub(f"/api/v1/notes/{re.sub(r'[^0-9a-f]', '', ident)}")
+
+
+@app.get("/hub/api/recettes/{ident}", tags=["Bêta Hub"], dependencies=[Depends(hub_lecture)])
+async def hub_recette(ident: str):
+    r = await _tool_hub("/api/v1/recettes/" + re.sub(r"[^\w-]", "", ident))
+    return r | {"image": _url("recette", id=r["id"]) if r.get("image") else ""}
+
+
+async def _tool_hub(chemin: str, params: dict | None = None):
+    s: cfg.Settings = etat["settings"]
     try:
-        async with httpx.AsyncClient(timeout=20) as client:
-            r = await client.get(f"{reglages.immich_url}/api/assets/{ident}/thumbnail", params={"size": "preview"},
-                                 headers={"x-api-key": reglages.immich_cle})
-            r.raise_for_status()
-    except httpx.HTTPError as err:
-        raise HTTPException(status_code=502, detail="Immich ne répond pas") from err
-    return Response(r.content, media_type=r.headers.get("content-type", "image/jpeg"), headers={"Cache-Control": "private, max-age=3600"})
+        return await hub_.lire_tool(s.beta_tool_url, s.beta_tool_jeton, chemin, params)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ValueError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=502, detail="Bêta Tool ne répond pas") from e
 
 
-@app.get("/nova", include_in_schema=False)
-async def page_nova_sans_barre():
-    return RedirectResponse("/nova/")
+@app.get("/hub/api/fichiers/racines", tags=["Bêta Hub"], dependencies=[Depends(hub_fichiers)])
+async def hub_racines():
+    """Les dossiers du NAS visibles (ceux de l'explorateur de Bêta Tool, pour le compte de BETA_TOOL_JETON)."""
+    return {"racines": await _tool_hub("/api/v1/fichiers/racines")}
 
 
-@app.get("/nova/", include_in_schema=False)
-async def page_nova():
-    return HTMLResponse((STATIQUE / "nova.html").read_text(encoding="utf-8"))
+@app.get("/hub/api/fichiers", tags=["Bêta Hub"], dependencies=[Depends(hub_fichiers)])
+async def hub_fichiers_liste(racine: str, chemin: str = ""):
+    """Le contenu d'un dossier ; chaque fichier a son adresse (ouvrir, télécharger, miniature) valable 12 h."""
+    d = await _tool_hub("/api/v1/fichiers", {"root": racine, "path": chemin})
+    duree = hub_.DUREE_MEDIA
+    entrees = []
+    for e in d.get("entries", []):
+        x = {"nom": e["name"], "chemin": e["path"], "dossier": e["dir"], "taille": e.get("size"), "date": e.get("mtime"), "genre": e.get("kind"),
+             "nombre": e.get("count")}
+        if not e["dir"]:
+            x["url"] = _url("fichier", duree, r=racine, p=e["path"])
+            x["telecharger"] = _url("fichier", duree, r=racine, p=e["path"], dl="1")
+            if e.get("kind") in ("image", "video", "pdf"):
+                x["miniature"] = _url("miniature", duree, r=racine, p=e["path"])
+        entrees.append(x)
+    return {"racine": racine, "chemin": d.get("path", chemin), "entrees": entrees}
+
+
+async def _poster_tool(chemin: str, data: dict, fichiers: list[UploadFile]) -> dict:
+    s: cfg.Settings = etat["settings"]
+    if not s.beta_tool_jeton:
+        raise HTTPException(status_code=503, detail="Bêta Tool n'est pas relié (BETA_TOOL_JETON)")
+    try:
+        async with hub_.client_tool(s.beta_tool_url, s.beta_tool_jeton, timeout=600) as client:
+            r = await client.post(chemin, data=data, files=[("file", (f.filename or "fichier", f.file, f.content_type or "application/octet-stream"))
+                                                             for f in fichiers])
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=502, detail="Bêta Tool ne répond pas") from e
+    d = r.json() if r.content else {}
+    if r.status_code >= 400:
+        raise HTTPException(status_code=r.status_code if r.status_code < 500 else 502,
+                            detail=d.get("error") or f"Bêta Tool a refusé ({r.status_code})")
+    return d
+
+
+@app.post("/hub/api/fichiers", tags=["Bêta Hub"], dependencies=[Depends(hub_envoi)])
+async def hub_envoyer(racine: str = Form(...), chemin: str = Form(""), fichier: list[UploadFile] = File(...)):
+    """Envoyer un ou plusieurs fichiers dans un dossier du NAS."""
+    return await _poster_tool("/api/v1/fichiers", {"root": racine, "path": chemin}, fichier)
+
+
+@app.post("/hub/api/scan", tags=["Bêta Hub"], dependencies=[Depends(hub_envoi)])
+async def hub_scan(fichier: UploadFile = File(...)):
+    """Photo ou PDF d'un papier → Paperasse : lu, reconnu et rangé (une notification dit où)."""
+    d = await _poster_tool("/api/v1/paperasse/scan", {}, [fichier])
+    return {"message": d.get("speech") or "Envoyé à Paperasse."}
+
+
+@app.post("/hub/api/photos", tags=["Bêta Hub"], dependencies=[Depends(hub_envoi)])
+async def hub_photo(fichier: UploadFile = File(...)):
+    """Une photo ou une vidéo du téléphone → Immich."""
+    s: cfg.Settings = etat["settings"]
+    try:
+        r = await hub_.envoyer_immich(s.immich_url, s.immich_cle, fichier.filename or "photo.jpg", await fichier.read(), fichier.content_type or "")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=502, detail="Immich ne répond pas") from e
+    return r | {"message": "Déjà dans Immich." if r["doublon"] else "Photo envoyée dans Immich ✓"}
+
+
+@app.get("/hub/api/f", include_in_schema=False)
+async def hub_ressource(request: Request):
+    """Une photo, une vignette, une vidéo, une musique ou un fichier montré par le Hub : adresse signée, sans clé
+    (une balise <img>/<video> ne peut pas en envoyer). La lecture en continu et l'avance rapide passent (Range)."""
+    s: cfg.Settings = etat["settings"]
+    p = hub_.verifier(dict(request.query_params), _secret_hub())
+    if not p:
+        raise HTTPException(status_code=403, detail="Adresse expirée ou fausse : recharge le Hub")
+    try:
+        url, params, service = hub_.cible(p, s.beta_tool_url, s.immich_url)
+    except (ValueError, KeyError) as e:
+        raise HTTPException(status_code=403, detail="Adresse fausse") from e
+    if service == "plex":
+        try:
+            contenu, type_ = await _plex().image(url)
+        except (plex_.PlexIndisponible, httpx.HTTPError) as e:
+            raise HTTPException(status_code=404, detail="Image indisponible") from e
+        return Response(contenu, media_type=type_, headers={"Cache-Control": "private, max-age=86400"})
+    entetes = {"x-api-key": s.immich_cle} if service == "immich" else {"Authorization": f"Bearer {s.beta_tool_jeton}"}
+    if request.headers.get("range"):
+        entetes["Range"] = request.headers["range"]
+    client = httpx.AsyncClient(timeout=httpx.Timeout(30, read=None))
+    try:
+        r = await client.send(client.build_request("GET", url, params=params, headers=entetes), stream=True)
+    except httpx.HTTPError as e:
+        await client.aclose()
+        raise HTTPException(status_code=502, detail="Le NAS ne répond pas") from e
+    if r.status_code >= 400:
+        await r.aclose()
+        await client.aclose()
+        raise HTTPException(status_code=404 if r.status_code < 500 else 502, detail="Introuvable")
+    passe = {k: r.headers[k] for k in ("content-type", "content-length", "content-encoding", "content-range", "accept-ranges", "content-disposition", "last-modified")
+             if k in r.headers}
+    passe["Cache-Control"] = "private, max-age=3600"
+
+    async def corps():
+        try:
+            async for morceau in r.aiter_raw():
+                yield morceau
+        finally:
+            await r.aclose()
+            await client.aclose()
+
+    return StreamingResponse(corps(), status_code=r.status_code, headers=passe)
+
+
+@app.get("/hub/api/cles", tags=["Bêta Hub"], dependencies=[Depends(hub_maitre)])
+async def hub_cles(request: Request):
+    k = _cles_hub()
+    return {"cles": [cles_.Cles.publique(c) | k.resume(c["id"]) for c in k.cles], "droits": cles_.DROITS_HUB,
+            "adresse": str(request.base_url).rstrip("/"), "journal": k.journal_de(None, 30)}
+
+
+@app.get("/hub/api/cles/{ident}/journal", tags=["Bêta Hub"], dependencies=[Depends(hub_maitre)])
+async def hub_cles_journal(ident: str, nombre: int = 100):
+    return {"appels": _cles_hub().journal_de(ident, max(1, min(300, nombre)))}
+
+
+@app.post("/hub/api/cles", tags=["Bêta Hub"], dependencies=[Depends(hub_maitre)])
+async def hub_cles_creer(n: NouvelleCle):
+    try:
+        cle, info = _cles_hub().creer(n.nom, n.droits, n.origines, max(0, min(3650, n.jours)))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    log.info("Clé Bêta Hub créée : %s (%s)", info["nom"], ", ".join(info["droits"]))
+    return {"cle": cle, **info}
+
+
+@app.delete("/hub/api/cles/{ident}", tags=["Bêta Hub"], dependencies=[Depends(hub_maitre)])
+async def hub_cles_revoquer(ident: str):
+    if not _cles_hub().revoquer(ident):
+        raise HTTPException(status_code=404, detail="Clé inconnue")
+    return {"ok": True}
 
 
 def _fr(x: float, n: int = 1) -> str:
