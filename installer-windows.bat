@@ -70,7 +70,7 @@ rem ---------------------------------------------------------------- 3. installa
 echo.
 echo   [3/3] Installation (le mot de passe demande ensuite est celui de sudo, ton mot de passe du NAS)
 echo.
-ssh -t %CIBLE% "set -e; mkdir -p '%DOSSIER%'; cd '%DOSSIER%'; if [ -e BetaNova ] && [ ! -f BetaNova/installer.sh ]; then echo 'Le dossier BetaNova existe mais ne contient pas Beta : je ne touche a rien.'; exit 1; fi; rm -rf BetaNova.nouveau; mkdir BetaNova.nouveau; tar -xzf /tmp/BetaNova.tar.gz -C BetaNova.nouveau --strip-components=1; rm -f /tmp/BetaNova.tar.gz; rm -rf BetaNova; mv BetaNova.nouveau BetaNova; cd BetaNova; if [ -f ../beta/beta-nas/.env ]; then echo 'Mise a jour : tes reglages sont conserves.'; sudo bash installer.sh --auto; else sudo bash installer.sh; fi"
+ssh -t %CIBLE% "set -e; mkdir -p '%DOSSIER%'; cd '%DOSSIER%'; if [ -e BetaNova ] && [ ! -f BetaNova/installer.sh ]; then A=BetaNova.ancien-$(date +%%Y%%m%%d-%%H%%M%%S); mv BetaNova \"$A\"; echo \"Le dossier BetaNova ne venait pas de l'installateur : je l'ai mis de cote dans $A (rien n'est supprime).\"; fi; rm -rf BetaNova.nouveau; mkdir BetaNova.nouveau; tar -xzf /tmp/BetaNova.tar.gz -C BetaNova.nouveau --strip-components=1; rm -f /tmp/BetaNova.tar.gz; rm -rf BetaNova; mv BetaNova.nouveau BetaNova; cd BetaNova; if [ -f ../beta/beta-nas/.env ]; then echo 'Mise a jour : tes reglages sont conserves.'; sudo bash installer.sh --auto; else sudo bash installer.sh; fi"
 if errorlevel 1 goto erreur_installation
 
 echo.
