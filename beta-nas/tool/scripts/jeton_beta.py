@@ -1,7 +1,8 @@
-"""Crée le jeton qui relie Bêta à Bêta Tool (résumé du matin, courses, agenda, colis à la voix).
+"""Crée le jeton qui relie Bêta à Bêta Tool (résumé du matin, courses, agenda, colis à la voix, et Bêta Hub).
 
 Lancé par l'installateur de Bêta : docker exec beta-tool python scripts/jeton_beta.py [prénom]
-Le jeton (droits « Commandes vocales et widget » et « Extension » : fichiers et vidéos envoyés par le bot Discord) est écrit sur la sortie ; seule son empreinte est
+Le jeton (droits « Commandes vocales et widget », « Extension » : fichiers et vidéos envoyés par le bot Discord, et ceux de
+Bêta Hub : mails, agenda, notes, recettes, colis, médias, fichiers) est écrit sur la sortie ; seule son empreinte est
 gardée dans Bêta Tool. Il appartient au compte dont le nom est le prénom donné (sinon le premier administrateur).
 Un ancien jeton « Bêta (installateur) » du même compte est révoqué. Visible et révocable dans Réglages → API.
 """
@@ -18,6 +19,7 @@ import auth  # noqa: E402
 import store  # noqa: E402
 
 NOM = "Bêta (installateur)"
+SCOPES = ["assistant:use", "extension:use", "mails:read", "agenda:read", "hub:read", "fichiers:read", "fichiers:write"]
 
 
 def proprietaire(prenom: str) -> str:
@@ -33,7 +35,7 @@ def proprietaire(prenom: str) -> str:
 def main() -> int:
     user = proprietaire(sys.argv[1] if len(sys.argv) > 1 else "")
     jeton = "bt_" + secrets.token_urlsafe(32)
-    entree = {"id": secrets.token_hex(6), "user": user, "name": NOM, "scopes": ["assistant:use", "extension:use"], "hash": api._hash(jeton),
+    entree = {"id": secrets.token_hex(6), "user": user, "name": NOM, "scopes": SCOPES, "hash": api._hash(jeton),
               "prefix": jeton[:7] + "…", "created": time.time(), "expires": None, "used": 0}
 
     def remplacer(d):

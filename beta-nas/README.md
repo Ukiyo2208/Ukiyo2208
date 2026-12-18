@@ -956,8 +956,9 @@ Une page, pensée pour le téléphone comme pour l'ordinateur, qui rassemble ce 
 | 📁 **Fichiers** | l'explorateur du NAS (mêmes dossiers et mêmes règles que dans Bêta Tool), ouvrir, télécharger, **envoyer ici**, **scanner un papier** (→ Paperasse) |
 | 🗝️ **Clés** | les clés de l'API du Hub (seulement depuis la maison ou avec le BETA_TOKEN) |
 
-**Réglages** : Bêta Hub lit Bêta Tool avec `BETA_TOOL_JETON` (dans `.env`) et Immich avec `IMMICH_CLE`. Le jeton de Bêta Tool
-(Bêta Tool › Réglages › API) a besoin des droits :
+**Réglages** : Bêta Hub lit Bêta Tool avec `BETA_TOOL_JETON` (dans `.env`) et Immich avec `IMMICH_CLE`. **L'installateur
+crée ce jeton tout seul** (« Bêta (installateur) » dans Bêta Tool › Réglages › API) avec tous les droits utiles, et le refait
+à la mise à jour si l'ancien n'avait pas ceux du Hub. Fait à la main, il a besoin des droits :
 - « Lire les mails » (`mails:read`) et « Lire l'agenda » (`agenda:read`) ;
 - « Bêta Hub : notes, recettes… » (`hub:read`) ;
 - « Bêta Hub : parcourir et ouvrir les fichiers » (`fichiers:read`) et « envoyer des fichiers » (`fichiers:write`) ;

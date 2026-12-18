@@ -456,13 +456,14 @@ if ! env_lire "$ENV_BETA" NOTIFICATIONS | grep -q "ha:" && [ -n "$(env_lire "$EN
 fi
 [ -n "$(env_lire "$ENV_BETA" NOTIFICATIONS)" ] && ok "Alertes envoyées vers : $(env_lire "$ENV_BETA" NOTIFICATIONS \
   | sed -E 's#https?://[^ ]*#(webhook)#g; s#freemobile:[^ @]*#SMS Free Mobile#g; s#sms:[^ @]*#SMS Android#g; s#ha:mobile_app_##g; s# #, #g')"
-if [ -z "$(env_lire "$ENV_BETA" BETA_TOOL_JETON)" ] || [ "$(env_lire "$ENV_BETA" BETA_TOOL_JETON_DROITS)" != "assistant,extension" ]; then
-  # Jeton « Commandes vocales et widget » + « Extension » créé dans Bêta Tool (visible et révocable dans Réglages → API)
+if [ -z "$(env_lire "$ENV_BETA" BETA_TOOL_JETON)" ] || [ "$(env_lire "$ENV_BETA" BETA_TOOL_JETON_DROITS)" != "assistant,extension,hub" ]; then
+  # Jeton « Commandes vocales et widget » + « Extension » + droits de Bêta Hub (mails, agenda, notes, recettes, colis,
+  # médias, fichiers) créé dans Bêta Tool (visible et révocable dans Réglages → API). Ancien jeton : remplacé.
   attendre "Bêta Tool" 300 docker exec beta-tool python -c "import api" >/dev/null 2>&1 || true
   JETON_TOOL=$(docker exec beta-tool python scripts/jeton_beta.py "$PRENOM" 2>/dev/null | tail -n1 || true)
   if [ "${JETON_TOOL#bt_}" != "$JETON_TOOL" ]; then
-    env_ecrire "$ENV_BETA" BETA_TOOL_JETON "$JETON_TOOL"; env_ecrire "$ENV_BETA" BETA_TOOL_JETON_DROITS "assistant,extension"; REDEMARRER=1
-    ok "Bêta relié à Bêta Tool (résumé du matin, courses, agenda et colis à la voix)"
+    env_ecrire "$ENV_BETA" BETA_TOOL_JETON "$JETON_TOOL"; env_ecrire "$ENV_BETA" BETA_TOOL_JETON_DROITS "assistant,extension,hub"; REDEMARRER=1
+    ok "Bêta relié à Bêta Tool (résumé du matin, courses, agenda et colis à la voix, et Bêta Hub)"
   else
     avertir "Bêta Tool pas encore prêt : relance l'installateur plus tard pour relier Bêta et Bêta Tool"
   fi
