@@ -274,6 +274,8 @@ services:
       - ./data/carte/tuiles:/cartes:ro # carte de France (france.pmtiles, si présent)
     environment:
       - TZ=${TZ:-Europe/Paris}
+      - BETA_TOOL_URL=http://beta-tool:8080 # mails et agendas ajoutés dans Bêta Hub, lus par l'API de Bêta Tool
+      - BETA_TOOL_JETON=${BETA_TOOL_JETON_PONT:-} # jeton en lecture seule créé par l'installateur
     depends_on:
       - betanova-tailscale
     restart: unless-stopped

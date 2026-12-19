@@ -33,7 +33,11 @@ def proprietaire(prenom: str) -> str:
 
 
 def main() -> int:
-    user = proprietaire(sys.argv[1] if len(sys.argv) > 1 else "")
+    global NOM, SCOPES
+    args = [a for a in sys.argv[1:] if a != "--pont"]
+    if "--pont" in sys.argv:  # pont Betanova Mobile : lire les mails et l'agenda de Bêta Hub, rien d'autre
+        NOM, SCOPES = "Betanova Mobile (pont, lecture seule)", ["mails:read", "agenda:read"]
+    user = proprietaire(args[0] if args else "")
     jeton = "bt_" + secrets.token_urlsafe(32)
     entree = {"id": secrets.token_hex(6), "user": user, "name": NOM, "scopes": SCOPES, "hash": api._hash(jeton),
               "prefix": jeton[:7] + "…", "created": time.time(), "expires": None, "used": 0}

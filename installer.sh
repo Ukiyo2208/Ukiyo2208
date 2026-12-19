@@ -496,6 +496,14 @@ if [ -z "$(env_lire "$ENV_BETA" BETA_TOOL_JETON)" ] || [ "$(env_lire "$ENV_BETA"
 else
   ok "Bêta est relié à Bêta Tool"
 fi
+if a_profil pont && [ -z "$(env_lire "$ENV_BETA" BETA_TOOL_JETON_PONT)" ]; then
+  # le mobile lit les boîtes mail et agendas ajoutés dans Bêta Hub (jeton en lecture seule : mails et agenda)
+  JETON_PONT_TOOL=$(docker exec beta-tool python scripts/jeton_beta.py --pont "$PRENOM" 2>/dev/null | tail -n1 || true)
+  if [ "${JETON_PONT_TOOL#bt_}" != "$JETON_PONT_TOOL" ]; then
+    env_ecrire "$ENV_BETA" BETA_TOOL_JETON_PONT "$JETON_PONT_TOOL"; REDEMARRER=1
+    ok "Betanova Mobile lit les mails et l'agenda de Bêta Hub"
+  fi
+fi
 if [ "$REDEMARRER" = 1 ]; then
   "${DC[@]}" up -d >/dev/null 2>&1  # relit .env (jetons, destinations) ; les profils actifs seulement
   if [ -n "$(env_lire "$ENV_BETA" NOTIFICATIONS)" ] \

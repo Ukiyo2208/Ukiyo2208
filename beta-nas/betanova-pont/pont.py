@@ -58,6 +58,10 @@ def load_config():
     cfg.setdefault('calendars', [])
     cfg.setdefault('mailboxes', [])
     cfg.setdefault('port', 8790)
+    # exemples laissés tels quels dans config.json (ton-adresse@…, xxxx-xxxx…) : ignorés plutôt qu'affichés en erreur
+    exemple = lambda x: re.search(r'ton-adresse|xxxx-xxxx|…', json.dumps(x, ensure_ascii=False))
+    cfg['calendars'] = [c for c in cfg['calendars'] if not exemple(c)]
+    cfg['mailboxes'] = [b for b in cfg['mailboxes'] if not exemple(b)]
     cfg.setdefault('files_root', '')
     cfg.setdefault('max_upload_mb', 200)
     cfg.setdefault('immich', {})
@@ -521,6 +525,104 @@ def iphone_evenements(start, end):
     return out, alerte
 
 
+# ---------------------------------------------------------------- comptes de Bêta Hub (Bêta Tool)
+# Les boîtes mail et agendas ajoutés dans Bêta Hub (iCloud, Gmail, Outlook, pro, CalDAV, .ics…) sont lus par l'API
+# de Bêta Tool avec un jeton en lecture seule (mails:read, agenda:read) créé par l'installateur : rien à remplir deux fois.
+
+def tool_conf():
+    url = (os.environ.get('BETA_TOOL_URL') or (CFG.get('beta_tool') or {}).get('url') or '').rstrip('/')
+    jeton = os.environ.get('BETA_TOOL_JETON') or (CFG.get('beta_tool') or {}).get('token') or ''
+    return (url, jeton) if url and jeton.startswith('bt_') else (None, None)
+
+
+def tool_get(path, **params):
+    url, jeton = tool_conf()
+    q = ('?' + urllib.parse.urlencode(params)) if params else ''
+    req = urllib.request.Request(url + path + q, headers={'Authorization': 'Bearer ' + jeton, 'User-Agent': 'Betanova-pont/' + VERSION})
+    try:
+        with urllib.request.urlopen(req, timeout=25) as r:
+            return json.loads(r.read() or b'null')
+    except urllib.error.HTTPError as e:
+        try:
+            msg = json.loads(e.read() or b'{}').get('error')
+        except ValueError:
+            msg = None
+        raise RuntimeError(msg or f'Bêta Tool : erreur {e.code}') from None
+    except (urllib.error.URLError, OSError) as e:
+        raise RuntimeError(f'Bêta Tool injoignable ({e.__class__.__name__})') from None
+
+
+def _local(v):
+    """Date de Bêta Tool (heure locale sans fuseau, ou avec) → ISO avec le fuseau du pont."""
+    d = datetime.fromisoformat(str(v).replace('Z', '+00:00'))
+    return (d if d.tzinfo else d.replace(tzinfo=TZ)).astimezone(TZ)
+
+
+def tool_agenda(start, end):
+    cals = {c['id']: c for c in tool_get('/api/v1/calendars') or []}
+    evs = tool_get('/api/v1/events', start=start.date().isoformat(), end=(end + timedelta(days=1)).date().isoformat()) or []
+    out = []
+    for e in evs:
+        c = cals.get(e.get('cal')) or {}
+        if c.get('provider') == 'iphone':  # déjà lu dans le fichier du raccourci
+            continue
+        try:
+            st, en = _local(e['start']), _local(e.get('end') or e['start'])
+        except (KeyError, ValueError):
+            continue
+        if en < start or st > end:
+            continue
+        out.append({'cal': c.get('name') or 'Bêta Hub', 'color': e.get('color') or c.get('color') or '#8b5cf6', 'title': e.get('title') or '(sans titre)',
+                    'location': e.get('location') or '', 'allDay': bool(e.get('allday')), 'start': st.isoformat(), 'end': en.isoformat()})
+    return out
+
+
+def _qui(v):
+    v = (v or [{}])[0] if isinstance(v, list) else (v or {})
+    return (v.get('name') or v.get('email') or '', v.get('email') or '') if isinstance(v, dict) else (str(v), '')
+
+
+def _date_mail(v):
+    try:
+        if isinstance(v, (int, float)):
+            return datetime.fromtimestamp(v, TZ).isoformat() if v else ''
+        return _local(v).isoformat()
+    except (ValueError, OSError):
+        return ''
+
+
+def tool_comptes_mail():
+    return {a['label'] or a.get('email') or a['id']: a['id'] for a in tool_get('/api/v1/mail/accounts') or []}
+
+
+def tool_mails(limit):
+    out, errors = [], []
+    for label, acc in tool_comptes_mail().items():
+        try:
+            d = tool_get('/api/v1/mail/messages', account=acc, limit=min(limit, 50))
+        except RuntimeError as e:
+            errors.append(f'{label} : {e}')
+            continue
+        for m in d.get('messages', []):
+            nom, adr = _qui(m.get('from'))
+            out.append({'box': label, 'uid': str(m.get('uid') or m.get('id') or ''), 'from': nom, 'fromAddr': adr,
+                        'subject': m.get('subject') or '(sans objet)', 'date': _date_mail(m.get('date')),
+                        'unread': not m.get('seen', m.get('isRead', True)), 'snippet': (m.get('preview') or m.get('snippet') or '')[:180]})
+    return out, errors
+
+
+def tool_mail_detail(box, uid):
+    acc = tool_comptes_mail().get(box)
+    if not acc or not re.fullmatch(r'\d+', uid or ''):
+        raise KeyError('message introuvable')
+    m = tool_get(f'/api/v1/mail/messages/{urllib.parse.quote(acc)}/{uid}')  # jamais marqué comme lu
+    nom, adr = _qui(m.get('from'))
+    to = ', '.join(x.get('email', '') for x in m.get('to') or [] if isinstance(x, dict))
+    atts = [a.get('name') or a.get('filename') for a in m.get('attachments') or [] if isinstance(a, dict) and (a.get('name') or a.get('filename'))]
+    return {'box': box, 'uid': uid, 'from': nom, 'fromAddr': adr, 'to': to, 'subject': m.get('subject') or '(sans objet)',
+            'date': _date_mail(m.get('date')), 'text': (m.get('text') or '')[:60000], 'attachments': atts}
+
+
 def agenda(days):
     now = datetime.now(TZ)
     start = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -533,6 +635,12 @@ def agenda(days):
         except Exception as e:
             log('Agenda', c.get('name'), e)
             errors.append(f"{c.get('name', 'Agenda')} : {e}")
+    if tool_conf()[0]:
+        try:
+            events += CACHE.get(('cal-hub', days), 300, lambda: tool_agenda(start, end))
+        except Exception as e:
+            log('Agenda Bêta Hub', e)
+            errors.append(f'Bêta Hub : {e}')
     evs, alerte = iphone_evenements(start, end)
     events += evs
     if alerte:
@@ -648,12 +756,22 @@ def mails(limit):
         except Exception as e:
             log('Mails', b.get('name'), e)
             errors.append(f"{b.get('name', 'Boîte')} : {e}")
+    if tool_conf()[0]:
+        try:
+            hub, errs = CACHE.get(('mail-hub', limit), 120, lambda: tool_mails(limit))
+            allm += hub
+            errors += errs
+        except Exception as e:
+            log('Mails Bêta Hub', e)
+            errors.append(f'Bêta Hub : {e}')
     allm.sort(key=lambda m: m['date'], reverse=True)
     return {'mails': allm, 'errors': errors, 'at': datetime.now(TZ).isoformat()}
 
 
 def mail_detail(box, uid):
     b = next((x for x in CFG['mailboxes'] if x['name'] == box), None)
+    if not b and tool_conf()[0]:
+        return tool_mail_detail(box, uid)
     if not b or not re.fullmatch(r'\d+', uid or ''):
         raise KeyError('message introuvable')
     M = imap_open(b)
@@ -1674,7 +1792,7 @@ def main():
     if CFG.get('irve'):
         threading.Thread(target=IRVE.loop, daemon=True).start()
     srv = ThreadingHTTPServer(('0.0.0.0', int(CFG['port'])), Handler)
-    log(f"Pont Betanova {VERSION} prêt sur le port {CFG['port']} · agendas : {len(CFG['calendars'])} · boîtes mail : {len(CFG['mailboxes'])}")
+    log(f"Pont Betanova {VERSION} prêt sur le port {CFG['port']} · agendas : {len(CFG['calendars'])} · boîtes mail : {len(CFG['mailboxes'])} · comptes de Bêta Hub : {'oui' if tool_conf()[0] else 'non'}")
     srv.serve_forever()
 
 
