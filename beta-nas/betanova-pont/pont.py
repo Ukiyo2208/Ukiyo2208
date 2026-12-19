@@ -1261,6 +1261,19 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def refuse(self, code, obj):
+        """Refuse un envoi sans l'avoir lu : on lit (et jette) le corps d'abord, sinon le téléphone voit une connexion
+        coupée (« NAS injoignable ») au lieu du message. Au-delà de 256 Mo, on coupe."""
+        reste = 0 if getattr(self, 'corps_lu', True) else int(self.headers.get('Content-Length') or 0)
+        if reste <= 256 * 1024 * 1024:
+            while reste > 0:
+                bloc = self.rfile.read(min(reste, 1024 * 1024))
+                if not bloc:
+                    break
+                reste -= len(bloc)
+        self.close_connection = True
+        return self.reply(code, obj)
+
     def do_OPTIONS(self):
         self.send_response(204)
         self.cors()
@@ -1464,12 +1477,13 @@ class Handler(BaseHTTPRequestHandler):
             pass  # le lecteur a coupé (morceau suivant, avance rapide) : normal
 
     def do_POST(self):
+        self.corps_lu = False
         u = urllib.parse.urlsplit(self.path)
         q = dict(urllib.parse.parse_qsl(u.query))
         tok = self.headers.get('Authorization', '').removeprefix('Bearer ').strip()
         if not hmac.compare_digest(tok.encode(), CFG['token'].encode()):
             time.sleep(0.5)
-            return self.reply(401, {'error': 'jeton invalide'})
+            return self.refuse(401, {'error': 'jeton invalide'})
         try:
             if u.path == '/api/mkdir':
                 root, parent = safe_path(q.get('path', ''))
@@ -1482,20 +1496,22 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == '/api/route':
                 length = int(self.headers.get('Content-Length') or 0)
                 if length > 200000:
-                    return self.reply(413, {'error': 'demande trop grosse'})
+                    return self.refuse(413, {'error': 'demande trop grosse'})
+                self.corps_lu = True
                 return self.reply(200, route(json.loads(self.rfile.read(length) or b'{}')))
             if u.path == '/api/notes':
                 length = int(self.headers.get('Content-Length') or 0)
                 if length > 5 * 1024 * 1024:
-                    return self.reply(413, {'error': 'trop de notes'})
+                    return self.refuse(413, {'error': 'trop de notes'})
+                self.corps_lu = True
                 body = json.loads(self.rfile.read(length) or b'{}')
                 return self.reply(200, notes_merge(body.get('items') or []))
             if u.path == '/api/save':
                 length = int(self.headers.get('Content-Length') or 0)
                 if length <= 0:
-                    return self.reply(400, {'error': 'fichier vide'})
+                    return self.refuse(400, {'error': 'fichier vide'})
                 if length > CFG['max_upload_mb'] * 1024 * 1024:
-                    return self.reply(413, {'error': 'fichier trop gros'})
+                    return self.refuse(413, {'error': 'fichier trop gros'})
                 root, folder = safe_path(q.get('path', ''))
                 if not os.path.isdir(folder):
                     if os.path.exists(folder) or q.get('create') != '1':
@@ -1506,6 +1522,7 @@ class Handler(BaseHTTPRequestHandler):
                 target = unique(target)
                 tmp = target + '.part'
                 left = length
+                self.corps_lu = True
                 with open(tmp, 'wb') as f:
                     while left > 0:
                         chunk = self.rfile.read(min(left, 256 * 1024))
@@ -1519,14 +1536,14 @@ class Handler(BaseHTTPRequestHandler):
                 os.replace(tmp, target)
                 log('Fichier enregistré :', rel_of(root, target))
                 return self.reply(200, {'path': rel_of(root, target), 'name': os.path.basename(target), 'size': length})
-            return self.reply(404, {'error': 'adresse inconnue'})
+            return self.refuse(404, {'error': 'adresse inconnue'})
         except PermissionError as e:
-            return self.reply(403, {'error': str(e)})
+            return self.refuse(403, {'error': str(e)})
         except KeyError as e:
-            return self.reply(404, {'error': str(e).strip("'")})
+            return self.refuse(404, {'error': str(e).strip("'")})
         except Exception as e:
             traceback.print_exc()
-            return self.reply(502, {'error': str(e)})
+            return self.refuse(502, {'error': str(e)})
 
 
 def main():

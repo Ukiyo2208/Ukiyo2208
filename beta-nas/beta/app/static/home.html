@@ -200,6 +200,8 @@
   .demande-auto { display: grid; gap: 10px; }
   .demande-auto textarea, .yaml-auto { width: 100%; background: rgba(0, 0, 0, .3); border: 1px solid var(--bord); border-radius: 12px;
     padding: 12px; color: var(--texte); font-family: inherit; font-size: 15px; line-height: 1.5; resize: vertical; }
+  .panne-ha { margin: 0 0 12px; padding: 12px 16px; border-radius: 14px; background: rgba(255, 170, 40, .16); border: 1px solid rgba(255, 190, 80, .5);
+              color: #ffe2a8; font-size: 14px; }
   .yaml-auto { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; min-height: 220px; white-space: pre; }
   .exemples-auto { display: flex; gap: 6px; flex-wrap: wrap; }
   .exemples-auto button { border: 1px solid var(--bord); background: rgba(255, 255, 255, .05); border-radius: 999px; padding: 6px 12px; font-size: 13px; }
@@ -601,6 +603,7 @@
     </div>
   </header>
 
+  <div class="panne-ha" id="panne-ha" role="alert" hidden></div>
   <section id="vue-maison">
     <div class="disposition" id="disposition">
       <aside class="gauche verre" id="gauche" aria-label="Étages et pièces">
@@ -2289,13 +2292,19 @@
       tablette = await api("/v1/appareil").catch(() => tablette);
       camerasDirectes = await api("/v1/cameras").catch(() => camerasDirectes);
       $("connexion").hidden = true;
+      $("panne-ha").hidden = true;
       enTete();
       parId = new Map(maison.appareils.map((a) => [a.id, a]));
       afficherVoiture(); afficherFamille(); afficherModes();
       if (!document.activeElement || document.activeElement.type !== "range") afficher();
       if (vue === "media") afficherMusique();
     } catch (err) {
-      if (err.message !== "401") $("pieces").innerHTML = `<div class="vide">${e(err.message)}</div>`;
+      if (err.message !== "401") {
+        $("pieces").innerHTML = `<div class="vide">${e(err.message)}</div>`;
+        // Visible partout (accueil, catégories) : sinon la page montre « 0 lumière » comme si la maison était vide
+        $("panne-ha").hidden = false;
+        $("panne-ha").textContent = `⚠️ ${err.message}. Les chiffres ci-dessous ne sont pas à jour ; Bêta réessaie tout seul.`;
+      }
     }
   }
 
