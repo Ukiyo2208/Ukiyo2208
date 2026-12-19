@@ -110,56 +110,112 @@
   .onglets .sep { flex: none; width: 1px; background: var(--bord); margin: 4px 2px; }
   #toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(70px + var(--barre-bas)); background: #0b1236; border: 1px solid var(--bord-fort);
            border-radius: 12px; padding: 9px 14px; z-index: 30; font-size: 14px; }
+
+  /* ---------- habillage 2026 : icônes, cartes plus nettes, colonne de navigation sur ordinateur ---------- */
+  body.hub::before { content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+                     background: linear-gradient(180deg, rgba(3, 8, 22, .55), rgba(3, 8, 22, .78) 55%, rgba(3, 8, 22, .9)); }
+  body.hub > main, body.hub > #ecoute, body.hub > #toast { position: relative; z-index: 1; }
+  body.hub > #ecoute { position: fixed; }
+  svg.i { width: 18px; height: 18px; flex: none; display: block; }
+  header.tete h1 { display: flex; flex-direction: column; line-height: 1.15; font-weight: 650; letter-spacing: -.01em; }
+  header.tete h1 .sous { font-size: 12px; font-weight: 400; color: var(--doux); letter-spacing: 0; }
+  .bouton.rond { width: 38px; height: 38px; padding: 0; justify-content: center; border-radius: 12px; }
+  .carte { background: rgba(10, 17, 52, .84); border-color: rgba(120, 160, 255, .16); border-radius: 18px;
+           box-shadow: 0 10px 30px rgba(0, 0, 0, .28); padding: 16px 18px; transition: border-color .2s; }
+  .carte:hover { border-color: rgba(120, 160, 255, .3); }
+  .carte h2 { font-size: 15px; gap: 10px; margin-bottom: 12px; }
+  .carte h2 .ic { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex: none; }
+  .carte h2 .ic svg.i { width: 17px; height: 17px; }
+  .t-bleu { background: rgba(47, 139, 255, .18); color: #7fb6ff; } .t-cyan { background: rgba(79, 209, 255, .16); color: #7fe0ff; }
+  .t-violet { background: rgba(140, 100, 255, .2); color: #b9a2ff; } .t-vert { background: rgba(52, 211, 153, .16); color: #6ee7b7; }
+  .t-ambre { background: rgba(251, 146, 60, .16); color: #fdba74; } .t-jaune { background: rgba(250, 204, 21, .14); color: #fde68a; }
+  .t-rose { background: rgba(244, 114, 182, .16); color: #f9a8d4; }
+  .carte h2 .ouvrir { color: var(--doux); text-decoration: none; border: 1px solid var(--bord); border-radius: 999px; padding: 2px 10px; }
+  .carte h2 .ouvrir:hover { color: #fff; border-color: var(--cyan); }
+  .carte .erreur { color: #c9d4f5; background: rgba(255, 255, 255, .04); border: 1px dashed rgba(150, 175, 255, .25); border-radius: 12px;
+                   padding: 10px 12px; margin: 0; font-size: 13px; }
+  .carte .erreur::before { content: "À relier · "; color: #fcd34d; font-weight: 600; }
+  #erreurs:empty { display: none; }
+  .onglets button { display: inline-flex; align-items: center; gap: 7px; }
+  .onglets .groupe { display: none; }
+  .onglets button svg.i { width: 16px; height: 16px; opacity: .85; }
+  .onglets button.actif { background: var(--degrade); border-color: transparent; color: #fff; }
+  .onglets button.actif svg.i { opacity: 1; }
+  @media (min-width: 1000px) {
+    main { max-width: 1480px; display: grid; grid-template-columns: 236px minmax(0, 1fr); column-gap: 28px; padding: 18px 28px 48px; align-items: start; }
+    main > * { grid-column: 2; }
+    main > header.tete { grid-column: 1 / -1; padding: 4px 4px 14px; margin-bottom: 8px; border-bottom: 1px solid rgba(120, 160, 255, .12); }
+    header.tete img { width: 42px; height: 42px; }
+    header.tete h1 { font-size: 24px; }
+    .onglets { grid-column: 1; grid-row: 2 / span 40; flex-direction: column; gap: 2px; overflow: visible; margin: 0; padding: 12px 10px;
+               position: sticky; top: 76px; max-height: calc(100vh - 96px); overflow-y: auto; border-radius: 20px;
+               background: rgba(8, 14, 44, .82); border: 1px solid rgba(120, 160, 255, .14); box-shadow: 0 10px 30px rgba(0, 0, 0, .28); }
+    .onglets .groupe { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .09em; color: #7f8fc0; padding: 14px 12px 6px; }
+    .onglets button { width: 100%; border: 0; background: none; border-radius: 12px; padding: 9px 12px; font-size: 14px; color: #c9d4f5; }
+    .onglets button:hover { background: rgba(255, 255, 255, .06); color: #fff; }
+    .onglets button.actif { background: var(--degrade); box-shadow: 0 6px 18px rgba(80, 110, 255, .35); color: #fff; }
+    .colonnes[data-vue="accueil"] { display: block; columns: 3 300px; column-gap: 18px; }
+    .colonnes[data-vue="accueil"] > .carte { break-inside: avoid; margin-bottom: 18px; display: block; }
+    .colonnes[data-vue="accueil"] > .carte[hidden] { display: none; }
+    .colonnes { gap: 18px; }
+    .cadres iframe { height: calc(100dvh - 150px); border-radius: 20px; border-color: rgba(120, 160, 255, .16); }
+  }
 </style>
 </head>
-<body>
+<body class="hub">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></symbol><symbol id="i-mail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></symbol><symbol id="i-agenda" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol><symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8 12 3 3 5-6"/></symbol><symbol id="i-note" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h4"/></symbol><symbol id="i-chef" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 14a4 4 0 1 1 2-7.5A4 4 0 0 1 16 6.5 4 4 0 1 1 18 14v6H6z"/><path d="M6 17h12"/></symbol><symbol id="i-colis" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></symbol><symbol id="i-papier" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/></symbol><symbol id="i-scan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M8 10h8M8 14h8"/></symbol><symbol id="i-dossier" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol><symbol id="i-film" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></symbol><symbol id="i-photo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 8"/></symbol><symbol id="i-album" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="14" height="13" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/><path d="m21 17-4-4-6 6"/></symbol><symbol id="i-soleil" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol><symbol id="i-cle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/></symbol><symbol id="i-courses" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h2l2.5 11h11L21 7H6.2"/><circle cx="9" cy="19.5" r="1.3"/><circle cx="17" cy="19.5" r="1.3"/></symbol><symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3v8a2 2 0 0 0 4 0V3M9 11v10M17 3c-2 2-2 6 0 8v10"/></symbol><symbol id="i-radio" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="12" rx="2"/><path d="m7 8 10-5"/><circle cx="15" cy="14" r="2.5"/><path d="M6 12h4M6 16h4"/></symbol><symbol id="i-musique" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></symbol><symbol id="i-plex" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h4l6 8-6 8H8l6-8z"/></symbol><symbol id="i-souvenir" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-4.5-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.5-9 9-9 9z"/></symbol><symbol id="i-rafraichir" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.7L20 8"/><path d="M20 3v5h-5"/></symbol></svg>
 <main>
   <header class="tete">
     <img src="/static/home/logo.png" alt="">
-    <h1>Bêta Hub</h1>
+    <h1>Bêta Hub<small class="sous">Ton quotidien, au même endroit</small></h1>
     <small id="quand"></small>
-    <button class="bouton secondaire" type="button" id="rafraichir" aria-label="Rafraîchir">↻</button>
+    <button class="bouton secondaire rond" type="button" id="rafraichir" aria-label="Rafraîchir"><svg class="i"><use href="#i-rafraichir"/></svg></button>
   </header>
 
   <section class="carte" id="connexion" hidden>
-    <h2>🔑 Connexion</h2>
+    <h2><span class="ic t-bleu"><svg class="i"><use href="#i-cle"/></svg></span>Connexion</h2>
     <p class="doux petit">Colle ta clé Bêta Hub (<code>hub_…</code>, à créer dans l'onglet « Clés » depuis la maison) ou le BETA_TOKEN.
       Elle reste seulement sur cet appareil. À la maison, sans clé, ça marche aussi.</p>
     <form class="ligne" id="f-cle"><input type="password" id="cle" placeholder="hub_…" autocomplete="off"><button class="bouton" type="submit">OK</button></form>
     <p class="erreur" id="connexion-erreur"></p>
   </section>
 
-  <nav class="onglets" id="onglets" hidden>
-    <button type="button" data-vue="accueil" class="actif">🏠 Accueil</button>
-    <button type="button" data-vue="mails">✉️ Mails</button>
-    <button type="button" data-vue="agenda">📅 Agenda</button>
-    <button type="button" data-vue="taches">✅ Tâches</button>
-    <button type="button" data-vue="notes">📝 Notes</button>
-    <button type="button" data-vue="recettes">🍳 Recettes &amp; courses</button>
-    <button type="button" data-vue="colis">📦 Colis</button>
-    <button type="button" data-vue="paperasse">📄 Paperasse</button>
-    <button type="button" data-vue="scanner">📷 Scanner</button>
-    <button type="button" data-vue="fichiers">📁 Fichiers</button>
-    <button type="button" data-vue="medias">🎬 Médias</button>
-    <button type="button" data-vue="photos">📸 Album photo</button>
-    <button type="button" data-vue="immich">🖼️ Immich</button>
-    <button type="button" data-vue="journee">☀️ Ma journée</button>
-    <button type="button" data-vue="cles" hidden>🗝️ Clés</button>
+  <nav class="onglets" id="onglets" hidden aria-label="Bêta Hub">
+    <button type="button" data-vue="accueil" class="actif"><svg class="i"><use href="#i-home"/></svg><span>Accueil</span></button>
+    <button type="button" data-vue="journee"><svg class="i"><use href="#i-soleil"/></svg><span>Ma journée</span></button>
+    <span class="groupe">Communication</span>
+    <button type="button" data-vue="mails"><svg class="i"><use href="#i-mail"/></svg><span>Mails</span></button>
+    <button type="button" data-vue="agenda"><svg class="i"><use href="#i-agenda"/></svg><span>Agenda</span></button>
+    <span class="groupe">Organisation</span>
+    <button type="button" data-vue="taches"><svg class="i"><use href="#i-check"/></svg><span>Tâches</span></button>
+    <button type="button" data-vue="notes"><svg class="i"><use href="#i-note"/></svg><span>Notes</span></button>
+    <button type="button" data-vue="recettes"><svg class="i"><use href="#i-chef"/></svg><span>Recettes &amp; courses</span></button>
+    <button type="button" data-vue="colis"><svg class="i"><use href="#i-colis"/></svg><span>Colis</span></button>
+    <span class="groupe">Documents</span>
+    <button type="button" data-vue="paperasse"><svg class="i"><use href="#i-papier"/></svg><span>Paperasse</span></button>
+    <button type="button" data-vue="scanner"><svg class="i"><use href="#i-scan"/></svg><span>Scanner</span></button>
+    <button type="button" data-vue="fichiers"><svg class="i"><use href="#i-dossier"/></svg><span>Fichiers</span></button>
+    <span class="groupe">Médias</span>
+    <button type="button" data-vue="medias"><svg class="i"><use href="#i-film"/></svg><span>Médias</span></button>
+    <button type="button" data-vue="photos"><svg class="i"><use href="#i-photo"/></svg><span>Album photo</span></button>
+    <button type="button" data-vue="immich"><svg class="i"><use href="#i-album"/></svg><span>Immich</span></button>
+    <span class="groupe">Réglages</span>
+    <button type="button" data-vue="cles" hidden><svg class="i"><use href="#i-cle"/></svg><span>Clés</span></button>
   </nav>
   <p class="erreur" id="erreurs"></p>
 
   <!-- Accueil : la journée -->
   <div class="colonnes" data-vue="accueil">
-    <section class="carte"><h2>🏠 La maison</h2><div id="maison"></div></section>
-    <section class="carte"><h2>📅 Agenda <a class="ouvrir" href="#agenda">Ouvrir ›</a><span class="n">7 jours</span></h2><div id="agenda"></div></section>
-    <section class="carte"><h2>✉️ Mails non lus <a class="ouvrir" href="#mails">Ouvrir ›</a><span class="n" id="mails-n"></span></h2><div id="mails"></div></section>
-    <section class="carte"><h2>✅ Tâches du jour <a class="ouvrir" href="#taches">Ouvrir ›</a></h2><div id="taches"></div></section>
-    <section class="carte"><h2>🛒 Courses <a class="ouvrir" href="#recettes">Ouvrir ›</a><span class="n" id="courses-n"></span></h2><div id="courses"></div></section>
-    <section class="carte" id="c-menu" hidden><h2>🍽️ Menu de la semaine</h2><div id="menu"></div></section>
-    <section class="carte"><h2>📦 Colis <a class="ouvrir" href="#colis">Ouvrir ›</a></h2><div id="colis"></div></section>
-    <section class="carte"><h2>📝 Notes <a class="ouvrir" href="#notes">Ouvrir ›</a></h2><div id="notes"></div></section>
-    <section class="carte"><h2>🖼️ Souvenirs</h2><div id="souvenirs"></div></section>
-    <section class="carte" id="c-papiers"><h2>📄 Papiers <a class="ouvrir" href="#paperasse">Ouvrir ›</a><span class="n" id="papiers-n"></span></h2><div id="papiers"></div></section>
+    <section class="carte"><h2><span class="ic t-bleu"><svg class="i"><use href="#i-home"/></svg></span>La maison</h2><div id="maison"></div></section>
+    <section class="carte"><h2><span class="ic t-cyan"><svg class="i"><use href="#i-agenda"/></svg></span>Agenda <a class="ouvrir" href="#agenda">Ouvrir ›</a><span class="n">7 jours</span></h2><div id="agenda"></div></section>
+    <section class="carte"><h2><span class="ic t-violet"><svg class="i"><use href="#i-mail"/></svg></span>Mails non lus <a class="ouvrir" href="#mails">Ouvrir ›</a><span class="n" id="mails-n"></span></h2><div id="mails"></div></section>
+    <section class="carte"><h2><span class="ic t-vert"><svg class="i"><use href="#i-check"/></svg></span>Tâches du jour <a class="ouvrir" href="#taches">Ouvrir ›</a></h2><div id="taches"></div></section>
+    <section class="carte"><h2><span class="ic t-ambre"><svg class="i"><use href="#i-courses"/></svg></span>Courses <a class="ouvrir" href="#recettes">Ouvrir ›</a><span class="n" id="courses-n"></span></h2><div id="courses"></div></section>
+    <section class="carte" id="c-menu" hidden><h2><span class="ic t-ambre"><svg class="i"><use href="#i-menu"/></svg></span>Menu de la semaine</h2><div id="menu"></div></section>
+    <section class="carte"><h2><span class="ic t-ambre"><svg class="i"><use href="#i-colis"/></svg></span>Colis <a class="ouvrir" href="#colis">Ouvrir ›</a></h2><div id="colis"></div></section>
+    <section class="carte"><h2><span class="ic t-jaune"><svg class="i"><use href="#i-note"/></svg></span>Notes <a class="ouvrir" href="#notes">Ouvrir ›</a></h2><div id="notes"></div></section>
+    <section class="carte"><h2><span class="ic t-rose"><svg class="i"><use href="#i-souvenir"/></svg></span>Souvenirs</h2><div id="souvenirs"></div></section>
+    <section class="carte" id="c-papiers"><h2><span class="ic t-cyan"><svg class="i"><use href="#i-papier"/></svg></span>Papiers <a class="ouvrir" href="#paperasse">Ouvrir ›</a><span class="n" id="papiers-n"></span></h2><div id="papiers"></div></section>
   </div>
 
   <!-- Écrans complets du quotidien : servis par Bêta Tool (port 8080, connexion de Bêta Tool), affichés ici -->
@@ -172,15 +228,15 @@
       <p class="titre"><span></span><a class="bouton mini secondaire" id="lecteur-dl" href="#" download>⬇</a><button class="bouton mini secondaire" type="button" id="lecteur-fermer">✕</button></p>
     </section>
     <div class="colonnes" style="margin-top:14px">
-      <section class="carte large"><h2>🎬 Vidéos du NAS <span class="n" id="videos-n"></span></h2>
+      <section class="carte large"><h2><span class="ic t-violet"><svg class="i"><use href="#i-film"/></svg></span>Vidéos du NAS <span class="n" id="videos-n"></span></h2>
         <input type="search" id="videos-filtre" placeholder="Chercher une vidéo…" style="margin-bottom:10px">
         <div class="tuiles" id="videos"></div></section>
-      <section class="carte large" id="c-plex"><h2>🍿 Plex <span class="n" id="plex-nom"></span></h2><div id="plex"></div></section>
-      <section class="carte"><h2>📻 Radios</h2><div class="radios" id="radios"></div></section>
-      <section class="carte"><h2>🎵 Musique du NAS <span class="n" id="musique-n"></span></h2>
+      <section class="carte large" id="c-plex"><h2><span class="ic t-ambre"><svg class="i"><use href="#i-plex"/></svg></span>Plex <span class="n" id="plex-nom"></span></h2><div id="plex"></div></section>
+      <section class="carte"><h2><span class="ic t-rose"><svg class="i"><use href="#i-radio"/></svg></span>Radios</h2><div class="radios" id="radios"></div></section>
+      <section class="carte"><h2><span class="ic t-violet"><svg class="i"><use href="#i-musique"/></svg></span>Musique du NAS <span class="n" id="musique-n"></span></h2>
         <input type="search" id="musique-filtre" placeholder="Artiste, titre…" style="margin-bottom:8px">
         <div class="liste musique" id="musique"></div></section>
-      <section class="carte large"><h2>📸 Photos <span class="n"><label class="bouton mini" id="b-photo" hidden>＋ Envoyer<input type="file" accept="image/*,video/*" multiple hidden id="in-photo"></label></span></h2>
+      <section class="carte large"><h2><span class="ic t-vert"><svg class="i"><use href="#i-photo"/></svg></span>Photos <span class="n"><label class="bouton mini" id="b-photo" hidden>＋ Envoyer<input type="file" accept="image/*,video/*" multiple hidden id="in-photo"></label></span></h2>
         <div class="grille" id="photos"></div></section>
     </div>
   </div>
@@ -188,7 +244,7 @@
   <!-- Clés (depuis la maison ou avec le BETA_TOKEN) -->
   <div class="colonnes" data-vue="cles" hidden>
     <section class="carte">
-      <h2>🗝️ Nouvelle clé Bêta Hub</h2>
+      <h2><span class="ic t-bleu"><svg class="i"><use href="#i-cle"/></svg></span>Nouvelle clé Bêta Hub</h2>
       <p class="doux petit">Pour Bêta Nova sur ton téléphone (par Tailscale) ou une autre appli. Elle n'ouvre que le Hub : ni la maison
         (clés Bêta Home), ni les outils (jetons Bêta Tool).</p>
       <p><input type="text" id="cl-nom" placeholder="Nom (ex. Bêta Nova)" maxlength="60"></p>

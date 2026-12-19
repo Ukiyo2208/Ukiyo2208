@@ -385,6 +385,12 @@ if a_profil pont; then
   # Tailscale (HTTPS sur le tailnet) + pont Betanova Mobile ; la clé Tailscale ne sert qu'à la première connexion
   mkdir -p "$DEST/beta-nas/data/tailscale" "$DEST/beta-nas/data/pont/etat"
   CONF_PONT="$DEST/beta-nas/data/pont/config.json"
+  # le pont écrit dans « Mes fichiers » avec l'identité du propriétaire de ce dossier (sinon : Permission denied)
+  DOSSIER_PONT=$(env_lire "$ENV_BETA" PONT_DOSSIER | grep . || env_lire "$ENV_BETA" BETA_TOOL_FICHIERS)
+  if [ -d "$DOSSIER_PONT" ] && [ "$(stat -c %u "$DOSSIER_PONT")" != 0 ]; then
+    env_ecrire "$ENV_BETA" PONT_PUID "$(stat -c %u "$DOSSIER_PONT")"
+    env_ecrire "$ENV_BETA" PONT_PGID "$(stat -c %g "$DOSSIER_PONT")"
+  fi
   if [ ! -f "$CONF_PONT" ]; then
     sed "s/REMPLACE-MOI-par-une-longue-phrase-secrete-de-32-caracteres-ou-plus/$(aleatoire 24)/" \
       "$DEST/beta-nas/betanova-pont/config.example.json" > "$CONF_PONT"
