@@ -998,21 +998,13 @@ Trois API séparées, chacune avec ses clés, révocables à tout moment. Une cl
 - **Qui utilise l'API** : sous chaque clé ou jeton, les appels des dernières 24 h, les adresses (Tailscale : `100.x.y.z`),
   le dernier appel, et un bouton **Journal** (heure, adresse, méthode, chemin, réponse ; 300 derniers appels gardés).
   Les clés fausses comptent dans la protection « connexions refusées » (pause de 15 min et alerte).
-- **Tailscale en HTTPS** : une appli web en `https://` ne peut pas appeler une adresse en `http://`. Sur le NAS (SSH),
-  avec Tailscale lancé et « HTTPS Certificates » activé dans la console Tailscale (DNS) :
-
-  ```bash
-  sudo tailscale serve --bg --https=18800 http://127.0.0.1:8800   # Bêta Home + Bêta Hub
-  sudo tailscale serve --bg --https=18080 http://127.0.0.1:8080   # Bêta Tool
-  sudo tailscale serve status
-  ```
-
-  Adresses pour Bêta Nova : `https://NOM-DU-NAS.TON-TAILNET.ts.net:18800` et `…:18080`, joignables seulement depuis tes
-  appareils Tailscale (ce n'est pas Funnel : rien n'est ouvert sur Internet). Tailscale n'est pas dans le Centre
-  d'applications d'UGOS : il se lance avec Docker (image officielle `tailscale/tailscale`, réseau « host »), comme
-  l'explique le guide d'UGREEN. Dans ce cas, les commandes ci-dessus se tapent dans le conteneur :
-  `sudo docker exec tailscale tailscale serve …`.
-- **Dans Bêta Nova, sans rien développer** : ouvre `https://NOM-DU-NAS.TON-TAILNET.ts.net:18800/hub/` (et « Ajouter à
+- **Tailscale (dehors comme à la maison)** : profil `pont`. L'installateur demande une clé Tailscale (`tskey-auth-…`,
+  console Tailscale › Settings › Keys ; active aussi MagicDNS et « HTTPS Certificates » dans DNS) et lance le conteneur
+  `betanova-tailscale`. Adresses, en HTTPS, joignables seulement depuis tes appareils Tailscale (ce n'est pas Funnel) :
+  `https://betanova-pont.TON-TAILNET.ts.net:8800` (Bêta Home + Bêta Hub) et `…:8080` (Bêta Tool). Une appli web en
+  `https://` ne peut pas appeler une adresse en `http://` : c'est pour ça que Tailscale sert du HTTPS. Le même profil
+  lance le pont de Betanova Mobile : voir « Tailscale et pont Betanova » plus bas.
+- **Dans Bêta Nova, sans rien développer** : ouvre `https://betanova-pont.TON-TAILNET.ts.net:8800/hub/` (et « Ajouter à
   l'écran d'accueil »), ou mets-le en `<iframe>`. La page demande la clé `hub_…` une fois (gardée sur le téléphone ;
   `…/hub/?cle=hub_…` la donne directement, puis l'enlève de l'adresse). Dans une iframe, la barre de navigation de Bêta
   est cachée.
@@ -1021,6 +1013,19 @@ Trois API séparées, chacune avec ses clés, révocables à tout moment. Une cl
   `hubNote(id)`, `hubRecette(id)`, `hubFichiers(racine, chemin)`, `envoyerPhoto(fichier)`, `scanner(fichier)`,
   `envoyerFichier(fichier, racine, chemin)`. Pour la maison : `resume()`, `maison()`, `parler(texte)`. Pour les outils :
   `journee()`, `courses()`, `commandeTool(texte)`. Et `afficher(element)` pose des cartes toutes prêtes.
+
+## Tailscale et pont Betanova (profil `pont`)
+
+Deux conteneurs : **`betanova-tailscale`** (le NAS dans ton réseau Tailscale, en HTTPS : Bêta sur `:8800`, Bêta Tool
+sur `:8080`, le pont sans port) et **`betanova-pont`**, le pont de l'appli Betanova Mobile : agenda (iCloud, Outlook)
+et mails (Gmail, iCloud) en lecture seule, un dossier du NAS (sans suppression ni écrasement), musique, podcasts,
+photos Immich, notes, itinéraires (Valhalla de Bêta Map) et bornes de recharge. Joignable aussi à la maison sur
+`http://IP_DU_NAS:8790`.
+
+- Réglages : `beta-nas/data/pont/config.json` (créé par l'installateur avec un jeton tiré au hasard ; agendas et
+  boîtes mail à remplir avec des mots de passe d'app), et dans `.env` : `TS_AUTHKEY`, `PONT_NOM_TAILSCALE`,
+  `PONT_DOSSIER`, `PONT_PUID`, `PONT_PGID`.
+- Tout est expliqué pas à pas dans [`betanova-pont/LISEZMOI.md`](betanova-pont/LISEZMOI.md).
 
 ## API pour la tablette
 

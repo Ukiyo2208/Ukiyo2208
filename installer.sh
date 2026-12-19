@@ -182,6 +182,8 @@ if [ -n "$DISCORD_JETON" ]; then
   demander DISCORD_ID "Ton identifiant Discord (Discord › Paramètres › Avancés › Mode développeur, puis clic droit sur ton nom › Copier l'identifiant)" ""
   demander DISCORD_SALON_ID "Identifiant du salon des notifications (clic droit sur le salon › Copier l'identifiant ; vide = en message privé)" ""
 fi
+TAILSCALE=""
+demander_une_fois TAILSCALE DEMANDE_TAILSCALE "Tailscale : Bêta, le Hub, Bêta Tool et le pont Betanova depuis le téléphone, même hors de la maison. Clé tskey-auth-… (console Tailscale › Settings › Keys ; vide = non)" "" secret
 demander_une_fois SMS_FREE DEMANDE_SMS "SMS gratuits des alertes urgentes : chez Free Mobile, « identifiant:clé » de l'option Notifications par SMS (vide = non)" "" secret
 PRIX_KWH=""
 if [ -z "$(env_lire "$ENV_BETA" PRIX_KWH)" ]; then
@@ -375,6 +377,23 @@ if [ -n "$(env_lire "$ENV_BETA" DISCORD_TOKEN)" ]; then
   profil_ajouter discord
   notif_ajouter discord-bot || true
 fi
+if [ -n "$TAILSCALE" ]; then
+  env_ecrire "$ENV_BETA" TS_AUTHKEY "$TAILSCALE"
+  profil_ajouter pont
+fi
+if a_profil pont; then
+  # Tailscale (HTTPS sur le tailnet) + pont Betanova Mobile ; la clé Tailscale ne sert qu'à la première connexion
+  mkdir -p "$DEST/beta-nas/data/tailscale" "$DEST/beta-nas/data/pont"
+  CONF_PONT="$DEST/beta-nas/data/pont/config.json"
+  if [ ! -f "$CONF_PONT" ]; then
+    sed "s/REMPLACE-MOI-par-une-longue-phrase-secrete-de-32-caracteres-ou-plus/$(aleatoire 24)/" \
+      "$DEST/beta-nas/betanova-pont/config.example.json" > "$CONF_PONT"
+    avertir "Pont Betanova : remplis tes agendas et tes boîtes mail dans $CONF_PONT (voir betanova-pont/LISEZMOI.md)"
+  fi
+  chown "$(env_lire "$ENV_BETA" PONT_PUID | grep . || echo 1000):$(env_lire "$ENV_BETA" PONT_PGID | grep . || echo 10)" "$CONF_PONT" 2>/dev/null || true
+  chmod 600 "$CONF_PONT"
+  ok "Tailscale et pont Betanova : le NAS apparaîtra dans ta console Tailscale sous « $(env_lire "$ENV_BETA" PONT_NOM_TAILSCALE | grep . || echo betanova-pont) »"
+fi
 [ -n "$SMS_FREE" ] && notif_ajouter "freemobile:${SMS_FREE// /}@urgent" || true
 
 # Énergie et lien ouvert en touchant une alerte
@@ -506,6 +525,7 @@ a_profil photos && echo "  ${G}Photos (Immich)${N}   http://$IP:2283        (cr�
 echo "  ${G}Guidage (https)${N}   https://$IP:8443/carte/  (une fois : installe http://$IP:8800/certificat sur le téléphone)"
 a_profil carte && echo "  ${G}Bêta Map${N}          http://$IP:8800/carte/  (hébergée sur le NAS ; IGN en attendant la fin de la construction)"
 a_profil matter && echo "  ${G}Matter${N}            http://$IP:8800/dev/  (Matter › colle le code de partage d'un appareil › Associer)"
+a_profil pont && echo "  ${G}Hors de la maison${N} https://$(env_lire "$ENV_BETA" PONT_NOM_TAILSCALE | grep . || echo betanova-pont).TON-TAILNET.ts.net:8800/hub/  (Tailscale ; :8080 Bêta Tool, sans port = pont Betanova)"
 a_profil discord && echo "  ${G}Bot Discord${N}       tape /aide dans ton serveur Discord"
 echo "  ${G}Écran de veille${N}   http://$IP:8800/home/?veille=1&piece=$PIECE  (à ouvrir une fois sur l'écran de la tablette)"
 if [ "${HA_MDP_GENERE:-0}" = 1 ] && [ -z "${HA_ECHEC:-}" ]; then

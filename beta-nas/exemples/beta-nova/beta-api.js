@@ -1,18 +1,18 @@
 // Les trois API de Bêta pour une appli web (Bêta Nova) : à copier dans l'appli, sans aucune dépendance.
 // Chacune a sa clé, à créer et révoquer à part :
 //   - Bêta Home (la maison)            : Bêta home › Options › Routines › Clés d'API (bh_…)
-//   - Bêta Hub  (le quotidien)         : https://NAS:18800/hub/ › onglet « Clés » (hub_…)
+//   - Bêta Hub  (le quotidien)         : https://betanova-pont.TON-TAILNET.ts.net:8800/hub/ › onglet « Clés » (hub_…)
 //   - Bêta Tool (les outils)           : Bêta Tool › Réglages › API (bt_…)
 //
 //   import { BetaApi } from "./beta-api.js";
 //   const beta = new BetaApi({
-//     home: { url: "https://nas.TON-TAILNET.ts.net:18800", cle: "bh_…" },
-//     hub:  { url: "https://nas.TON-TAILNET.ts.net:18800", cle: "hub_…" },
-//     tool: { url: "https://nas.TON-TAILNET.ts.net:18080", jeton: "bt_…" },
+//     home: { url: "https://betanova-pont.TON-TAILNET.ts.net:8800", cle: "bh_…" },
+//     hub:  { url: "https://betanova-pont.TON-TAILNET.ts.net:8800", cle: "hub_…" },
+//     tool: { url: "https://betanova-pont.TON-TAILNET.ts.net:8080", jeton: "bt_…" },
 //   });
 //   await beta.afficher(document.querySelector("#beta"));   // cartes toutes prêtes : maison, journée, champ pour parler à Bêta
 //
-// Encore plus simple, sans rien coder : ouvre (ou mets en iframe) https://nas.TON-TAILNET.ts.net:18800/hub/ (Bêta Hub).
+// Encore plus simple, sans rien coder : ouvre (ou mets en iframe) https://betanova-pont.TON-TAILNET.ts.net:8800/hub/ (Bêta Hub).
 // Ou seulement les données : await beta.hubTout(), await beta.resume(), await beta.parler("allume le salon").
 // Ne mets pas les clés dans un dépôt public : garde-les dans les réglages de l'appli (localStorage du téléphone).
 

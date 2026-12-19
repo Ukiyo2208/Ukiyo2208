@@ -514,7 +514,7 @@
     try {
       const c = await api("/hub/api/cles", { method: "POST", body: JSON.stringify({ nom: $("cl-nom").value.trim() || "Bêta Nova", droits: choisis, origines: origine ? [origine] : [], jours: +$("cl-jours").value }) });
       const z = $("cl-nouvelle"); z.hidden = false;
-      z.textContent = `Clé « ${c.nom} » (montrée une seule fois, copie-la maintenant) :\n${c.cle}\n\nPage toute prête : ${location.origin}/hub/   (par Tailscale : https://NOM-DU-NAS.TON-TAILNET.ts.net:18800/hub/)\nAPI : ${location.origin}/hub/api/…  avec l'en-tête  Authorization: Bearer ${c.cle}\nDocumentation : ${location.origin}/docs (section « Bêta Hub »)`;
+      z.textContent = `Clé « ${c.nom} » (montrée une seule fois, copie-la maintenant) :\n${c.cle}\n\nPage toute prête : ${location.origin}/hub/   (par Tailscale : https://betanova-pont.TON-TAILNET.ts.net:8800/hub/)\nAPI : ${location.origin}/hub/api/…  avec l'en-tête  Authorization: Bearer ${c.cle}\nDocumentation : ${location.origin}/docs (section « Bêta Hub »)`;
       try { await navigator.clipboard.writeText(c.cle); toast("Clé créée et copiée ✓"); } catch (_) { toast("Clé créée ✓"); }
       $("cl-nom").value = ""; $("cl-origine").value = "";
       chargerCles();

@@ -1,0 +1,45 @@
+{
+  "token": "REMPLACE-MOI-par-une-longue-phrase-secrete-de-32-caracteres-ou-plus",
+  "timezone": "Europe/Paris",
+  "allowed_origins": [
+    "http://localhost:8000"
+  ],
+  "calendars": [
+    {
+      "name": "iCloud",
+      "type": "caldav",
+      "url": "https://caldav.icloud.com/",
+      "user": "ton-adresse@icloud.com",
+      "password": "xxxx-xxxx-xxxx-xxxx"
+    },
+    {
+      "name": "Outlook",
+      "type": "ics",
+      "url": "https://outlook.office365.com/owa/calendar/…/reachcalendar.ics",
+      "color": "#0078d4"
+    }
+  ],
+  "mailboxes": [
+    {
+      "name": "Gmail",
+      "host": "imap.gmail.com",
+      "user": "ton-adresse@gmail.com",
+      "password": "xxxx xxxx xxxx xxxx"
+    },
+    {
+      "name": "iCloud",
+      "host": "imap.mail.me.com",
+      "user": "ton-adresse@icloud.com",
+      "password": "xxxx-xxxx-xxxx-xxxx"
+    }
+  ],
+  "files_root": "/partage",
+  "max_upload_mb": 200,
+  "immich": {
+    "url": "http://immich-server:2283",
+    "api_key": "COLLE-ICI-TA-CLE-API-IMMICH"
+  },
+  "valhalla": "http://carte-itineraires:8002",
+  "map_pmtiles": "/cartes/france.pmtiles",
+  "irve": true
+}
