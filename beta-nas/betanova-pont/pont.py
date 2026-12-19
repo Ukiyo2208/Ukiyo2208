@@ -663,7 +663,8 @@ def public_url(url):
         raise KeyError('adresse introuvable')
     for info in infos:
         ip = ipaddress.ip_address(info[4][0].split('%')[0])
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
+        # is_global écarte aussi 100.64.0.0/10 : les appareils Tailscale (le pont tourne dans le réseau de Tailscale)
+        if not ip.is_global or ip.is_multicast:
             if not CFG.get('allow_private_feeds'):
                 raise PermissionError('adresse locale refusée')
     return url
@@ -687,7 +688,7 @@ def fetch_public(url, limit=8 * 1024 * 1024, timeout=20):
     return data
 
 
-def parse_duration(t):
+def duree_episode(t):
     t = (t or '').strip()
     if not t:
         return 0
@@ -737,7 +738,7 @@ def podcast_feed(url):
         eps.append({'guid': (it.findtext('guid') or enc.get('url')).strip(), 'title': (it.findtext('title') or 'Épisode').strip(),
                     'date': when, 'url': enc.get('url'), 'type': enc.get('type') or 'audio/mpeg',
                     'size': int(enc.get('length') or 0) if (enc.get('length') or '').isdigit() else 0,
-                    'duration': parse_duration(it.findtext(ITUNES + 'duration')),
+                    'duration': duree_episode(it.findtext(ITUNES + 'duration')),
                     'image': im.get('href') if im is not None else '',
                     'summary': strip_html(it.findtext(ITUNES + 'summary') or it.findtext('description'))})
     eps.sort(key=lambda e: e['date'], reverse=True)
@@ -1155,17 +1156,19 @@ class Irve:
     def fetch(url):
         req = urllib.request.Request(url, headers={'User-Agent': 'Betanova-pont/' + VERSION})
         r = urllib.request.urlopen(req, timeout=120)
-        raw = r.read()
-        if raw[:2] == b'\x1f\x8b':
-            raw = gzip.decompress(raw)
-        return io.StringIO(raw.decode('utf-8-sig', 'replace'))
+        fh = io.BufferedReader(r, 1024 * 1024)
+        if fh.peek(2)[:2] == b'\x1f\x8b':
+            fh = gzip.GzipFile(fileobj=fh)
+        return io.TextIOWrapper(fh, encoding='utf-8-sig', errors='replace', newline='')
 
     def refresh_static(self):
-        self.load_static(self.fetch(CFG['irve_static_url']))
+        with self.fetch(CFG['irve_static_url']) as fh:
+            self.load_static(fh)
         log(f'bornes : {len(self.stations)} stations chargées')
 
     def refresh_dynamic(self):
-        self.load_dynamic(self.fetch(CFG['irve_dynamic_url']))
+        with self.fetch(CFG['irve_dynamic_url']) as fh:
+            self.load_dynamic(fh)
 
     def loop(self):
         while True:
@@ -1325,6 +1328,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_response(200)
                 self.cors()
                 self.send_header('Content-Type', MIME.get(os.path.splitext(full)[1].lower(), 'application/octet-stream'))
+                self.send_header('X-Content-Type-Options', 'nosniff')
                 self.send_header('Content-Length', str(size))
                 self.send_header('Content-Disposition', "inline; filename*=UTF-8''" + urllib.parse.quote(os.path.basename(full)))
                 self.send_header('Cache-Control', 'no-store')
@@ -1411,6 +1415,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(206 if rng else 200)
             self.cors()
             self.send_header('Content-Type', MIME.get(os.path.splitext(full)[1].lower(), 'application/octet-stream'))
+            self.send_header('X-Content-Type-Options', 'nosniff')
             self.send_header('Accept-Ranges', 'bytes')
             self.send_header('Content-Length', str(end - start + 1))
             if rng:

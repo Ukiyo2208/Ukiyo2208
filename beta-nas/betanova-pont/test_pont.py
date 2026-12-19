@@ -237,5 +237,18 @@ if __name__ == '__main__':
     check(code == 200 and body['text'].startswith('Salut !'), 'lecture d’un mail complet')
     code, body, _ = get('/api/mail?box=Gmail&uid=1;DROP')
     check(code == 404, 'identifiant de mail invalide refusé')
+    # Événement avec DURATION (sans DTEND) : la durée doit être lue
+    evs = pont.parse_events(f"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:dur-1\r\nSUMMARY:Dentiste\r\nDTSTART;TZID=Europe/Paris:{d(1)}T100000\r\nDURATION:PT1H30M\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+    w0 = datetime.now(PARIS).replace(hour=0, minute=0, second=0, microsecond=0)
+    out = pont.expand(evs, w0, w0 + timedelta(days=7), 'Test', '#000000')
+    check(len(out) == 1 and out[0]['end'][11:16] == '11:30', 'événement avec DURATION : fin à 11:30')
+    # Les adresses du réseau local et du tailnet sont refusées pour les podcasts
+    pont.CFG['allow_private_feeds'] = False
+    for bad in ('http://127.0.0.1/x', 'http://192.168.1.10/x', 'http://100.101.102.103/x', 'http://[::ffff:192.168.1.1]/x'):
+        try:
+            pont.public_url(bad); refuse = False
+        except PermissionError:
+            refuse = True
+        check(refuse, f'adresse non publique refusée : {bad}')
     print('\nRÉSULTAT :', 'tout est bon' if ok else 'des tests échouent')
     sys.exit(0 if ok else 1)
