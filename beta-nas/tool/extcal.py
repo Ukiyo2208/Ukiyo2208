@@ -265,6 +265,46 @@ def ics_events(acc, start, end):
     return _expand(cal, start, end, "")
 
 
+# --- Calendrier de l'iPhone (raccourci → pont Betanova) -------------------------------------
+# Le raccourci iOS envoie au pont ce que l'app Calendrier affiche (Exchange, iCloud…) ; le pont l'écrit dans
+# data/pont/etat/agenda-iphone.json, monté ici en lecture seule.
+
+PONT_ETAT = os.environ.get("PONT_ETAT", "/pont")
+
+
+def iphone_data():
+    import json
+    try:
+        with open(os.path.join(PONT_ETAT, "agenda-iphone.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        raise ValueError("Le raccourci de l'iPhone n'a encore rien envoyé au pont Betanova") from None
+    except (OSError, ValueError):
+        raise ValueError("Agenda de l'iPhone illisible") from None
+
+
+def iphone_discover():
+    noms = sorted({e.get("calendar") or "iPhone" for e in iphone_data().get("events", [])}) or ["iPhone"]
+    return [{"id": _short(n), "name": n, "ro": True, "on": True, "color": None} for n in noms]
+
+
+def iphone_events(c, start, end):
+    d = iphone_data()
+    out = []
+    for e in d.get("events", []):
+        if _short(e.get("calendar") or "iPhone") != c["id"]:
+            continue
+        try:
+            s, f = agenda.to_local(datetime.fromisoformat(e["start"])), agenda.to_local(datetime.fromisoformat(e["end"]))
+        except (KeyError, ValueError):
+            continue
+        if f <= start or s >= end:
+            continue
+        out.append({"ref": "", "title": e.get("title") or "(sans titre)", "start": s.isoformat(), "end": f.isoformat(), "allday": bool(e.get("allDay")),
+                    "location": e.get("location", ""), "notes": "", "recur": "", "reminder": None})
+    return out
+
+
 # --- Microsoft Graph (Outlook) ----------------------------------------------------------------
 
 def _graph(acc, method, path, **kw):
@@ -478,6 +518,8 @@ def discover(acc):
         cals = graph_discover(acc)
     elif kind == "google":
         cals = google_discover(acc)
+    elif kind == "iphone":
+        cals = iphone_discover()
     elif kind == "ics":
         text = ics_text(acc["cal"]["url"], fresh=True)
         m = re.search(r"^X-WR-CALNAME:(.+)$", text, re.M)
@@ -498,7 +540,7 @@ def calendars(user):
             if not c.get("on", True):
                 continue
             cid = cal_id(acc, c)
-            out.append({"id": cid, "name": c["name"], "color": c["color"], "external": True, "readonly": bool(c.get("ro")) or acc["cal"]["kind"] == "ics",
+            out.append({"id": cid, "name": c["name"], "color": c["color"], "external": True, "readonly": bool(c.get("ro")) or acc["cal"]["kind"] in ("ics", "iphone"),
                         "provider": acc["provider"], "account": acc["id"], "account_label": acc.get("label") or acc.get("email"), "error": _errors.get(cid)})
     return out
 
@@ -522,6 +564,8 @@ def _fetch(acc, c, start, end):
         return graph_events(acc, c, start, end)
     if kind == "google":
         return google_events(acc, c, start, end)
+    if kind == "iphone":
+        return iphone_events(c, start, end)
     return ics_events(acc, start, end)
 
 
@@ -549,7 +593,7 @@ def list_events(user, start, end):
             except Exception as e:  # noqa: BLE001  un agenda en panne n'empêche pas d'afficher les autres
                 _errors[cid] = str(e)[:200]
                 return []
-        ro = bool(c.get("ro")) or acc["cal"]["kind"] == "ics"
+        ro = bool(c.get("ro")) or acc["cal"]["kind"] in ("ics", "iphone")
         return [{**ev, "uid": f"{cid}|{ev['ref']}" if ev["ref"] else f"{cid}|{uuid.uuid4().hex[:6]}", "cal": cid, "color": c["color"],
                  "external": True, "readonly": ro, "provider": acc["provider"]} for ev in evs]
     with ThreadPoolExecutor(max_workers=min(8, len(jobs))) as ex:

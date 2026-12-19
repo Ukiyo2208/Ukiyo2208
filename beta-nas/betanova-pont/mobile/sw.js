@@ -1,6 +1,6 @@
 // Service worker : rend l'app disponible hors ligne.
 // Les modèles d'IA sont mis en cache par WebLLM et Transformers.js (leurs propres caches).
-const V = 'betanova-v15';
+const V = 'betanova-v16';
 const TILES = 'betanova-tiles';   // cartes gardées hors ligne : jamais effacées par une mise à jour
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 const LIBS = ['cdn.jsdelivr.net', 'cdnjs.cloudflare.com', 'tessdata.projectnaptha.com', 'protomaps.github.io'];

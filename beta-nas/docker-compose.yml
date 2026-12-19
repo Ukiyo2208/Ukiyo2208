@@ -269,6 +269,7 @@ services:
     user: "${PONT_PUID:-1000}:${PONT_PGID:-10}" # le propriétaire de tes fichiers sur le NAS
     volumes:
       - ./data/pont/config.json:/config/config.json:ro
+      - ./data/pont/etat:/etat # agenda envoyé par le raccourci de l'iPhone (lu aussi par Bêta Tool)
       - ${PONT_DOSSIER:-${BETA_TOOL_FICHIERS:-/volume3/BetaTool}}:/partage # le dossier ouvert dans « Mes fichiers »
       - ./data/carte/tuiles:/cartes:ro # carte de France (france.pmtiles, si présent)
     environment:
@@ -295,6 +296,7 @@ services:
       - ${BETA_TOOL_FICHIERS:-/volume3/BetaTool}/Recus:/depots
       - ${BETA_TOOL_FICHIERS:-/volume3/BetaTool}/Telephones:/phones
       - ${BETA_TOOL_DONNEES:-/volume3/Docker/Beta-tool/data}:/data
+      - ./data/pont/etat:/pont:ro # agenda de l'iPhone reçu par le pont (Comptes → « Calendrier de l'iPhone »)
       - ./tool/static/brand:/app/static/brand
     environment:
       - TZ=${TZ:-Europe/Paris}

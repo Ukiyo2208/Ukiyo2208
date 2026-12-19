@@ -383,7 +383,7 @@ if [ -n "$TAILSCALE" ]; then
 fi
 if a_profil pont; then
   # Tailscale (HTTPS sur le tailnet) + pont Betanova Mobile ; la clé Tailscale ne sert qu'à la première connexion
-  mkdir -p "$DEST/beta-nas/data/tailscale" "$DEST/beta-nas/data/pont"
+  mkdir -p "$DEST/beta-nas/data/tailscale" "$DEST/beta-nas/data/pont/etat"
   CONF_PONT="$DEST/beta-nas/data/pont/config.json"
   if [ ! -f "$CONF_PONT" ]; then
     sed "s/REMPLACE-MOI-par-une-longue-phrase-secrete-de-32-caracteres-ou-plus/$(aleatoire 24)/" \
@@ -392,6 +392,7 @@ if a_profil pont; then
   fi
   chown "$(env_lire "$ENV_BETA" PONT_PUID | grep . || echo 1000):$(env_lire "$ENV_BETA" PONT_PGID | grep . || echo 10)" "$CONF_PONT" 2>/dev/null || true
   chmod 600 "$CONF_PONT"
+  chown "$(env_lire "$ENV_BETA" PONT_PUID | grep . || echo 1000):$(env_lire "$ENV_BETA" PONT_PGID | grep . || echo 10)" "$DEST/beta-nas/data/pont/etat" 2>/dev/null || true
   ok "Tailscale et pont Betanova : le NAS apparaîtra dans ta console Tailscale sous « $(env_lire "$ENV_BETA" PONT_NOM_TAILSCALE | grep . || echo betanova-pont) »"
 fi
 [ -n "$SMS_FREE" ] && notif_ajouter "freemobile:${SMS_FREE// /}@urgent" || true

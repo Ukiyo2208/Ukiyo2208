@@ -12,14 +12,15 @@ const MAIL = [
 ];
 const CAL = [
   ["icloud", "iCloud", "Calendrier de l'iPhone et du Mac", "cloud"],
+  ["iphone", "Calendrier de l'iPhone (raccourci)", "Exchange, Outlook pro, iCloud… tout ce que l'iPhone affiche, sans mot de passe", "phone"],
   ["google", "Google Agenda", "Agendas de ton compte Google", "calendar"],
   ["microsoft", "Outlook", "Outlook.com, Hotmail, Microsoft 365", "calendar"],
   ["pro", "Compte professionnel (lecture seule)", "Agenda et mails d'entreprise Microsoft 365, juste pour les lire", "briefcase"],
   ["caldav", "Serveur CalDAV", "Nextcloud, Synology Calendar, Fastmail…", "server"],
   ["ics", "Lien d'abonnement", "Jours fériés, vacances scolaires, club de sport (.ics)", "link"],
 ];
-const TILE = { icloud: "", gmail: "rose", google: "vert", microsoft: "bleu-vert", pro: "bleu", imap: "violet", caldav: "ambre", ics: "violet" };
-export const PROVIDER_ICON = { icloud: "cloud", gmail: "mail", google: "calendar", microsoft: "mail", caldav: "server", ics: "link" };
+const TILE = { iphone: "bleu", icloud: "", gmail: "rose", google: "vert", microsoft: "bleu-vert", pro: "bleu", imap: "violet", caldav: "ambre", ics: "violet" };
+export const PROVIDER_ICON = { iphone: "phone", icloud: "cloud", gmail: "mail", google: "calendar", microsoft: "mail", caldav: "server", ics: "link" };
 
 let oauth = null;
 const ic = n => icon({ cloud: "server", at: "mail" }[n] || n);
@@ -111,6 +112,14 @@ function form(el, p, want, done) {
     return icsForm(el, done, "google");
   } else if (p === "ics") {
     return icsForm(el, done, "ics");
+  } else if (p === "iphone") {
+    el.innerHTML = `<form><p class="hint" style="margin-top:0">Pour un agenda Exchange ou Outlook pro sans mot de passe d'application : l'iPhone affiche déjà ces événements,
+      un <b>raccourci</b> les envoie au pont Betanova toutes les heures. Lecture seule. Le mode d'emploi du raccourci est dans
+      <code>betanova-pont/LISEZMOI.md</code> (« Agenda de l'iPhone »).</p>
+      <ol class="tuto"><li><b>Installe le pont Betanova</b><span>Il est créé par l'installateur avec Tailscale.</span></li>
+      <li><b>Crée le raccourci sur l'iPhone et lance-le une fois</b><span>Il envoie les événements des 60 prochains jours.</span></li>
+      <li><b>Touche « Raccorder »</b><span>Chaque calendrier de l'iPhone apparaît ici, avec sa couleur.</span></li></ol>${foot("Raccorder")}</form>`;
+    el.querySelector("form").onsubmit = submit(() => post({ provider: "iphone" }));
   } else if (p === "caldav") {
     el.innerHTML = `<form><p class="hint" style="margin-top:0">L'adresse se trouve dans les réglages de ton serveur (Nextcloud : Agenda → Paramètres → « Copier l'adresse CalDAV principale »).</p>
       <label class="field">Adresse du serveur</label><input type="url" name="url" required placeholder="https://cloud.exemple.fr/remote.php/dav">

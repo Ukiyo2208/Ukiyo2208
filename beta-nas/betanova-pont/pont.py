@@ -418,6 +418,109 @@ def ics_events(c, start, end):
     return expand(parse_events(text), start, end, c.get('name', 'Agenda'), c.get('color') or '#0891b2')
 
 
+# ---------------------------------------------------------------- Agenda de l'iPhone (raccourci)
+# Un raccourci iOS lit l'app Calendrier (Exchange, iCloud, Google… tout ce que l'iPhone affiche) et envoie
+# les événements ici : aucun mot de passe d'application. Le fichier est aussi lu par Bêta Tool (Bêta Hub).
+
+ETAT_DIR = os.environ.get('PONT_ETAT') or '/etat'
+IPHONE_MAX = 5000
+OUI = {'oui', 'yes', 'true', '1', 'vrai'}
+
+
+def iphone_fichier():
+    return os.path.join(ETAT_DIR, 'agenda-iphone.json')
+
+
+def _quand(v):
+    """Date ISO 8601 du raccourci (« 2026-12-19T09:00:00+01:00 », « 2026-12-19 09:00 », « 2026-12-19 »)."""
+    v = str(v or '').strip()
+    if not v:
+        raise ValueError('date vide')
+    v = v.replace('Z', '+00:00')
+    if re.fullmatch(r'\d{4}-\d{2}-\d{2}', v):
+        return datetime.fromisoformat(v + 'T00:00:00').replace(tzinfo=TZ)
+    d = datetime.fromisoformat(v.replace(' ', 'T', 1) if 'T' not in v else v)
+    return d if d.tzinfo else d.replace(tzinfo=TZ)
+
+
+def iphone_lire_envoi(corps):
+    """Corps du raccourci → événements. JSON (liste d'objets) ou une ligne par événement :
+    titre ;; début ;; fin ;; journée entière (oui/non) ;; lieu ;; calendrier"""
+    texte = corps.decode('utf-8', 'replace').lstrip('\ufeff').strip()
+    if texte.startswith('[') or texte.startswith('{'):
+        brut = json.loads(texte)
+        if isinstance(brut, dict):
+            brut = brut.get('events') or brut.get('evenements') or []
+        lignes = [[e.get('title') or e.get('titre'), e.get('start') or e.get('debut'), e.get('end') or e.get('fin'),
+                   e.get('allDay', e.get('journee')), e.get('location') or e.get('lieu'), e.get('calendar') or e.get('calendrier')]
+                  for e in brut if isinstance(e, dict)]
+    else:
+        lignes = [[x.strip() for x in l.split(';;')] for l in texte.splitlines() if ';;' in l]
+    out, refus = [], 0
+    for l in lignes[:IPHONE_MAX]:
+        l = (list(l) + [''] * 6)[:6]
+        try:
+            st = _quand(l[1])
+            en = _quand(l[2]) if str(l[2] or '').strip() else st + timedelta(hours=1)
+        except (ValueError, TypeError):
+            refus += 1
+            continue
+        jour = str(l[3]).strip().lower() in OUI if not isinstance(l[3], bool) else l[3]
+        if jour:  # journée entière : de minuit à minuit (l'iPhone donne parfois 23:59 comme fin)
+            st = st.astimezone(TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+            fin = en.astimezone(TZ)
+            en = fin.replace(hour=0, minute=0, second=0, microsecond=0)
+            if en <= st or fin != en:
+                en += timedelta(days=1)
+        if en < st:
+            en = st
+        out.append({'title': str(l[0] or '').strip()[:200] or '(sans titre)', 'start': st.astimezone(TZ).isoformat(),
+                    'end': en.astimezone(TZ).isoformat(), 'allDay': jour, 'location': str(l[4] or '').strip()[:200],
+                    'calendar': str(l[5] or '').strip()[:80] or 'iPhone'})
+    return out, refus
+
+
+def iphone_enregistrer(evs):
+    os.makedirs(ETAT_DIR, exist_ok=True)
+    tmp = iphone_fichier() + '.part'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump({'at': datetime.now(TZ).isoformat(), 'events': evs}, f, ensure_ascii=False)
+    os.chmod(tmp, 0o644)  # Bêta Tool le lit (lecture seule)
+    os.replace(tmp, iphone_fichier())
+
+
+def iphone_couleur(nom):
+    tons = ['#0ea5e9', '#f97316', '#22c55e', '#e11d48', '#a855f7', '#eab308', '#14b8a6', '#6366f1']
+    return tons[int(hashlib.sha1(nom.encode()).hexdigest(), 16) % len(tons)]
+
+
+def iphone_evenements(start, end):
+    """(événements de la fenêtre, alerte éventuelle) ; rien si le raccourci n'a jamais envoyé."""
+    try:
+        with open(iphone_fichier(), encoding='utf-8') as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return [], None
+    out = []
+    for e in d.get('events', []):
+        try:
+            st, en = datetime.fromisoformat(e['start']), datetime.fromisoformat(e['end'])
+        except (KeyError, ValueError):
+            continue
+        if en < start or st > end:
+            continue
+        out.append({'cal': e.get('calendar') or 'iPhone', 'color': iphone_couleur(e.get('calendar') or 'iPhone'), 'title': e.get('title') or '(sans titre)',
+                    'location': e.get('location', ''), 'allDay': bool(e.get('allDay')), 'start': e['start'], 'end': e['end']})
+    alerte = None
+    try:
+        age = datetime.now(TZ) - datetime.fromisoformat(d['at'])
+        if age > timedelta(days=2):
+            alerte = f"Agenda de l'iPhone : dernier envoi du raccourci il y a {age.days} jours"
+    except (KeyError, ValueError):
+        pass
+    return out, alerte
+
+
 def agenda(days):
     now = datetime.now(TZ)
     start = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -430,6 +533,10 @@ def agenda(days):
         except Exception as e:
             log('Agenda', c.get('name'), e)
             errors.append(f"{c.get('name', 'Agenda')} : {e}")
+    evs, alerte = iphone_evenements(start, end)
+    events += evs
+    if alerte:
+        errors.append(alerte)
     events.sort(key=lambda e: (e['start'], not e['allDay']))
     return {'events': events, 'errors': errors, 'from': start.isoformat(), 'to': end.isoformat(), 'at': now.isoformat()}
 
@@ -1493,6 +1600,19 @@ class Handler(BaseHTTPRequestHandler):
                 _, full = safe_path(rel_of(root, parent) + '/' + name)
                 os.makedirs(full, exist_ok=True)
                 return self.reply(200, {'path': rel_of(root, full)})
+            if u.path == '/api/agenda/iphone':
+                length = int(self.headers.get('Content-Length') or 0)
+                if length > 4 * 1024 * 1024:
+                    return self.refuse(413, {'error': 'envoi trop gros : réduis la période du raccourci'})
+                self.corps_lu = True
+                evs, refus = iphone_lire_envoi(self.rfile.read(length))
+                if not evs and refus:
+                    return self.reply(400, {'error': f"aucune date lisible ({refus} lignes) : dans le raccourci, mets les dates au format ISO 8601"})
+                iphone_enregistrer(evs)
+                CACHE.clear()
+                cals = sorted({e['calendar'] for e in evs})
+                return self.reply(200, {'ok': True, 'events': len(evs), 'ignored': refus, 'calendars': cals,
+                                        'message': f"{len(evs)} événements reçus ({', '.join(cals) or 'aucun agenda'})"})
             if u.path == '/api/route':
                 length = int(self.headers.get('Content-Length') or 0)
                 if length > 200000:

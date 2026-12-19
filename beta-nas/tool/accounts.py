@@ -70,7 +70,7 @@ DOMAINS = {
     "gmx": ["gmx.com", "gmx.fr", "gmx.net"],
 }
 LABELS = {"icloud": "iCloud", "gmail": "Gmail", "google": "Google", "microsoft": "Outlook", "yahoo": "Yahoo", "orange": "Orange",
-          "free": "Free", "sfr": "SFR", "laposte": "La Poste", "gmx": "GMX", "imap": "IMAP", "caldav": "CalDAV", "ics": "Lien .ics"}
+          "free": "Free", "sfr": "SFR", "laposte": "La Poste", "gmx": "GMX", "imap": "IMAP", "caldav": "CalDAV", "ics": "Lien .ics", "iphone": "iPhone"}
 
 
 # --- Chiffrement -------------------------------------------------------------------
@@ -378,6 +378,10 @@ def add():
         acc = find_or_new(user, "ics", "")
         acc["label"] = str(d.get("name") or "").strip()[:60]
         return jsonify(_finish(acc, False, True, cal_cfg={"kind": "ics", "url": url}))
+    if provider == "iphone":  # agenda envoyé par le raccourci iOS au pont Betanova (lecture seule)
+        acc = next((a for a in of(user) if a["provider"] == "iphone"), None) or find_or_new(user, "iphone", "")
+        acc["label"] = "Calendrier de l'iPhone"
+        return jsonify(_finish(acc, False, True, cal_cfg={"kind": "iphone", "readonly": True}))
     if provider == "caldav":
         url = str(d.get("url") or "").strip()
         if not re.match(r"https?://", url):

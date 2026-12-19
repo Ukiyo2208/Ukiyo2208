@@ -70,6 +70,11 @@ input,textarea,select{font:inherit;font-size:16px;color:inherit;background:var(-
 .modesw button.on{background:var(--a);color:var(--aInk)}
 .hello{display:flex;align-items:center;gap:12px;margin:4px 2px 16px}
 .hello>div{flex:1}
+.tuto-ip{margin:0 0 10px;padding-left:20px;font-size:14px;line-height:1.45}.tuto-ip li{margin-bottom:6px}.tuto-ip code{font-size:12px;word-break:break-word;background:var(--soft);padding:1px 4px;border-radius:5px}
+.meteo{display:block;width:100%;text-align:left;margin:0 0 14px;padding:12px 14px;border-radius:18px;border:1px solid var(--line);background:var(--panel);color:inherit;font:inherit;cursor:pointer}
+.meteo.vide{display:flex;gap:12px;align-items:center}.meteo.vide>span:first-child{font-size:26px}.meteo small{display:block;opacity:.7;font-size:12px}
+.mt-haut{display:flex;align-items:center;gap:12px}.mt-ic{font-size:34px;line-height:1}.mt-t b{font-size:28px;font-weight:700}.mt-d{flex:1;min-width:0}
+.mt-h{display:flex;justify-content:space-between;margin-top:10px;padding-top:8px;border-top:1px solid var(--line);text-align:center}.mt-h span{display:flex;flex-direction:column;align-items:center;gap:1px;font-size:15px}.mt-h b{font-size:13px}
 .hello .st::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#e0567a;margin:0 5px 1px 0}
 .hello .st.ok::before{background:#2fbf71}
 #side .hgear{display:none}
@@ -558,6 +563,20 @@ body.navigating #top{display:none}
     <label>Dossier de musique sur le NAS<input id="sMusic" autocapitalize="off" autocorrect="off" placeholder="Musique"></label>
     <button type="button" class="btn" id="testPont">Tester</button>
     <div id="cPontRes"></div>
+  </div>
+  <div class="ccard" id="ccIphone">
+    <div class="chd"><i>📅</i><span><b>Agenda de l’iPhone</b><small>Exchange, Outlook pro, iCloud… sans mot de passe d’application</small></span></div>
+    <p class="hint" style="margin-top:0">Un raccourci lit l’app Calendrier (qui a déjà tes comptes) et envoie les événements au pont. Ils apparaissent ici dans Agenda, et dans Bêta Hub (Agenda → Raccorder → « Calendrier de l’iPhone »).</p>
+    <ol class="tuto-ip">
+      <li>App <b>Raccourcis</b> → <b>+</b> → nomme-le « Agenda vers Betanova ».</li>
+      <li><b>Rechercher des événements du calendrier</b> : Date de début « est dans les prochains » <b>60 jours</b> · Limite : non.</li>
+      <li><b>Répéter avec chaque élément</b>, et dedans une action <b>Texte</b> :<br><code>Titre ;; Date de début ;; Date de fin ;; Journée entière ;; Lieu ;; Calendrier</code><br>(variables de l’élément ; pour les deux dates, touche la variable → Format de date <b>ISO 8601</b>, heure incluse).</li>
+      <li>Après la boucle : <b>Combiner le texte</b> (Résultats de Répéter, avec Nouvelles lignes).</li>
+      <li><b>Obtenir le contenu de l’URL</b> : l’adresse ci-dessous · Méthode <b>POST</b> · En-tête <code>Authorization</code> = <code>Bearer</code> + ton jeton du pont · Corps : <b>Fichier</b> → Texte combiné.</li>
+      <li>Onglet <b>Automatisation</b> → Heure de la journée → toutes les heures (ou 7 h, 12 h, 18 h) → <b>Exécuter immédiatement</b>.</li>
+    </ol>
+    <div class="macts"><button type="button" class="btn2" id="cIpUrl">Copier l’adresse</button><button type="button" class="btn2" id="cIpKey">Copier « Bearer + jeton »</button></div>
+    <p class="hint" id="cIpTxt"></p>
   </div>
   <div class="ccard" id="ccNas">
     <div class="chd"><i>✦</i><span><b>IA du NAS</b><small>Ollama, LM Studio… (compatible OpenAI)</small></span><em class="cst" id="cstNas"></em></div>
@@ -1234,8 +1253,11 @@ dialog .bar{margin-top:6px}
 {
 const WEBLLM = 'https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.79/+esm';
 /* Modèles légers d'abord : pensés pour un iPhone avec peu de mémoire */
-const PREF = [/^Qwen2\.5-1\.5B-Instruct/, /^Llama-3\.2-1B-Instruct/, /^Qwen2\.5-3B-Instruct/, /^Qwen2\.5-0\.5B-Instruct/];
-const NOTE = ['recommandé iPhone Duo', 'plus rapide, économe', 'plus intelligent, plus gourmand', 'ultra léger'];
+const PREF = [/^Qwen3-1\.7B-/, /^Qwen3-4B-/, /^Llama-3\.2-3B-Instruct/, /^Qwen2\.5-1\.5B-Instruct/, /^Llama-3\.2-1B-Instruct/, /^Qwen2\.5-3B-Instruct/, /^Qwen2\.5-0\.5B-Instruct/];
+const NOTE = ['recommandé : malin et léger', 'le plus intelligent, iPhone 15 Pro et plus récents', 'bon en français, plus gourmand', 'ancien modèle conseillé', 'plus rapide, économe', 'plus gourmand', 'ultra léger'];
+/* Qwen3 : contexte et réponses plus longs (le modèle est prévu pour 4096 jetons), réflexion coupée */
+const isQwen3 = id => /^Qwen3-/.test(id || '');
+const ctxFor = id => isQwen3(id) ? 4096 : CTX, maxFor = id => isQwen3(id) ? 700 : MAXT;
 const CTX = 2048, MAXT = 400, KEEP = 8;
 const K = 'betanova.v1';
 const $ = s => document.querySelector(s);
@@ -1393,8 +1415,8 @@ async function loadModel(id) {
   let ok = false;
   try {
     await lib();
-    if (engine) { engine.setInitProgressCallback?.(cb); await engine.reload(id, {context_window_size: CTX}); }
-    else engine = await webllm.CreateMLCEngine(id, {initProgressCallback: cb}, {context_window_size: CTX});
+    if (engine) { engine.setInitProgressCallback?.(cb); await engine.reload(id, {context_window_size: ctxFor(id)}); }
+    else engine = await webllm.CreateMLCEngine(id, {initProgressCallback: cb}, {context_window_size: ctxFor(id)});
     S.set.model = id; save(); ok = true;
   } catch (e) {
     engine = null;
@@ -1404,8 +1426,27 @@ async function loadModel(id) {
   return ok;
 }
 async function* genLocal(messages, temperature) {
-  const s = await engine.chat.completions.create({messages, stream: true, temperature, max_tokens: MAXT});
-  for await (const ch of s) yield ch.choices[0]?.delta?.content || '';
+  const id = S.set.model;
+  if (isQwen3(id)) { messages = messages.map(m => ({...m})); const u = messages.findLast(m => m.role === 'user'); if (u) u.content += ' /no_think'; }
+  const s = await engine.chat.completions.create({messages, stream: true, temperature, max_tokens: maxFor(id)});
+  yield* sansReflexion((async function* () { for await (const ch of s) yield ch.choices[0]?.delta?.content || ''; })());
+}
+/* retire les blocs <think>…</think> (Qwen3 local ou modèle « qui réfléchit » sur le NAS), même coupés entre deux morceaux */
+async function* sansReflexion(gen) {
+  let buf = '', dans = false;
+  for await (const t of gen) {
+    buf += t;
+    for (;;) {
+      if (dans) { const j = buf.indexOf('</think>'); if (j < 0) { buf = buf.slice(-8); break; } buf = buf.slice(j + 8).replace(/^\s+/, ''); dans = false; continue; }
+      const i = buf.indexOf('<think>');
+      if (i >= 0) { if (i) yield buf.slice(0, i); buf = buf.slice(i + 7); dans = true; continue; }
+      const k = buf.lastIndexOf('<');
+      if (k >= 0 && buf.length - k < 8 && '<think>'.startsWith(buf.slice(k))) { if (k) yield buf.slice(0, k); buf = buf.slice(k); }
+      else { if (buf) yield buf; buf = ''; }
+      break;
+    }
+  }
+  if (!dans && buf) yield buf;
 }
 
 /* ---------- NAS (API compatible OpenAI : Ollama, LM Studio, llama.cpp…) ---------- */
@@ -1418,7 +1459,8 @@ async function nasOk(force) {
   catch { nasState = false; }
   nasAt = Date.now(); return nasState;
 }
-async function* genNas(messages, temperature, signal) {
+function genNas(messages, temperature, signal) { return sansReflexion(genNasBrut(messages, temperature, signal)); }
+async function* genNasBrut(messages, temperature, signal) {
   const r = await fetch(nasBase() + '/chat/completions', {method: 'POST', headers: nasHead(), signal, body: JSON.stringify({model: S.set.nasModel, messages, stream: true, temperature})});
   if (!r.ok) throw new Error('NAS : erreur ' + r.status);
   const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
@@ -1456,6 +1498,7 @@ function cur() {
 function sysPrompt(a) {
   const d = new Date().toLocaleDateString('fr-FR', {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'});
   let x = `${a.prompt.trim()}\nRéponds en français. Nous sommes le ${d} (${today()}), il est ${new Date().toTimeString().slice(0, 5)}.`;
+  const mt = meteoTexte(); if (mt && a.mode !== 'inv') x += `\nMétéo : ${mt}`;
   if (a.mode !== 'inv') x += `\n\nSi l'utilisateur te demande de noter, planifier ou programmer un rendez-vous, un événement ou un rappel, ajoute tout à la fin une ligne : [[rdv: titre | AAAA-MM-JJ HH:MM | durée en minutes | lieu]]. Laisse le lieu vide s'il n'est pas donné.`;
   if (a.mode !== 'inv' && a.mem?.length) x += `\n\nCe que tu sais de l'utilisateur :\n${a.mem.map(m => '- ' + m.t).join('\n')}`;
   if (a.mode !== 'inv' && a.memOn !== false) x += `\n\nSi l'utilisateur t'apprend une information durable sur lui (prénom, goûts, habitudes, projets) que tu ne connais pas encore, ajoute tout à la fin une ligne : [[souvenir: l'information en une phrase]]. Sinon, n'ajoute rien.`;
@@ -1850,6 +1893,7 @@ function renderHub(T) {
     ...dv.map(d => ({t: d.at, k: 'dev', id: d.id, name: d.client || 'Client à préciser', lab: d.ok ? 'Devis validé' : 'Devis'}))].sort((x, y) => y.t - x.t).slice(0, 5);
   const html = `
     <div class="hello"><img src="icon-192.png" alt=""><div><b>${first ? 'Bonjour, ' + esc(first) : 'Bonjour'}</b><small>${esc(new Date().toLocaleDateString('fr-FR', {weekday: 'long', day: 'numeric', month: 'long'}))} · <span class="st ${engine || nasState ? 'ok' : ''}">${engine ? 'IA du téléphone prête' : nasState ? 'IA du NAS prête' : 'IA en attente'}</span>${pontOk() && nasUp !== null ? ` · <span class="nasst${nasUp ? ' ok' : ''}"><i></i>${nasUp ? 'NAS connecté' : 'NAS hors de portée'}</span>` : ''}</small></div><button class="ib hgear" data-set="1" aria-label="Réglages"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button></div>
+    ${meteoCarte()}
     ${!ready() && !loading ? '<button class="warnb" data-go="chat"><span>L’IA n’est pas encore prête. Touche ici pour télécharger le modèle du téléphone ou brancher ton NAS.</span></button>' : ''}
     <div class="modesw" role="group" aria-label="Mode"><button data-mode="perso" class="${pro ? '' : 'on'}" aria-pressed="${!pro}">Perso</button><button data-mode="pro" class="${pro ? 'on' : ''}" aria-pressed="${pro}">Pro</button></div>
     <h4>${pro ? 'Assistants pro' : 'Assistant'}</h4>
@@ -1893,7 +1937,62 @@ function connCards(T) {
       <button class="hcard" data-set="1"><i><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></i><span><b>Réglages</b><small>Apparence, IA, dictée, sauvegarde</small></span></button>
     </div>`;
 }
+/* ---------- Météo (Open-Meteo : gratuit, sans clé, données Météo-France incluses) ---------- */
+const WMO = {0: ['☀️', 'Ciel dégagé'], 1: ['🌤️', 'Plutôt dégagé'], 2: ['⛅', 'Partiellement nuageux'], 3: ['☁️', 'Couvert'], 45: ['🌫️', 'Brouillard'], 48: ['🌫️', 'Brouillard givrant'],
+  51: ['🌦️', 'Bruine légère'], 53: ['🌦️', 'Bruine'], 55: ['🌧️', 'Bruine forte'], 56: ['🌧️', 'Bruine verglaçante'], 57: ['🌧️', 'Bruine verglaçante'],
+  61: ['🌦️', 'Pluie faible'], 63: ['🌧️', 'Pluie'], 65: ['🌧️', 'Forte pluie'], 66: ['🌧️', 'Pluie verglaçante'], 67: ['🌧️', 'Pluie verglaçante'],
+  71: ['🌨️', 'Neige faible'], 73: ['🌨️', 'Neige'], 75: ['❄️', 'Forte neige'], 77: ['🌨️', 'Grains de neige'],
+  80: ['🌦️', 'Averses'], 81: ['🌧️', 'Averses'], 82: ['⛈️', 'Fortes averses'], 85: ['🌨️', 'Averses de neige'], 86: ['❄️', 'Averses de neige'],
+  95: ['⛈️', 'Orage'], 96: ['⛈️', 'Orage et grêle'], 99: ['⛈️', 'Orage et grêle']};
+const wmo = c => WMO[c] || ['🌡️', 'Météo'];
+let meteoEnCours = false;
+async function geoAutorisee() { try { return (await navigator.permissions.query({name: 'geolocation'})).state === 'granted'; } catch { return false; } }
+function meteoLieu() {
+  if (nv.pos) return {lat: nv.pos[1], lon: nv.pos[0], ici: true};
+  const h = S.nav?.favs?.find(f => f.k === 'home'); if (h) return {lat: h.lat, lon: h.lon, nom: 'Maison'};
+  if (S.meteo?.lat != null) return {lat: S.meteo.lat, lon: S.meteo.lon, nom: S.meteo.nom};
+  return null;
+}
+async function meteoCharger(demander) {
+  if (meteoEnCours || !navigator.onLine) return;
+  let l = meteoLieu();
+  if ((!l || !l.ici) && (demander || await geoAutorisee())) { try { await posNow(); l = meteoLieu(); } catch { if (demander) toast('Position refusée : la météo prend la maison si elle est définie dans Navigation.'); } }
+  if (!l) return;
+  meteoEnCours = true;
+  try {
+    const u = 'https://api.open-meteo.com/v1/forecast?latitude=' + l.lat.toFixed(3) + '&longitude=' + l.lon.toFixed(3)
+      + '&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,precipitation,is_day'
+      + '&hourly=temperature_2m,precipitation_probability,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset'
+      + '&timezone=auto&forecast_days=3&wind_speed_unit=kmh';
+    const r = await fetch(u, {signal: AbortSignal.timeout(10000)}); if (!r.ok) throw new Error('météo ' + r.status);
+    const d = await r.json();
+    let nom = l.nom || '';
+    if (l.ici) { try { nom = ((await reverse([l.lon, l.lat])) || '').split(/\d{5}\s*/).pop().split(',')[0].trim(); } catch {} }
+    S.meteo = {at: Date.now(), lat: l.lat, lon: l.lon, nom, d}; save();
+    if (S.tab === 'home' || wide()) render();
+  } catch {} finally { meteoEnCours = false; }
+}
+function meteoTexte() {
+  const m = S.meteo; if (!m?.d?.current || Date.now() - m.at > 3 * 3600e3) return '';
+  const c = m.d.current, j = m.d.daily;
+  return `${m.nom ? m.nom + ', ' : ''}${Math.round(c.temperature_2m)} °C, ${wmo(c.weather_code)[1].toLowerCase()} ; aujourd'hui ${Math.round(j.temperature_2m_min[0])} à ${Math.round(j.temperature_2m_max[0])} °C, pluie ${j.precipitation_probability_max[0] ?? 0} % ; demain ${Math.round(j.temperature_2m_min[1])} à ${Math.round(j.temperature_2m_max[1])} °C, ${wmo(j.weather_code[1])[1].toLowerCase()}.`;
+}
+function meteoCarte() {
+  const m = S.meteo;
+  if (!m || Date.now() - m.at > 30 * 60e3) setTimeout(() => meteoCharger(false), 300);
+  if (!m?.d?.current) return '<button class="meteo vide" data-meteo="1"><span>🌤️</span><span><b>Météo</b><small>Touche pour la météo là où tu es</small></span></button>';
+  const c = m.d.current, j = m.d.daily, h = m.d.hourly;
+  const now = Date.now(), i0 = Math.max(0, h.time.findIndex(t => Date.parse(t) > now - 3600e3));
+  const heures = [0, 3, 6, 9, 12].map(k => i0 + k).filter(i => i < h.time.length)
+    .map(i => `<span><small>${h.time[i].slice(11, 13)} h</small>${wmo(h.weather_code[i])[0]}<b>${Math.round(h.temperature_2m[i])}°</b><small>${h.precipitation_probability[i] ?? 0} %</small></span>`).join('');
+  const ic = c.is_day === 0 && [0, 1].includes(c.weather_code) ? '🌙' : wmo(c.weather_code)[0];
+  return `<button class="meteo" data-meteo="1" aria-label="Actualiser la météo">
+    <div class="mt-haut"><span class="mt-ic">${ic}</span><span class="mt-t"><b>${Math.round(c.temperature_2m)}°</b><small>ressenti ${Math.round(c.apparent_temperature)}°</small></span>
+    <span class="mt-d"><b>${esc(wmo(c.weather_code)[1])}</b><small>${m.nom ? esc(m.nom) + ' · ' : ''}${Math.round(j.temperature_2m_min[0])}° / ${Math.round(j.temperature_2m_max[0])}° · vent ${Math.round(c.wind_speed_10m)} km/h</small><small>Demain ${wmo(j.weather_code[1])[0]} ${Math.round(j.temperature_2m_min[1])}° / ${Math.round(j.temperature_2m_max[1])}° · pluie ${j.precipitation_probability_max[1] ?? 0} %</small></span></div>
+    <div class="mt-h">${heures}</div></button>`;
+}
 function hubClick(e) {
+  if (e.target.closest('[data-meteo]')) { S.meteo && (S.meteo.at = 0); return meteoCharger(true); }
   const b = e.target.closest('[data-go],[data-agent],[data-ovis],[data-odev],[data-mode],[data-newag],[data-conv],[data-set]'); if (!b) return;
   if (b.dataset.set) return openSet();
   if (b.dataset.mode) return setMode(b.dataset.mode);
@@ -4691,6 +4790,7 @@ const PUB = [
   ['route', 'Itinéraires de secours (OpenStreetMap)', 'Quand le NAS ne répond pas', 'https://valhalla1.openstreetmap.de/status'],
   ['tiles', 'Carte de secours (OpenFreeMap)', 'Quand le NAS ne répond pas', 'https://tiles.openfreemap.org/styles/liberty'],
   ['fuel', 'Prix des carburants (data.economie.gouv.fr)', 'Mis à jour toutes les 10 minutes', 'https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/prix-des-carburants-en-france-flux-instantane-v2/records?limit=1'],
+  ['meteo', 'Météo (Open-Meteo)', 'Carte météo de l’accueil, sans compte', 'https://api.open-meteo.com/v1/forecast?latitude=48.85&longitude=2.35&current=temperature_2m'],
   ['radio', 'Radios (Radio France)', 'FIP, France Inter, France Culture…', 'https://icecast.radiofrance.fr/'],
   ['lib', 'Bibliothèques de l’app (jsDelivr)', 'Téléchargées une fois, puis gardées', 'https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/package.json'],
 ];
@@ -4775,6 +4875,10 @@ $('#testPub').addEventListener('click', async () => {
   cstSet('pub', ok === PUB.length ? true : ok ? 'part' : false); $('#testPub').disabled = false; renderConn();
   if (!ok) toast(navigator.onLine ? 'Aucun service public joignable' : 'Pas de réseau');
 });
+const ipUrl = () => ((S.set.pont || S.set.pontLan || '').trim().replace(/\/+$/, '') || 'https://betanova-pont.xxxx.ts.net') + '/api/agenda/iphone';
+async function copier(txt, ok) { try { await navigator.clipboard.writeText(txt); toast(ok); } catch { prompt('Copie ce texte :', txt); } }
+$('#cIpUrl').addEventListener('click', () => { $('#cIpTxt').textContent = ipUrl(); copier(ipUrl(), 'Adresse copiée : colle-la dans « Obtenir le contenu de l’URL »'); });
+$('#cIpKey').addEventListener('click', () => { if (!S.set.pontKey) return toast('Renseigne d’abord le jeton du pont ci-dessus'); copier('Bearer ' + S.set.pontKey, 'Copié : colle-le comme valeur de l’en-tête Authorization'); });
 const CONF_KEYS = ['pont', 'pontLan', 'pontKey', 'music', 'url', 'nasModel', 'key', 'pl', 'plKey'];
 $('#cExport').addEventListener('click', async () => {
   const txt = 'betanova-mobile:' + btoa(unescape(encodeURIComponent(JSON.stringify(Object.fromEntries(CONF_KEYS.map(k => [k, S.set[k] || '']))))));

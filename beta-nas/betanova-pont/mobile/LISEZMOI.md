@@ -93,8 +93,9 @@ Chaque espace a ses propres visites, ses outils et son PDF :
 Dans les réglages, touche **« Préparer le scan et le PDF pour le hors-ligne »** une fois, en Wi-Fi.
 
 ## Économie de ressources (pensée pour le téléphone)
-- Les modèles proposés sont légers : Qwen2.5-1.5B (~1,6 Go, recommandé sur l'iPhone Duo, qui a 12 Go de RAM), Llama-3.2-1B (~0,9 Go, plus rapide et plus économe) et Qwen2.5-3B (plus intelligent, mais plus gourmand).
-- La fenêtre de contexte est réduite à 2 048 tokens, les réponses à 400 tokens, et seuls les 8 derniers messages sont envoyés. En mode inventaire, chaque dictée est traitée seule.
+- Modèles proposés (du plus conseillé au plus léger) : **Qwen3-1.7B** (~2 Go, recommandé : bien plus malin que l'ancien Qwen2.5-1.5B pour la même taille), **Qwen3-4B** (~3,4 Go, le plus intelligent, pour les iPhone 15 Pro et plus récents, 8 Go de RAM ou plus), Llama-3.2-3B (~2,3 Go), puis les anciens Qwen2.5-1.5B, Llama-3.2-1B, Qwen2.5-3B et Qwen2.5-0.5B. Les Qwen3 répondent directement (leur « réflexion » est coupée pour aller vite).
+- Pour encore plus d'intelligence, garde la source **Auto** : à la maison ou par Tailscale, c'est le modèle du NAS (Ollama) qui répond.
+- La fenêtre de contexte est de 2 048 tokens (4 096 pour les Qwen3), les réponses de 400 tokens (700 pour les Qwen3), et seuls les 8 derniers messages sont envoyés. En mode inventaire, chaque dictée est traitée seule.
 - Les prompts sont courts, avec un exemple, ce qui marche mieux avec les petits modèles.
 - L'option « Économie d'énergie » libère le modèle de la mémoire après 2 minutes en arrière-plan.
 
@@ -159,6 +160,18 @@ Accueil (mode Perso) → Documents → **Mes fichiers** : tes dossiers du NAS, o
 ## Mode sombre
 
 Betanova est maintenant en sombre par défaut. Réglages → Apparence : Sombre, Clair, ou « Comme l’iPhone ».
+
+## Météo
+Carte en haut de l'accueil : température, ressenti, ciel, vent, prochaines heures et demain. Source : **Open-Meteo** (gratuit, sans compte, modèles de Météo-France inclus), actualisée toutes les 30 minutes ; touche la carte pour la mettre à jour. Position : celle du téléphone (si tu l'as autorisée), sinon la **Maison** de la Navigation. Les agents connaissent aussi la météo du moment.
+
+## Agenda de l'iPhone (Exchange, Outlook pro, iCloud) sans mot de passe d'application
+L'app Calendrier de l'iPhone a déjà tes comptes : un **raccourci** les envoie au pont toutes les heures (lecture seule). Le mode d'emploi pas à pas est dans **Connexions → Agenda de l'iPhone**, avec l'adresse et le jeton à copier. Résumé :
+1. Raccourcis → + → **Rechercher des événements du calendrier** (prochains 60 jours, sans limite).
+2. **Répéter avec chaque élément** → **Texte** : `Titre ;; Date de début ;; Date de fin ;; Journée entière ;; Lieu ;; Calendrier` (dates au format **ISO 8601**, heure incluse).
+3. **Combiner le texte** (nouvelles lignes) → **Obtenir le contenu de l'URL** : `https://betanova-pont.xxxx.ts.net/api/agenda/iphone`, POST, en-tête `Authorization: Bearer <jeton du pont>`, corps « Fichier » = le texte combiné.
+4. Automatisation → Heure de la journée → toutes les heures → Exécuter immédiatement.
+Les événements apparaissent dans **Agenda** ici, et dans **Bêta Hub** (Agenda → Raccorder un agenda → « Calendrier de l'iPhone »). Si le raccourci ne tourne plus pendant 2 jours, l'agenda l'indique.
+Pour **iCloud seul**, le plus simple reste le raccordement direct (mot de passe pour app créé sur account.apple.com) : il permet aussi d'ajouter des rendez-vous depuis Bêta Hub.
 
 ## Agenda et Mails
 
