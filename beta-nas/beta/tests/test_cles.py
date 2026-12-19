@@ -65,3 +65,50 @@ def test_routes_des_cles(monkeypatch, tmp_path):
         assert c.get("/v1/moi", headers=lecture).status_code == 401
         assert "access-control-allow-origin" not in c.options("/v1/moi", headers={"Origin": "https://nova.exemple.fr", "Access-Control-Request-Method": "GET"}).headers
         main._garde.__init__()
+
+
+def test_pause_d_une_cle_et_de_toute_l_api(tmp_path):
+    c = cles_.Cles(tmp_path / "cles.json")
+    cle, info = c.creer("Bêta Nova", ["lecture"])
+    autre, _ = c.creer("Autre", ["lecture"])
+    assert c.mettre_en_pause(info["id"], 60, maintenant=1000)
+    with pytest.raises(cles_.CleEnPause, match="en pause"):
+        c.resoudre(cle, maintenant=1000 + 59 * 60)
+    assert c.resoudre(cle, maintenant=1000 + 61 * 60)  # la pause se termine toute seule
+    assert c.resoudre(autre)  # les autres clés continuent
+    assert c.mettre_en_pause("tout")  # toute l'API, sans fin
+    for k in (cle, autre):
+        with pytest.raises(cles_.CleEnPause, match="relancée"):
+            c.resoudre(k)
+    assert cles_.Cles(tmp_path / "cles.json").etat_pause()["pause"]  # gardé après un redémarrage
+    assert c.reprendre("tout") and c.resoudre(autre) and not c.etat_pause()["pause"]
+    assert not c.mettre_en_pause("inconnue")
+
+
+def test_routes_de_pause(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    from app import main
+    for k, v in {"BETA_TOKEN": "secret", "BETA_CONFIG": str(tmp_path / "absent.yaml"), "OLLAMA_URL": "http://127.0.0.1:9", "ALERTES": "non",
+                 "BETA_DONNEES": str(tmp_path / "donnees")}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.delenv("HTTPS_PORT", raising=False)
+    monkeypatch.setattr(main, "_envoyer", lambda m: None)
+    h = {"Authorization": "Bearer secret"}
+    with TestClient(main.app) as c:
+        main.etat.pop("cles", None)
+        main._garde.__init__()
+        r = c.post("/v1/cles", headers=h, json={"nom": "Bêta Nova", "droits": ["lecture"]}).json()
+        k = {"Authorization": f"Bearer {r['cle']}"}
+        assert c.post(f"/v1/cles/{r['id']}/pause", headers=k, json={"minutes": 60}).status_code == 403  # une clé ne se relance pas elle-même
+        assert c.post(f"/v1/cles/{r['id']}/pause", headers=h, json={"minutes": 60}).status_code == 200
+        p = c.get("/v1/moi", headers=k)
+        assert p.status_code == 423 and "pause" in p.json()["detail"]
+        assert next(x for x in c.get("/v1/cles", headers=h).json()["cles"] if x["id"] == r["id"])["pause"]
+        assert c.delete(f"/v1/cles/{r['id']}/pause", headers=h).status_code == 200 and c.get("/v1/moi", headers=k).status_code == 200
+        assert c.post("/v1/cles/tout/pause", headers=h, json={"minutes": 0}).json()["pause"] is True
+        assert c.get("/v1/moi", headers=k).status_code == 423 and c.get("/v1/moi", headers=h).status_code == 200  # le BETA_TOKEN passe
+        assert ("GET", "/v1/moi", 423) in [(x["m"], x["p"], x["s"]) for x in c.get(f"/v1/cles/{r['id']}/journal", headers=h).json()["appels"]]
+        for _ in range(8):  # une clé en pause ne compte pas comme un jeton faux
+            c.get("/v1/moi", headers=k)
+        assert c.delete("/v1/cles/tout/pause", headers=h).json()["pause"] is False and c.get("/v1/moi", headers=k).status_code == 200
+        assert c.post("/v1/cles/inconnue/pause", headers=h, json={}).status_code == 404

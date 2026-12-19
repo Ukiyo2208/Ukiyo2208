@@ -5,6 +5,8 @@
 - droits : « lecture » (GET seulement) ou « commandes » (aussi allumer, éteindre, parler à Bêta…) ;
 - chaque appel fait avec une clé est noté (heure, adresse, méthode, chemin, réponse) : Bêta home montre qui utilise
   l'API, combien de fois et pour quoi (300 derniers appels gardés) ;
+- pause : une clé, ou toute l'API d'un coup, se met en pause pour une durée (1 h, 8 h…) ou jusqu'à ce qu'on la relance ;
+  pendant la pause, la clé reste valable mais chaque appel reçoit 423 « API en pause » (noté dans le journal) ;
 - une clé ne gère jamais les clés, et ne passe jamais les protections de la tablette (alarme, voiture, Android :
   seulement sur le Wi-Fi de la maison, appareil approuvé et code).
 """
@@ -32,6 +34,20 @@ PREFIXE_HUB = "hub_"
 JOURNAL_MAX = 300
 
 
+class CleEnPause(Exception):
+    """Clé valable, mais elle (ou toute l'API) est en pause."""
+
+    def __init__(self, cle: dict, jusqua: float | None) -> None:
+        self.cle, self.jusqua = cle, jusqua
+        quand = time.strftime("%d/%m à %H:%M", time.localtime(jusqua)) if jusqua else "jusqu'à ce qu'elle soit relancée"
+        super().__init__(f"API en pause {'jusqu’au ' + quand if jusqua else quand}")
+
+
+def _en_pause(valeur: float | None, maintenant: float) -> bool:
+    """None : active ; 0 : en pause sans fin ; un instant : en pause jusque-là."""
+    return valeur is not None and (valeur == 0 or valeur > maintenant)
+
+
 def _empreinte(cle: str) -> str:
     return hashlib.sha256(cle.encode()).hexdigest()
 
@@ -54,12 +70,13 @@ class Cles:
         d = _lire(fichier, {})
         self.cles: list[dict] = d.get("cles", [])
         self.journal: list[dict] = d.get("journal", [])  # [{cle, t, ip, m, p, s}] du plus ancien au plus récent
+        self.pause: float | None = d.get("pause")  # toute l'API : None, 0 (sans fin) ou jusqu'à cet instant
         self._verrou = threading.Lock()
         self._sauve = 0.0
 
     def _enregistrer(self) -> None:
         self._sauve = time.time()
-        _ecrire(self.fichier, {"cles": self.cles, "journal": self.journal})
+        _ecrire(self.fichier, {"cles": self.cles, "journal": self.journal, "pause": self.pause})
 
     def noter(self, ident: str, ip: str, methode: str, chemin: str, statut: int, maintenant: float | None = None) -> None:
         """Un appel fait avec la clé (gardé sur le disque au plus toutes les 30 s)."""
@@ -109,11 +126,39 @@ class Cles:
         trouvee = next((c for c in self.cles if hmac.compare_digest(c["empreinte"], e)), None)
         if not trouvee or (trouvee.get("expire") and trouvee["expire"] < maintenant):
             return None
+        for valeur in (self.pause, trouvee.get("pause")):
+            if _en_pause(valeur, maintenant):
+                raise CleEnPause(trouvee, valeur or None)
         if maintenant - trouvee.get("utilisee", 0) > 60:  # pas d'écriture à chaque appel
             with self._verrou:
                 trouvee.update(utilisee=maintenant, ip=ip[:45])
                 self._enregistrer()
         return trouvee
+
+    def mettre_en_pause(self, ident: str, minutes: int = 0, maintenant: float | None = None) -> bool:
+        """ident « tout » : toute l'API ; minutes 0 : jusqu'à ce qu'on la relance. False si la clé est inconnue."""
+        valeur = (maintenant or time.time()) + minutes * 60 if minutes > 0 else 0
+        return self._regler_pause(ident, valeur)
+
+    def reprendre(self, ident: str) -> bool:
+        return self._regler_pause(ident, None)
+
+    def _regler_pause(self, ident: str, valeur: float | None) -> bool:
+        with self._verrou:
+            if ident == "tout":
+                self.pause = valeur
+            else:
+                c = next((c for c in self.cles if c["id"] == ident), None)
+                if not c:
+                    return False
+                c["pause"] = valeur
+            self._enregistrer()
+        return True
+
+    def etat_pause(self, maintenant: float | None = None) -> dict:
+        """Pour la page : {pause, jusqua} de toute l'API."""
+        maintenant = maintenant or time.time()
+        return {"pause": _en_pause(self.pause, maintenant), "jusqua": self.pause or None}
 
     def revoquer(self, ident: str) -> bool:
         with self._verrou:
@@ -128,7 +173,9 @@ class Cles:
 
     @staticmethod
     def publique(c: dict) -> dict:
-        return {k: c.get(k) for k in ("id", "nom", "droits", "origines", "debut", "creee", "expire", "utilisee", "ip")}
+        pause = _en_pause(c.get("pause"), time.time())
+        return {k: c.get(k) for k in ("id", "nom", "droits", "origines", "debut", "creee", "expire", "utilisee", "ip")} | {
+            "pause": pause, "pause_jusqua": (c.get("pause") or None) if pause else None}
 
 
 def autorise(cle: dict, methode: str) -> bool:

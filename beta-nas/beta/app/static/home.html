@@ -209,6 +209,16 @@
   .auto { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--bord);
     border-radius: 12px; background: rgba(10, 18, 56, .5); }
   .auto .actions-auto { display: flex; gap: 6px; align-items: center; }
+  /* ---------- éditeur YAML (automatisations et scripts de Home Assistant) ---------- */
+  .outils-yaml { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 10px; }
+  dialog.editeur-yaml { width: min(860px, 96vw); max-height: 92vh; padding: 0; border: 1px solid var(--bord); border-radius: 18px;
+                        background: #0b1236; color: inherit; }
+  dialog.editeur-yaml::backdrop { background: rgba(0, 0, 0, .65); }
+  .editeur-yaml .tete { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--bord); }
+  .editeur-yaml .tete h3 { margin: 0; flex: 1; font-size: 17px; }
+  .editeur-yaml .corps { padding: 12px 16px 16px; display: grid; gap: 10px; }
+  .editeur-yaml textarea { min-height: 52vh; }
+  .editeur-yaml .refus { color: #ffcf5a; font-size: 13px; margin: 0; }
   .suggestion { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 10px 12px;
     border: 1px solid var(--bord); border-radius: 12px; background: rgba(10, 18, 56, .5); }
   .suggestion .icone-sugg { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-size: 17px;
@@ -296,6 +306,9 @@
   .rt-volets { display: grid; gap: 6px; }
   .rt-volet { display: flex; align-items: center; gap: 8px; font-size: 14px; } .rt-volet > span { flex: 1; min-width: 0; }
   .rt-volet small { color: var(--doux); }
+  #cl-liste .rt-volet, #cl-pause-ligne { flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--bord); }
+  #cl-liste .rt-volet > span, #cl-pause-ligne > span { flex: 1 1 100%; }
+  #filtre-autos { background: rgba(0, 0, 0, .3); border: 1px solid var(--bord); border-radius: 12px; padding: 8px 12px; color: inherit; font: inherit; }
   .rt-volet select { background: rgba(0, 0, 0, .35); border: 1px solid var(--bord); border-radius: 10px; padding: 5px 6px; color: inherit; font: inherit; }
   .cl-journal { overflow-x: auto; margin: 4px 0 8px; font-size: 12px; }
   .rt-choix { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
@@ -787,7 +800,27 @@
     <h3 class="sous-titre" style="margin-top:22px">Suggestions</h3>
     <div class="liste-autos" id="suggestions-autos"><div class="doux">Bêta regarde tes habitudes…</div></div>
     <h3 class="sous-titre" style="margin-top:22px">Tes automatisations</h3>
+    <div class="outils-yaml"><button class="bouton secondaire" type="button" data-yaml-nouveau="automation">＋ Écrire en YAML</button>
+      <input type="search" id="filtre-autos" placeholder="Chercher une automatisation…" style="flex:1;min-width:160px"></div>
     <div class="liste-autos" id="liste-autos"><div class="doux">Chargement…</div></div>
+    <h3 class="sous-titre" style="margin-top:22px">Scripts</h3>
+    <div class="outils-yaml"><button class="bouton secondaire" type="button" data-yaml-nouveau="script">＋ Nouveau script en YAML</button></div>
+    <div class="liste-autos" id="liste-scripts"><div class="doux">Chargement…</div></div>
+    <h3 class="sous-titre" style="margin-top:22px">Scènes</h3>
+    <div class="liste-autos" id="liste-scenes"><div class="doux">Chargement…</div></div>
+    <p class="doux" style="font-size:12px;margin-top:14px">Comme dans Home Assistant. Ce qui est enregistré ou lancé d'ici ne commande jamais une
+      serrure, la porte de garage, le portail ni l'alarme (lire leur état dans un déclencheur ou une condition reste possible).</p>
+    <dialog class="editeur-yaml" id="editeur-yaml">
+      <div class="tete"><h3 id="ey-titre">YAML</h3><button class="bouton secondaire" type="button" id="ey-fermer" aria-label="Fermer">✕</button></div>
+      <div class="corps">
+        <p class="refus" id="ey-refus" hidden></p>
+        <textarea class="yaml-auto" id="ey-texte" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+        <p class="doux" id="ey-etat" style="margin:0;font-size:13px"></p>
+        <p style="display:flex;gap:8px;flex-wrap:wrap;margin:0">
+          <button class="bouton" type="button" id="ey-enregistrer">Enregistrer dans Home Assistant</button>
+          <button class="bouton secondaire" type="button" id="ey-supprimer" hidden>Supprimer</button></p>
+      </div>
+    </dialog>
   </section>
 
   <section class="panneau verre" id="vue-routines" hidden>
@@ -948,6 +981,10 @@
       </div>
       <p style="margin:8px 0 0"><button class="bouton secondaire" type="button" id="cl-creer">Créer la clé</button></p>
       <div id="cl-nouvelle" class="rt-rapport" hidden></div>
+      <div class="rt-volet" id="cl-pause-ligne"><span id="cl-pause-etat">API…</span>
+        <select id="cl-pause-duree" aria-label="Durée de la pause"><option value="60">1 h</option><option value="240">4 h</option><option value="480">8 h</option>
+          <option value="1440">24 h</option><option value="10080">7 jours</option><option value="0">jusqu'à ce que je la relance</option></select>
+        <button class="bouton secondaire" type="button" id="cl-pause-tout">Mettre l'API en pause</button></div>
       <div id="cl-liste"></div>
     </section>
     <section class="abonnement" aria-label="Raccourci Siri">
@@ -2829,10 +2866,15 @@
   async function chargerCles() {
     let d;
     try { d = await api("/v1/cles"); } catch (err) { $("cl-liste").innerHTML = `<div class="doux">${e(err.message === "401" ? "Connecte-toi d'abord." : err.message)}</div>`; return; }
+    $("cl-pause-etat").innerHTML = d.pause ? `<b>⏸️ Toute l'API est en pause</b> ${d.jusqua ? "jusqu'au " + e(heureCourte(d.jusqua)) : "jusqu'à ce que tu la relances"}`
+                                           : "✅ L'API est active (les clés fonctionnent)";
+    $("cl-pause-tout").textContent = d.pause ? "Relancer l'API" : "Mettre l'API en pause";
+    $("cl-pause-tout").dataset.pause = d.pause ? "1" : "";
     $("cl-liste").innerHTML = d.cles.length ? d.cles.map((c) => `<div class="rt-volet"><span>${e(c.nom)} <small>${e(c.debut)} · ${c.droits.includes("commandes") ? "lire et commander" : "lecture seule"}
-      ${c.origines.length ? " · " + e(c.origines.join(", ")) : ""} · ${c.utilisee ? "utilisée le " + dateCourte(c.utilisee) + (c.ip ? " (" + e(c.ip) + ")" : "") : "jamais utilisée"}${c.expire ? " · expire le " + dateCourte(c.expire) : ""}
+      ${c.origines.length ? " · " + e(c.origines.join(", ")) : ""} · ${c.utilisee ? "utilisée le " + dateCourte(c.utilisee) + (c.ip ? " (" + e(c.ip) + ")" : "") : "jamais utilisée"}${c.expire ? " · expire le " + dateCourte(c.expire) : ""}${c.pause ? ` · <b>⏸️ en pause${c.pause_jusqua ? " jusqu'au " + e(heureCourte(c.pause_jusqua)) : ""}</b>` : ""}
       <br>📈 ${c.appels_24h} appel${c.appels_24h > 1 ? "s" : ""} en 24 h${c.refus_24h ? ` dont ${c.refus_24h} refusé${c.refus_24h > 1 ? "s" : ""}` : ""}${c.adresses.length ? " · depuis " + e(c.adresses.join(", ")) : ""}${c.dernier ? ` · dernier : ${e(c.dernier.m)} ${e(c.dernier.p)}` : ""}</small></span>
       <button class="bouton secondaire" type="button" data-cle-journal="${e(c.id)}">Journal</button>
+      <button class="bouton secondaire" type="button" data-cle-pause="${e(c.id)}" data-en-pause="${c.pause ? 1 : ""}">${c.pause ? "Relancer" : "Mettre en pause"}</button>
       <button class="bouton secondaire" type="button" data-cle-suppr="${e(c.id)}">Révoquer</button></div>
       <div class="cl-journal" id="cl-j-${e(c.id)}" hidden></div>`).join("") : `<div class="doux">Aucune clé pour l'instant.</div>`;
   }
@@ -2852,6 +2894,14 @@
     const t = ev.target.closest("button");
     if (!t) return;
     if (t.dataset.cleJournal) return afficherJournal(t.dataset.cleJournal);
+    if (t.dataset.clePause || t.id === "cl-pause-tout") {
+      const id = t.id === "cl-pause-tout" ? "tout" : t.dataset.clePause, enPause = t.id === "cl-pause-tout" ? t.dataset.pause : t.dataset.enPause;
+      try {
+        await api(`/v1/cles/${id}/pause`, enPause ? { method: "DELETE" } : { method: "POST", body: JSON.stringify({ minutes: +$("cl-pause-duree").value }) });
+        $("rt-etat").textContent = enPause ? "API relancée ✓" : "En pause ✓";
+      } catch (err) { $("rt-etat").textContent = err.message; }
+      return chargerCles();
+    }
     if (t.dataset.cleSuppr) {
       if (!confirm("Révoquer cette clé ? L'appli qui l'utilise n'aura plus accès.")) return;
       try { await api(`/v1/cles/${t.dataset.cleSuppr}`, { method: "DELETE" }); } catch (err) { $("rt-etat").textContent = err.message; }
@@ -3000,14 +3050,92 @@
     $("aide-saison").hidden = d.saison !== false;
     chargerSuggestions();
     const date = (t) => t ? new Date(t).toLocaleString("fr-FR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "jamais";
-    $("liste-autos").innerHTML = d.automatisations.map((a) => `<div class="auto">
-      <div style="min-width:0"><b>${e(a.nom)}</b>${a.beta ? ' <span class="badge">Bêta</span>' : ""}<div class="doux" style="font-size:12px">Dernière fois : ${e(date(a.derniere))}</div></div>
+    autosListe = d.automatisations;
+    afficherAutos();
+    chargerScripts();
+  }
+  let autosListe = [];
+  const dateHA = (t) => t ? new Date(t).toLocaleString("fr-FR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "jamais";
+  function afficherAutos() {
+    const q = ($("filtre-autos").value || "").trim().toLowerCase();
+    $("liste-autos").innerHTML = autosListe.filter((a) => !q || a.nom.toLowerCase().includes(q)).map((a) => `<div class="auto">
+      <div style="min-width:0"><b>${e(a.nom)}</b>${a.beta ? ' <span class="badge">Bêta</span>' : ""}<div class="doux" style="font-size:12px">Dernière fois : ${e(dateHA(a.derniere))}</div></div>
       <div class="actions-auto">
         <button class="bouton secondaire" data-auto-act="lancer" data-entite="${e(a.entite)}" title="Lancer maintenant">${ico("jouer")}</button>
-        ${a.beta ? `<button class="bouton secondaire" data-auto-suppr="${e(a.id)}" title="Supprimer">✕</button>` : ""}
+        ${a.id ? `<button class="bouton secondaire" data-yaml="automation" data-yaml-id="${e(a.id)}" data-yaml-nom="${e(a.nom)}" title="Voir et modifier le YAML">YAML</button>` : ""}
         <button class="interrupteur ${a.active ? "on" : ""}" data-auto-act="${a.active ? "desactiver" : "activer"}" data-entite="${e(a.entite)}" aria-label="Activer ou désactiver"></button>
-      </div></div>`).join("") || `<div class="doux">Aucune automatisation pour l'instant.</div>`;
+      </div></div>`).join("") || `<div class="doux">${q ? "Aucune automatisation ne correspond." : "Aucune automatisation pour l'instant."}</div>`;
   }
+  $("filtre-autos").addEventListener("input", afficherAutos);
+
+  // Scripts et scènes de Home Assistant
+  async function chargerScripts() {
+    let d;
+    try { d = await api("/v1/ha/scripts"); } catch (err) { $("liste-scripts").innerHTML = $("liste-scenes").innerHTML = `<div class="doux">${e(err.message)}</div>`; return; }
+    $("liste-scripts").innerHTML = d.scripts.map((x) => `<div class="auto">
+      <div style="min-width:0"><b>${e(x.nom)}</b><div class="doux" style="font-size:12px">${x.etat === "on" ? "En cours…" : "Dernière fois : " + e(dateHA(x.derniere))}</div></div>
+      <div class="actions-auto"><button class="bouton secondaire" data-ha-lancer="${e(x.entite)}" title="Lancer">${ico("jouer")}</button>
+        <button class="bouton secondaire" data-yaml="script" data-yaml-id="${e(x.id)}" data-yaml-nom="${e(x.nom)}" title="Voir et modifier le YAML">YAML</button></div></div>`).join("")
+      || `<div class="doux">Aucun script.</div>`;
+    $("liste-scenes").innerHTML = d.scenes.map((x) => `<div class="auto">
+      <div style="min-width:0"><b>${e(x.nom)}</b><div class="doux" style="font-size:12px">${x.membres} appareil(s)${x.derniere && x.derniere !== "unknown" ? " · activée " + e(dateHA(x.derniere)) : ""}</div></div>
+      <div class="actions-auto"><button class="bouton secondaire" data-ha-lancer="${e(x.entite)}" title="Activer">Activer</button></div></div>`).join("")
+      || `<div class="doux">Aucune scène.</div>`;
+  }
+
+  // Éditeur YAML : voir, modifier, créer, supprimer
+  const editeur = { sorte: "", id: "" };
+  async function ouvrirYaml(sorte, id, nom) {
+    Object.assign(editeur, { sorte, id });
+    $("ey-titre").textContent = id ? nom : sorte === "script" ? "Nouveau script" : "Nouvelle automatisation";
+    $("ey-refus").hidden = true; $("ey-etat").textContent = ""; $("ey-supprimer").hidden = !id;
+    $("ey-texte").value = "Chargement…"; $("ey-enregistrer").disabled = true;
+    $("editeur-yaml").showModal();
+    try {
+      if (id) {
+        const d = await api(`/v1/ha/yaml/${sorte}/${encodeURIComponent(id)}`);
+        $("ey-texte").value = d.yaml;
+        if (!d.modifiable) { $("ey-refus").hidden = false; $("ey-refus").textContent = `Lecture seule depuis Bêta : ${d.raison}`; }
+      } else $("ey-texte").value = (await api("/v1/ha/modeles"))[sorte];
+      $("ey-enregistrer").disabled = false;
+    } catch (err) { $("ey-texte").value = ""; $("ey-refus").hidden = false; $("ey-refus").textContent = err.message; }
+  }
+  $("ey-fermer").addEventListener("click", () => $("editeur-yaml").close());
+  $("ey-texte").addEventListener("keydown", (ev) => {  // Tab insère deux espaces (indentation YAML)
+    if (ev.key !== "Tab") return;
+    ev.preventDefault();
+    const t = ev.target, d = t.selectionStart;
+    t.setRangeText("  ", d, t.selectionEnd, "end");
+  });
+  $("ey-enregistrer").addEventListener("click", async () => {
+    $("ey-enregistrer").disabled = true; $("ey-etat").textContent = "Enregistrement…";
+    try {
+      const corps = JSON.stringify({ yaml: $("ey-texte").value });
+      const r = editeur.id ? await api(`/v1/ha/yaml/${editeur.sorte}/${encodeURIComponent(editeur.id)}`, { method: "PUT", body: corps })
+                           : await api(`/v1/ha/yaml/${editeur.sorte}`, { method: "POST", body: corps });
+      editeur.id = r.id; $("ey-supprimer").hidden = false; $("ey-refus").hidden = true;
+      $("ey-etat").textContent = `✅ « ${r.alias} » enregistré dans Home Assistant.`;
+      setTimeout(chargerAutos, 1200);
+    } catch (err) { $("ey-etat").textContent = err.message === "401" ? "" : `Pas enregistré : ${err.message}`; }
+    finally { $("ey-enregistrer").disabled = false; }
+  });
+  $("ey-supprimer").addEventListener("click", async () => {
+    if (!editeur.id || !confirm(`Supprimer « ${$("ey-titre").textContent} » de Home Assistant ? C'est définitif.`)) return;
+    try {
+      await api(`/v1/ha/yaml/${editeur.sorte}/${encodeURIComponent(editeur.id)}`, { method: "DELETE" });
+      $("editeur-yaml").close(); setTimeout(chargerAutos, 800);
+    } catch (err) { $("ey-etat").textContent = err.message; }
+  });
+  document.addEventListener("click", async (ev) => {
+    const y = ev.target.closest("[data-yaml]"), n = ev.target.closest("[data-yaml-nouveau]"), l = ev.target.closest("[data-ha-lancer]");
+    if (y) ouvrirYaml(y.dataset.yaml, y.dataset.yamlId, y.dataset.yamlNom);
+    if (n) ouvrirYaml(n.dataset.yamlNouveau, "", "");
+    if (l) {
+      try { await api("/v1/ha/lancer", { method: "POST", body: JSON.stringify({ entite: l.dataset.haLancer }) }); parler(l.dataset.haLancer.startsWith("scene.") ? "Scène activée." : "Script lancé."); }
+      catch (err) { if (err.message !== "401") alert(err.message); }
+      setTimeout(chargerScripts, 1000);
+    }
+  });
 
   // Suggestions sans IA : tes habitudes et des idées selon tes appareils, YAML déjà prêt
   let suggestionsListe = [];
@@ -3076,8 +3204,10 @@
   document.addEventListener("click", async (ev) => {
     const b = ev.target.closest("[data-auto-act]"), suppr = ev.target.closest("[data-auto-suppr]");
     if (b) {
-      await api("/v1/automatisations/action", { method: "POST", body: JSON.stringify({ entite: b.dataset.entite, action: b.dataset.autoAct }) }).catch(() => {});
-      if (b.dataset.autoAct === "lancer") parler("Automatisation lancée.");
+      try {
+        await api("/v1/automatisations/action", { method: "POST", body: JSON.stringify({ entite: b.dataset.entite, action: b.dataset.autoAct }) });
+        if (b.dataset.autoAct === "lancer") parler("Automatisation lancée.");
+      } catch (err) { if (err.message !== "401") alert(err.message); }
       setTimeout(chargerAutos, 800);
     }
     if (suppr && confirm("Supprimer cette automatisation de Home Assistant ?")) {

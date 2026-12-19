@@ -392,6 +392,30 @@ class HomeAssistant:
         r.raise_for_status()
         return r.json()
 
+    async def config_yaml(self, sorte: str, identifiant: str) -> dict:
+        """La configuration d'une automatisation (« automation ») ou d'un script (« script ») de l'éditeur de HA.
+        LookupError si elle n'existe pas dans l'éditeur (écrite dans les fichiers YAML de Home Assistant)."""
+        r = await self._client.get(f"/api/config/{sorte}/config/{identifiant}")
+        if r.status_code in (400, 404):
+            raise LookupError(identifiant)
+        r.raise_for_status()
+        return r.json()
+
+    async def sauver_yaml(self, sorte: str, identifiant: str, config: dict) -> None:
+        """Crée ou remplace, comme le bouton Enregistrer de l'éditeur de Home Assistant (qui recharge tout seul)."""
+        r = await self._client.post(f"/api/config/{sorte}/config/{identifiant}", json=config)
+        r.raise_for_status()
+
+    async def supprimer_yaml(self, sorte: str, identifiant: str) -> None:
+        r = await self._client.delete(f"/api/config/{sorte}/config/{identifiant}")
+        r.raise_for_status()
+
+    async def etats_bruts(self, domaines: tuple[str, ...] = ()) -> list[dict]:
+        """Les états bruts de Home Assistant (tous, ou ceux de quelques domaines)."""
+        r = await self._client.get("/api/states")
+        r.raise_for_status()
+        return [e for e in r.json() if not domaines or e.get("entity_id", "").split(".", 1)[0] in domaines]
+
     async def supprimer_automatisation(self, identifiant: str) -> None:
         r = await self._client.delete(f"/api/config/automation/config/{identifiant}")
         r.raise_for_status()

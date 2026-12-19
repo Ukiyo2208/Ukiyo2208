@@ -468,12 +468,16 @@
     try { d = await api("/hub/api/cles"); } catch (err) { $("cl-liste").innerHTML = `<p class="doux">${err.message.includes("clé") ? "Les clés se gèrent depuis la maison ou avec le BETA_TOKEN." : e(err.message)}</p>`; return; }
     if (!$("cl-droits").children.length) $("cl-droits").innerHTML = Object.entries(d.droits).map(([k, v]) => `<label><input type="checkbox" value="${e(k)}" ${k === "lecture" ? "checked" : ""}> <span>${e(v)}</span></label>`).join("");
     const date = (t) => new Date(t * 1000).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
-    $("cl-liste").innerHTML = d.cles.length ? d.cles.map((c) => `<div><b>${e(c.nom)}</b> <small>${e(c.debut)} · ${e(c.droits.join(", "))}${c.origines.length ? " · " + e(c.origines.join(", ")) : ""}
-      · ${c.utilisee ? "utilisée le " + date(c.utilisee) + (c.ip ? " (" + e(c.ip) + ")" : "") : "jamais utilisée"}${c.expire ? " · expire le " + date(c.expire) : ""}
+    const heure = (t) => new Date(t * 1000).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    const duree = `<select data-pause-duree aria-label="Durée de la pause"><option value="60">1 h</option><option value="240">4 h</option><option value="480">8 h</option><option value="1440">24 h</option><option value="10080">7 jours</option><option value="0">jusqu'à ce que je la relance</option></select>`;
+    $("cl-liste").innerHTML = `<div><b>${d.pause ? "⏸️ Toute l'API du Hub est en pause" : "✅ L'API du Hub est active"}</b> <small>${d.pause ? (d.jusqua ? "jusqu'au " + heure(d.jusqua) : "jusqu'à ce que tu la relances") : ""}</small>
+      <span class="ligne" style="margin-top:6px">${d.pause ? "" : duree}<button class="bouton mini secondaire" type="button" data-pause="tout" data-en-pause="${d.pause ? 1 : ""}">${d.pause ? "Relancer l'API" : "Mettre l'API en pause"}</button></span></div>` + (d.cles.length ? d.cles.map((c) => `<div><b>${e(c.nom)}</b> <small>${e(c.debut)} · ${e(c.droits.join(", "))}${c.origines.length ? " · " + e(c.origines.join(", ")) : ""}
+      · ${c.utilisee ? "utilisée le " + date(c.utilisee) + (c.ip ? " (" + e(c.ip) + ")" : "") : "jamais utilisée"}${c.expire ? " · expire le " + date(c.expire) : ""}${c.pause ? ` · <b>⏸️ en pause${c.pause_jusqua ? " jusqu'au " + heure(c.pause_jusqua) : ""}</b>` : ""}
       <br>📈 ${c.appels_24h} appel(s) en 24 h${c.refus_24h ? `, ${c.refus_24h} refusé(s)` : ""}${c.adresses.length ? " · depuis " + e(c.adresses.join(", ")) : ""}</small>
       <span class="ligne" style="margin-top:6px"><button class="bouton mini secondaire" type="button" data-journal="${e(c.id)}">Journal</button>
+      ${c.pause ? "" : duree}<button class="bouton mini secondaire" type="button" data-pause="${e(c.id)}" data-en-pause="${c.pause ? 1 : ""}">${c.pause ? "Relancer" : "Mettre en pause"}</button>
       <button class="bouton mini secondaire" type="button" data-revoquer="${e(c.id)}">Révoquer</button></span><div id="j-${e(c.id)}"></div></div>`).join("")
-      : `<p class="doux">Aucune clé pour l'instant.</p>`;
+      : `<p class="doux">Aucune clé pour l'instant.</p>`);
   }
   $("cl-creer").addEventListener("click", async () => {
     const choisis = [...$("cl-droits").querySelectorAll("input:checked")].map((x) => x.value);
@@ -488,7 +492,15 @@
     } catch (err) { toast(err.message); }
   });
   $("cl-liste").addEventListener("click", async (ev) => {
-    const j = ev.target.closest("[data-journal]"), r = ev.target.closest("[data-revoquer]");
+    const j = ev.target.closest("[data-journal]"), r = ev.target.closest("[data-revoquer]"), pz = ev.target.closest("[data-pause]");
+    if (pz) {
+      const minutes = +(pz.parentElement.querySelector("[data-pause-duree]")?.value || 0);
+      try {
+        await api(`/hub/api/cles/${pz.dataset.pause}/pause`, pz.dataset.enPause ? { method: "DELETE" } : { method: "POST", body: JSON.stringify({ minutes }) });
+        toast(pz.dataset.enPause ? "API relancée ✓" : "En pause ✓");
+      } catch (err) { toast(err.message); }
+      return chargerCles();
+    }
     if (r) {
       if (!confirm("Révoquer cette clé ? L'appli qui l'utilise n'aura plus accès.")) return;
       try { await api(`/hub/api/cles/${r.dataset.revoquer}`, { method: "DELETE" }); } catch (err) { toast(err.message); }

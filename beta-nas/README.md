@@ -476,6 +476,27 @@ l'appli (raccourci iPhone ou appli Android, voir plus bas).
 - **Rapport du mois**, le 1er à 9 h : consommation et coût du mois écoulé (comparés au mois d'avant), part en heures
   creuses, production solaire, recharges (kWh, €, % de batterie, économie des heures creuses) et pic de puissance.
 
+### Automatisations, scripts et scènes de Home Assistant (Bêta home › Automatisations)
+
+Comme les pages de Home Assistant, dans Bêta Home :
+
+- **Toutes les automatisations** : chercher, activer / désactiver, lancer, et **YAML** pour voir et modifier (bouton
+  « Enregistrer dans Home Assistant », qui recharge tout seul) ou **Supprimer** (confirmation demandée).
+- **« ＋ Écrire en YAML »** : une nouvelle automatisation écrite à la main (un modèle est proposé). Ou décris-la en
+  français, l'IA l'écrit, tu relis.
+- **Scripts** : lancer, voir et modifier le YAML, **« ＋ Nouveau script en YAML »**. **Scènes** : activer.
+- **Garde-fous** : avant d'enregistrer ou de lancer, Bêta vérifie les actions, et aussi celles des scripts appelés et
+  des scènes activées. Refusé : serrures, alarme, porte de garage, portail (et tout ce qui porte ces noms), une action
+  sur une pièce, un étage ou une étiquette entière pour les volets et les prises (choisis les entités une par une), les
+  templates (`{{ … }}`) dans les actions. Lire leur état dans un déclencheur ou une condition reste possible.
+- **Limites** : ce qui est écrit dans les fichiers de Home Assistant (`configuration.yaml`, `automations.yaml` hors
+  éditeur, `scripts.yaml` à la main…) n'existe pas dans l'éditeur de HA : Bêta le montre, l'active ou le désactive,
+  mais ne le modifie pas et ne le lance pas (il ne peut pas vérifier ce qu'il fait). Une clé d'API peut lire le YAML,
+  pas le modifier ni le supprimer. Les pièces et les étages sont ceux de Home Assistant (onglet Maison).
+
+API : `GET /v1/automatisations`, `GET`/`PUT`/`DELETE /v1/ha/yaml/{automation|script}/{id}`, `POST /v1/ha/yaml/{automation|script}`,
+`GET /v1/ha/modeles`, `GET /v1/ha/scripts`, `POST /v1/ha/lancer {"entite": "script.x"}`.
+
 ### Routines (Bêta home › ⋯ Options › Routines)
 
 - **Volets selon le soleil** : pour chaque volet, choisis le côté de la maison (Sud, Ouest…). Une fois l'option
@@ -1005,6 +1026,13 @@ Trois API séparées, chacune avec ses clés, révocables à tout moment. Une cl
     ne quittent jamais le NAS.
 - **Appli web** : indique l'adresse de Bêta Nova (ex. `https://nova.exemple.fr`) en créant la clé. Seule cette adresse a
   le droit d'appeler l'API depuis le navigateur (CORS) ; les autres sites n'ont rien.
+- **Mettre l'API en pause** : sous la liste des clés, **« Mettre l'API en pause »** pour 1 h, 4 h, 8 h, 24 h, 7 jours ou
+  jusqu'à ce que tu la relances ; ou **« Mettre en pause »** sur une seule clé. Pendant la pause, la clé reste valable
+  (rien à recréer) mais chaque appel reçoit `423` « API en pause jusqu'au … » (noté dans le journal, sans compter comme
+  une clé fausse). Le `BETA_TOKEN` et la maison passent toujours. La pause se termine toute seule à l'heure dite.
+  Même chose dans l'onglet **Clés** du Hub, pour les clés `hub_…`. API (BETA_TOKEN ou maison seulement) :
+  `POST /v1/cles/{id|tout}/pause {"minutes": 60}` (0 = jusqu'à la relance), `DELETE /v1/cles/{id|tout}/pause` ;
+  pour le Hub : `/hub/api/cles/{id|tout}/pause`.
 - **Qui utilise l'API** : sous chaque clé ou jeton, les appels des dernières 24 h, les adresses (Tailscale : `100.x.y.z`),
   le dernier appel, et un bouton **Journal** (heure, adresse, méthode, chemin, réponse ; 300 derniers appels gardés).
   Les clés fausses comptent dans la protection « connexions refusées » (pause de 15 min et alerte).

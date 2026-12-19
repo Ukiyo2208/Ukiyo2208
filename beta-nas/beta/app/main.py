@@ -25,7 +25,7 @@ from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import settings as cfg
 from . import cameras as cameras_
@@ -35,6 +35,7 @@ from . import routines as routines_
 from . import quotidien as quotidien_
 from . import foyer as foyer_
 from . import cles as cles_
+from . import ha_yaml
 from . import hub as hub_
 from . import tarifs as tarifs_
 from . import pilotage as pilotage_
@@ -270,7 +271,11 @@ def verifier_jeton(request: Request, identifiants: HTTPAuthorizationCredentials 
                                 headers={"Retry-After": str(attente)})
         if secrets.compare_digest(recu.encode(), etat["settings"].beta_token.encode()):
             return
-        cle = _cles().resoudre(recu, ip)
+        try:
+            cle = _cles().resoudre(recu, ip)
+        except cles_.CleEnPause as e:  # appel noté dans le journal de la clé, sans compter comme un jeton faux
+            request.state.cle, request.state.ip = e.cle, ip
+            raise HTTPException(status_code=423, detail=str(e)) from e
         if cle:  # clé d'API (Bêta Nova…) : ses droits, et jamais la gestion des clés
             request.state.cle, request.state.ip = cle, ip  # l'appel sera noté dans son journal (même refusé)
             if not cles_.autorise(cle, request.method):
@@ -490,8 +495,13 @@ def verifier_lecture(request: Request, identifiants: HTTPAuthorizationCredential
     if not recu and depuis_la_maison(request):
         return
     autorises = [t for t in (s.beta_token, s.lecture_token) if t]
-    if not any(secrets.compare_digest(recu, t.encode()) for t in autorises) and not _cles().resoudre(recu.decode(errors="ignore")):
-        raise HTTPException(status_code=401, detail="Jeton invalide")
+    if any(secrets.compare_digest(recu, t.encode()) for t in autorises):
+        return
+    try:
+        if not _cles().resoudre(recu.decode(errors="ignore")):
+            raise HTTPException(status_code=401, detail="Jeton invalide")
+    except cles_.CleEnPause as e:
+        raise HTTPException(status_code=423, detail=str(e)) from e
 
 
 _nas_cache: dict = {"instant": 0.0, "valeur": None}
@@ -1970,9 +1980,10 @@ async def creer_automatisation_page(demande: YamlAutomatisation):
     try:
         appareils = await ha.appareils([*s.domaines_exposes, "person"])
         config = verifier(demande.yaml, {a.entity_id: a.entity_id for a in appareils}, s.domaines_exposes)
+        await _controle_complet(ha, config, "automation")
         identifiant = f"beta_{uuid.uuid4().hex[:12]}"
         await ha.creer_automatisation(identifiant, {"id": identifiant, **config})
-    except ErreurAutomatisation as e:
+    except (ErreurAutomatisation, ha_yaml.RefusYaml) as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     except httpx.HTTPStatusError as e:
         raise HTTPException(status_code=422, detail=f"Home Assistant refuse cette automatisation : {e.response.text[:200]}") from e
@@ -1988,20 +1999,210 @@ async def action_automatisation(demande: ActionAutomatisation):
     service = {"activer": "turn_on", "desactiver": "turn_off", "lancer": "trigger"}.get(demande.action)
     if not service or not re.fullmatch(r"automation\.[a-z0-9_]+", demande.entite):
         raise HTTPException(status_code=400, detail="Action inconnue")
+    ha = etat["routeur"].ha
     try:
-        await etat["routeur"].ha.service("automation", service, {"entity_id": demande.entite})
+        if service == "trigger":
+            await _controle_lancement(ha, demande.entite)
+        await ha.service("automation", service, {"entity_id": demande.entite})
     except httpx.HTTPError as e:
         raise HTTPException(status_code=503, detail="Home Assistant a refusé") from e
     return {"ok": True}
 
 
-@app.delete("/v1/automatisations/{identifiant}", dependencies=[Depends(verifier_jeton)])
+def verifier_editeur(request: Request, identifiants: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> None:
+    """Écrire ou supprimer une automatisation ou un script : depuis la maison ou avec le BETA_TOKEN, pas avec une clé d'API."""
+    verifier_jeton(request, identifiants)
+    if getattr(request.state, "cle", None):
+        raise HTTPException(status_code=403, detail="Une clé d'API ne peut pas modifier les automatisations ni les scripts")
+
+
+@app.delete("/v1/automatisations/{identifiant}", dependencies=[Depends(verifier_editeur)])
 async def supprimer_automatisation(identifiant: str):
-    """Seules les automatisations créées par Bêta se suppriment d'ici (les tiennes restent dans Home Assistant)."""
-    if not re.fullmatch(r"beta_[0-9a-f]{12}", identifiant):
-        raise HTTPException(status_code=403, detail="Seules les automatisations créées par Bêta se suppriment d'ici")
+    """Supprime une automatisation de l'éditeur de Home Assistant (la page demande confirmation)."""
+    return await supprimer_yaml("automation", identifiant)
+
+
+# ---------------------------------------------------------------- Éditeur YAML, scripts et scènes (comme dans Home Assistant)
+_SORTES_YAML = {"automation", "script"}
+_ID_YAML = re.compile(r"[A-Za-z0-9_\-]{1,100}")
+
+
+class YamlHA(BaseModel):
+    yaml: str = Field(max_length=200_000)
+
+
+class LancerHA(BaseModel):
+    entite: str
+
+
+def _sorte_id(sorte: str, identifiant: str | None = None) -> None:
+    if sorte not in _SORTES_YAML or (identifiant is not None and not _ID_YAML.fullmatch(identifiant)):
+        raise HTTPException(status_code=404, detail="Inconnu")
+
+
+async def _controle_complet(ha, config: dict, sorte: str, interdites: set[str] | None = None) -> None:
+    """ha_yaml.controler, puis les scripts appelés (lus dans Home Assistant) et les scènes activées."""
+    if interdites is None:
+        etats_ = await ha.etats_bruts()
+        interdites = ha_yaml.entites_interdites(etats_)
+        scenes_ = {e["entity_id"]: e for e in etats_ if e.get("entity_id", "").startswith("scene.")}
+    else:
+        scenes_ = {e["entity_id"]: e for e in await ha.etats_bruts(("scene",))}
+    a_voir, vus = [(config, sorte)], set()
+    while a_voir:
+        cfg, sorte_ = a_voir.pop()
+        scripts, scenes = ha_yaml.controler(cfg, sorte_, interdites)
+        for sc in scenes:
+            ha_yaml.scene_sure(scenes_.get(sc), interdites)
+        for sc in scripts - vus:
+            vus.add(sc)
+            if len(vus) > 20:
+                raise ha_yaml.RefusYaml("Trop de scripts imbriqués à vérifier")
+            try:
+                a_voir.append((await ha.config_yaml("script", sc.split(".", 1)[1]), "script"))
+            except LookupError as e:
+                raise ha_yaml.RefusYaml(f"{sc} est écrit dans les fichiers de Home Assistant : Bêta ne peut pas vérifier ce "
+                                        "qu'il fait, donc ne l'appelle pas") from e
+
+
+async def _controle_lancement(ha, entite: str) -> None:
+    """Avant de lancer une automatisation, un script ou une scène depuis Bêta."""
+    etats_ = await ha.etats_bruts()
+    interdites = ha_yaml.entites_interdites(etats_)
+    if entite in interdites:
+        raise HTTPException(status_code=403, detail="Serrures, garage, portail et alarme ne se commandent pas depuis Bêta")
     try:
-        await etat["routeur"].ha.supprimer_automatisation(identifiant)
+        if entite.startswith("scene."):
+            return ha_yaml.scene_sure(next((e for e in etats_ if e.get("entity_id") == entite), None), interdites)
+        sorte = entite.split(".", 1)[0]
+        if sorte == "automation":
+            ident = str(((next((e for e in etats_ if e.get("entity_id") == entite), None) or {}).get("attributes") or {}).get("id") or "")
+            if not ident:
+                raise ha_yaml.RefusYaml("Automatisation écrite dans les fichiers de Home Assistant : Bêta ne peut pas vérifier ses actions")
+        else:
+            ident = entite.split(".", 1)[1]
+        try:
+            config = await ha.config_yaml(sorte, ident)
+        except LookupError as e:
+            raise ha_yaml.RefusYaml("Écrit dans les fichiers de Home Assistant : Bêta ne peut pas vérifier ce qu'il fait, "
+                                    "lance-le depuis Home Assistant") from e
+        await _controle_complet(ha, config, sorte, interdites)
+    except ha_yaml.RefusYaml as e:
+        raise HTTPException(status_code=403, detail=str(e)) from e
+
+
+@app.get("/v1/ha/yaml/{sorte}/{identifiant}", dependencies=[Depends(verifier_jeton)])
+async def lire_yaml(sorte: str, identifiant: str):
+    """Le YAML d'une automatisation ou d'un script, et s'il peut être enregistré depuis Bêta (sinon pourquoi)."""
+    _sorte_id(sorte, identifiant)
+    ha = etat["routeur"].ha
+    try:
+        config = await ha.config_yaml(sorte, identifiant)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail="Écrit dans les fichiers de Home Assistant (configuration.yaml…) : "
+                                                    "il se modifie là-bas") from e
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=503, detail="Home Assistant injoignable") from e
+    raison = ""
+    try:
+        await _controle_complet(ha, config, sorte)
+    except ha_yaml.RefusYaml as e:
+        raison = str(e)
+    return {"yaml": ha_yaml.en_yaml(config, sorte), "modifiable": not raison, "raison": raison}
+
+
+async def _enregistrer_yaml(sorte: str, identifiant: str, texte: str) -> dict:
+    ha = etat["routeur"].ha
+    try:
+        config = ha_yaml.lire(texte)
+        config.pop("id", None)
+        config.setdefault("alias", "Automatisation Bêta" if sorte == "automation" else "Script Bêta")
+        config.setdefault("mode", "single")
+        await _controle_complet(ha, config, sorte)
+        await ha.sauver_yaml(sorte, identifiant, {"id": identifiant, **config} if sorte == "automation" else config)
+    except ha_yaml.RefusYaml as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(status_code=422, detail=f"Home Assistant refuse : {e.response.text[:300]}") from e
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=503, detail="Home Assistant injoignable") from e
+    _suggestions_cache["valeur"] = None
+    log.info("%s enregistré depuis l'éditeur YAML : %s (%s)", sorte, config.get("alias"), identifiant)
+    return {"id": identifiant, "alias": config.get("alias")}
+
+
+@app.put("/v1/ha/yaml/{sorte}/{identifiant}", dependencies=[Depends(verifier_editeur)])
+async def modifier_yaml(sorte: str, identifiant: str, demande: YamlHA):
+    _sorte_id(sorte, identifiant)
+    return await _enregistrer_yaml(sorte, identifiant, demande.yaml)
+
+
+@app.post("/v1/ha/yaml/{sorte}", dependencies=[Depends(verifier_editeur)])
+async def creer_yaml(sorte: str, demande: YamlHA):
+    """Nouvelle automatisation ou nouveau script écrit à la main."""
+    _sorte_id(sorte)
+    if sorte == "automation":
+        identifiant = f"beta_{uuid.uuid4().hex[:12]}"
+    else:
+        try:
+            alias = str(ha_yaml.lire(demande.yaml).get("alias") or "script")
+        except ha_yaml.RefusYaml as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
+        import unicodedata
+        base = re.sub(r"[^a-z0-9]+", "_", unicodedata.normalize("NFKD", alias).encode("ascii", "ignore").decode().lower()).strip("_")[:40] or "script"
+        existants = {e["entity_id"].split(".", 1)[1] for e in await etat["routeur"].ha.etats_bruts(("script",))}
+        identifiant, n = base, 2
+        while identifiant in existants:
+            identifiant, n = f"{base}_{n}", n + 1
+    return await _enregistrer_yaml(sorte, identifiant, demande.yaml)
+
+
+@app.delete("/v1/ha/yaml/{sorte}/{identifiant}", dependencies=[Depends(verifier_editeur)])
+async def supprimer_yaml(sorte: str, identifiant: str):
+    _sorte_id(sorte, identifiant)
+    try:
+        await etat["routeur"].ha.supprimer_yaml(sorte, identifiant)
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(status_code=404 if e.response.status_code in (400, 404) else 503,
+                            detail="Introuvable dans l'éditeur de Home Assistant (écrit dans ses fichiers ?)") from e
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=503, detail="Home Assistant a refusé") from e
+    log.info("%s supprimé depuis Bêta : %s", sorte, identifiant)
+    return {"ok": True}
+
+
+@app.get("/v1/ha/modeles", dependencies=[Depends(verifier_jeton)])
+async def modeles_yaml():
+    return {"automation": ha_yaml.MODELE_AUTOMATISATION, "script": ha_yaml.MODELE_SCRIPT}
+
+
+@app.get("/v1/ha/scripts", dependencies=[Depends(verifier_jeton)])
+async def scripts_et_scenes():
+    """Les scripts et les scènes de Home Assistant, comme dans ses pages Scripts et Scènes."""
+    try:
+        etats_ = await etat["routeur"].ha.etats_bruts(("script", "scene"))
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=503, detail="Home Assistant injoignable") from e
+
+    def fiche(e: dict) -> dict:
+        a = e.get("attributes") or {}
+        return {"entite": e["entity_id"], "nom": a.get("friendly_name") or e["entity_id"], "etat": e.get("state"),
+                "derniere": a.get("last_triggered") or (e.get("state") if e["entity_id"].startswith("scene.") else None),
+                "id": e["entity_id"].split(".", 1)[1], "icone": a.get("icon") or "", "membres": len(a.get("entity_id") or [])}
+    tri = lambda x: x["nom"].lower()  # noqa: E731
+    return {"scripts": sorted((fiche(e) for e in etats_ if e["entity_id"].startswith("script.")), key=tri),
+            "scenes": sorted((fiche(e) for e in etats_ if e["entity_id"].startswith("scene.")), key=tri)}
+
+
+@app.post("/v1/ha/lancer", dependencies=[Depends(verifier_jeton)])
+async def lancer_script_scene(demande: LancerHA):
+    """Lance un script ou active une scène, après avoir vérifié qu'il ne touche ni serrure, ni garage, ni portail, ni alarme."""
+    if not re.fullmatch(r"(script|scene)\.[a-z0-9_]+", demande.entite):
+        raise HTTPException(status_code=400, detail="Seulement un script ou une scène")
+    ha = etat["routeur"].ha
+    try:
+        await _controle_lancement(ha, demande.entite)
+        await ha.service(demande.entite.split(".", 1)[0], "turn_on", {"entity_id": demande.entite})
     except httpx.HTTPError as e:
         raise HTTPException(status_code=503, detail="Home Assistant a refusé") from e
     return {"ok": True}
@@ -3194,11 +3395,34 @@ class NouvelleCle(BaseModel):
     jours: int = 0  # 0 = sans fin
 
 
+class PauseCle(BaseModel):
+    minutes: int = Field(0, ge=0, le=60 * 24 * 365)  # 0 = jusqu'à ce qu'on la relance
+
+
 @app.get("/v1/cles", dependencies=[Depends(verifier_maitre)])
 async def cles_liste(request: Request):
     k = _cles()
     return {"cles": [cles_.Cles.publique(c) | k.resume(c["id"]) for c in k.cles], "droits": cles_.DROITS,
-            "adresse": str(request.base_url).rstrip("/"), "journal": k.journal_de(None, 30)}
+            "adresse": str(request.base_url).rstrip("/"), "journal": k.journal_de(None, 30), **k.etat_pause()}
+
+
+def _pause(k: cles_.Cles, ident: str, minutes: int | None) -> dict:
+    """minutes None : relancer. ident « tout » : toute l'API."""
+    if not (k.reprendre(ident) if minutes is None else k.mettre_en_pause(ident, minutes)):
+        raise HTTPException(status_code=404, detail="Clé inconnue")
+    log.info("API %s : %s", "relancée" if minutes is None else f"en pause ({minutes or 'sans fin'} min)", ident)
+    return {"ok": True, **k.etat_pause()}
+
+
+@app.post("/v1/cles/{ident}/pause", dependencies=[Depends(verifier_maitre)])
+async def cles_pause(ident: str, p: PauseCle):
+    """Met une clé (ou « tout » : toute l'API de Bêta Home) en pause : ses appels reçoivent 423 jusqu'à la fin de la pause."""
+    return _pause(_cles(), ident, p.minutes)
+
+
+@app.delete("/v1/cles/{ident}/pause", dependencies=[Depends(verifier_maitre)])
+async def cles_reprendre(ident: str):
+    return _pause(_cles(), ident, None)
 
 
 @app.get("/v1/cles/{ident}/journal", dependencies=[Depends(verifier_maitre)])
@@ -3519,7 +3743,11 @@ def _verifier_hub(request: Request, identifiants: HTTPAuthorizationCredentials |
                             headers={"Retry-After": str(attente)})
     if secrets.compare_digest(recu.encode(), etat["settings"].beta_token.encode()):
         return None
-    cle = _cles_hub().resoudre(recu, ip)
+    try:
+        cle = _cles_hub().resoudre(recu, ip)
+    except cles_.CleEnPause as e:
+        request.state.cle, request.state.ip, request.state.registre = e.cle, ip, "hub"
+        raise HTTPException(status_code=423, detail=str(e)) from e
     if not cle:
         _jeton_faux(ip, request)
         raise HTTPException(status_code=401, detail="Clé Bêta Hub invalide (une clé bh_… de Bêta Home n'ouvre pas le Hub)")
@@ -3800,7 +4028,17 @@ async def hub_ressource(request: Request):
 async def hub_cles(request: Request):
     k = _cles_hub()
     return {"cles": [cles_.Cles.publique(c) | k.resume(c["id"]) for c in k.cles], "droits": cles_.DROITS_HUB,
-            "adresse": str(request.base_url).rstrip("/"), "journal": k.journal_de(None, 30)}
+            "adresse": str(request.base_url).rstrip("/"), "journal": k.journal_de(None, 30), **k.etat_pause()}
+
+
+@app.post("/hub/api/cles/{ident}/pause", tags=["Bêta Hub"], dependencies=[Depends(hub_maitre)])
+async def hub_cles_pause(ident: str, p: PauseCle):
+    return _pause(_cles_hub(), ident, p.minutes)
+
+
+@app.delete("/hub/api/cles/{ident}/pause", tags=["Bêta Hub"], dependencies=[Depends(hub_maitre)])
+async def hub_cles_reprendre(ident: str):
+    return _pause(_cles_hub(), ident, None)
 
 
 @app.get("/hub/api/cles/{ident}/journal", tags=["Bêta Hub"], dependencies=[Depends(hub_maitre)])

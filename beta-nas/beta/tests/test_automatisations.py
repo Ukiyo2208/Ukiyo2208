@@ -74,6 +74,12 @@ class FauxHA:
     async def service(self, domaine, service, donnees):
         self.services.append((domaine, service, donnees))
 
+    async def etats_bruts(self, domaines=()):
+        return [{"entity_id": "lock.porte", "attributes": {}}, {"entity_id": "light.cuisine", "attributes": {}}]
+
+    async def supprimer_yaml(self, sorte, identifiant):
+        self.supprimees.append(identifiant)
+
 
 @pytest.fixture
 def client(monkeypatch, tmp_path):
@@ -126,8 +132,8 @@ def test_liste_activer_supprimer(client):
     assert c.post("/v1/automatisations/action", json={"entite": "automation.alarme", "action": "activer"}).status_code == 200
     assert c.post("/v1/automatisations/action", json={"entite": "light.cuisine", "action": "activer"}).status_code == 400
     assert c.delete("/v1/automatisations/beta_0123456789ab").status_code == 200
-    assert c.delete("/v1/automatisations/1690000000").status_code == 403  # les tiennes restent
-    assert ha.services == [("automation", "turn_on", {"entity_id": "automation.alarme"})] and ha.supprimees == ["beta_0123456789ab"]
+    assert c.delete("/v1/automatisations/1690000000").status_code == 200  # comme dans Home Assistant (la page demande confirmation)
+    assert ha.services == [("automation", "turn_on", {"entity_id": "automation.alarme"})] and ha.supprimees == ["beta_0123456789ab", "1690000000"]
 
 
 def _exemples_de_la_consigne():
