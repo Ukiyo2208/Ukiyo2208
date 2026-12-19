@@ -45,7 +45,7 @@ prend le relais.
 | Comprendre la demande | `rapide` : petit modèle du NAS | Rapide, local, ne fait que trier |
 | **Discussion et questions** | `cloud`, puis `puissant`, puis `rapide` | Réponses de qualité, avec mémoire de la conversation (10 min) |
 | Créer une automatisation | `cloud`, puis `puissant` | Tâche difficile, toujours confirmée avant création |
-| Papiers (Paperasse de Bêta Tool) | `TRI_MODELE` (qwen3.5:9b), pour les papiers que les mots-clés ne reconnaissent pas | Bêta Tool › Paperasse |
+| Papiers (Paperasse de Bêta Tool) | `TRI_MODELE` (qwen3.5:9b), pour les papiers que les mots-clés ne reconnaissent pas | Bêta Hub › Paperasse |
 
 - `cloud` = Claude : il faut `ANTHROPIC_API_KEY` dans `.env`. Pour la discussion, seule la phrase
   dite (et les échanges des 10 dernières minutes) part sur Internet, sans ton prénom ni rien de la maison.
@@ -838,8 +838,10 @@ disque USB ou un cloud **chiffré**.
 
 ## Bêta Tool : `http://IP_DU_NAS:8080`
 
-La boîte à outils du NAS (dossier `tool/`, conteneur `beta-tool`) : téléchargements, conversions, PDF, fichiers,
-agenda, tâches, budget, colis… avec ses propres comptes. Elle est dans la barre du haut de toutes les pages.
+La boîte à outils du NAS (dossier `tool/`, conteneur `beta-tool`) : téléchargements, conversions, PDF et signature,
+retouche, transcription, Bêta Work, budget, sauvegardes… avec ses propres comptes. Le quotidien (mails, agenda, tâches,
+notes, recettes, colis, Paperasse, scanner, fichiers, photos) s'affiche dans **Bêta Hub** ; le serveur de Bêta Tool
+continue de le faire tourner (données, relève des mails, rangement des papiers). Elle est dans la barre du haut de toutes les pages.
 Fichiers : `BETA_TOOL_FICHIERS` (par défaut `/volume3/BetaTool`), données : `BETA_TOOL_DONNEES` (par défaut
 `/volume3/Docker/Beta-tool/data` : une installation existante est reprise telle quelle). Options :
 `docker compose --profile work up -d` (OnlyOffice, port 8081), `--profile vault` (Vaultwarden, 8082),
@@ -945,16 +947,24 @@ accessibles que depuis le NAS lui-même.
 
 ## Bêta Hub : `http://IP_DU_NAS:8800/hub/` (le quotidien)
 
-Une page, pensée pour le téléphone comme pour l'ordinateur, qui rassemble ce qui sert tous les jours. Les vrais outils
-(PDF, conversions, dézipper, traitement de texte…) restent dans Bêta Tool.
+Une page, pensée pour le téléphone comme pour l'ordinateur, qui rassemble **tout le quotidien**. Bêta Tool ne garde que les
+vrais outils (PDF et signature, conversions, retouche, téléchargement, transcription, Bêta Work, budget, sauvegardes…).
 
 | Onglet | Contenu |
 |---|---|
-| 🏠 **Accueil** | la maison en bref, l'agenda des 7 jours, les mails non lus, les tâches du jour, les colis, les souvenirs Immich, les papiers (échéances, derniers rangés) |
-| 🍳 **Notes & cuisine** | la liste de courses par rayon, le menu de la semaine, les notes (touche pour lire), les recettes (photo, ingrédients, étapes) |
+| 🏠 **Accueil** | la maison en bref, l'agenda des 7 jours, les mails non lus, les tâches du jour, les courses, le menu de la semaine, les colis, les notes, les souvenirs Immich, les papiers (échéances, derniers rangés) ; « Ouvrir › » mène à l'écran complet |
+| ✉️ Mails · 📅 Agenda · ✅ Tâches · 📝 Notes · 🍳 Recettes & courses · 📦 Colis · 📄 Paperasse · 📷 Scanner · 📁 Fichiers · 📸 Album photo · 🖼️ Immich · ☀️ Ma journée | les écrans complets (lire, écrire, cocher, ranger, régler les comptes mail et agenda…), ceux qui étaient dans Bêta Tool |
 | 🎬 **Médias** | les vidéos du NAS (Téléchargeur de YouTube : avec leur vignette) dans un lecteur web, Plex (en cours, à reprendre, ajouts), les radios, la musique du NAS, les photos d'Immich (+ envoyer une photo du téléphone dans Immich) |
-| 📁 **Fichiers** | l'explorateur du NAS (mêmes dossiers et mêmes règles que dans Bêta Tool), ouvrir, télécharger, **envoyer ici**, **scanner un papier** (→ Paperasse) |
 | 🗝️ **Clés** | les clés de l'API du Hub (seulement depuis la maison ou avec le BETA_TOKEN) |
+
+**Comment ça marche** : les écrans complets sont servis par le serveur de Bêta Tool (port 8080 : c'est lui qui garde les
+données, relève les mails et range les papiers) et affichés dans le Hub, sans le menu de Bêta Tool (`?espace=hub`). Ils
+demandent donc la **connexion de Bêta Tool** (une fois par appareil ; on revient ensuite sur l'écran demandé). Un lien
+direct ouvre un écran précis : `/hub/#outil/paperasse/nas`, `/hub/#mails`. Dans Bêta Tool, ces outils ont quitté le menu ;
+un ancien lien (favori, alerte) affiche « … est dans Bêta Hub » avec un bouton, et les notifications de Bêta Tool
+(colis, papiers, mails) ouvrent directement le Hub. Réglages › Outils de Bêta Tool les active ou les coupe toujours
+(groupe « Bêta Hub »). Par Tailscale, ça marche pareil : `https://betanova-pont.TON-TAILNET.ts.net:8800/hub/` affiche
+les écrans de `…:8080`.
 
 **Réglages** : Bêta Hub lit Bêta Tool avec `BETA_TOOL_JETON` (dans `.env`) et Immich avec `IMMICH_CLE`. **L'installateur
 crée ce jeton tout seul** (« Bêta (installateur) » dans Bêta Tool › Réglages › API) avec tous les droits utiles, et le refait

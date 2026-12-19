@@ -174,7 +174,7 @@ Un test rapide en ligne de commande : `sudo /volume1/docker/beta/beta-nas/outils
 
 ## I. Tes papiers : Paperasse (Bêta Tool)
 
-Tous les papiers passent par **Paperasse** (Bêta Tool › Paperasse, ou l'onglet « Papiers du NAS » en haut du
+Tous les papiers passent par **Paperasse** (Bêta Hub › Paperasse, ou l'onglet « Papiers du NAS » en haut du
 site). L'ancien « tri des documents » de Bêta est supprimé.
 
 **Où sont tes papiers ?** Dans le dossier `Documents/Paperasse` de Bêta Tool, par défaut
@@ -220,7 +220,7 @@ si tu coches la case, l'IA locale pour ceux qu'il ne reconnaît pas), puis te mo
 type, émetteur, date ou montant manquants, nouveau nom. Tu coches ce que tu acceptes, il applique. Les papiers que tu
 as classés toi-même ne sont corrigés que d'après ce qu'il a appris de toi.
 
-**Dans les mails** (Bêta Tool › Mails), une barre en haut du mail ouvert propose d'un clic : **ajouter à l'agenda**
+**Dans les mails** (Bêta Hub › Mails), une barre en haut du mail ouvert propose d'un clic : **ajouter à l'agenda**
 (une ou plusieurs dates trouvées dans le mail), **suivre le colis**, **ajouter le document** à Paperasse ou au NAS
 (toujours après une fenêtre « Vérifie que ce document n'est pas risqué » : faux mail, programme déguisé, PDF avec
 JavaScript, macros, archive protégée…) et **se désinscrire** d'une newsletter.
@@ -321,7 +321,7 @@ L'installateur s'en occupe tout seul :
 ### Tes papiers du NAS, rangés par Paperasse
 
 L'installateur donne à Bêta Tool l'accès aux volumes du NAS (question « Laisser Paperasse chercher tes papiers… »).
-Chaque nuit, **Bêta Tool › Paperasse › Sur le NAS** liste les papiers trouvés : vérifie, puis **Ajouter** (ou
+Chaque nuit, **Bêta Hub › Paperasse › Sur le NAS** liste les papiers trouvés : vérifie, puis **Ajouter** (ou
 **Tout ajouter**). Les factures, impôts, fiches de paie, papiers de santé… vont dans Paperasse, les relevés
 bancaires CSV/OFX dans le Budget. Le premier passage peut prendre un moment sur un gros NAS. Tu recevras aussi sur
 ton téléphone (appli Home Assistant) les colis, les rendez-vous, les tâches et les échéances.

@@ -4,7 +4,7 @@
 //   copie en secours quand le NAS est injoignable (jamais les mails).
 // - Hors ligne, ajouter / cocher une tâche ou un article de courses est mis en file d'attente
 //   (IndexedDB) et envoyé au retour du réseau.
-const CACHE = "beta-tool-v4";
+const CACHE = "beta-tool-v5";  // v5 : le quotidien déménage dans Bêta Hub
 const DATA = "beta-tool-data-v1";
 const OFFLINE_GET = [/^\/api\/config$/, /^\/api\/journee/, /^\/api\/tasks/, /^\/api\/shopping$/, /^\/api\/recipes$/, /^\/api\/agenda/,
   /^\/api\/inventory$/, /^\/api\/colis$/, /^\/api\/budget$/, /^\/api\/dashboard$/, /^\/api\/contacts$/, /^\/api\/notes$/];
@@ -150,9 +150,16 @@ self.addEventListener("push", e => {
   }));
 });
 
+// Même liste que registry.js (outils avec espace: "hub")
+const HUB = ["journee", "mails", "agenda", "taches", "colis", "notes", "recettes", "medias", "photos", "immich", "paperasse", "scanner", "fichiers"];
 self.addEventListener("notificationclick", e => {
   e.notification.close();
   const url = new URL(e.notification.data?.url || "/", location.origin).href;
+  // Outils du quotidien (mails, colis, Paperasse…) : ils vivent dans Bêta Hub (même machine, port 8800)
+  const chemin = (new URL(url).hash || "").replace(/^#\/?/, "");
+  if (HUB.includes(chemin.split(/[/?]/)[0])) {
+    return e.waitUntil(self.clients.openWindow(`${location.protocol}//${location.hostname}:8800/hub/#outil/${chemin}`));
+  }
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(list => {
     const open = list.find(c => new URL(c.url).origin === location.origin);
     if (open) return open.focus().then(c => c.navigate ? c.navigate(url) : c);

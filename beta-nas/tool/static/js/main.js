@@ -1,7 +1,7 @@
 // Coquille du site : configuration, menu, navigation, recherche, notifications, aide, suggestions.
 import { $, $$, esc, icon, hydrateIcons, toast, openPanel, closePanel, sizeStr } from "./ui.js";
 import { HELP } from "./help.js";
-import { TOOLS, SYSTEM, byId, themeGroups } from "./registry.js";
+import { TOOLS, SYSTEM, byId, themeGroups, ESPACE, hubUrl } from "./registry.js";
 import { state, isAdmin, enabled, api, ago } from "./state.js";
 import * as downloader from "./downloader.js";
 import * as converter from "./converter.js";
@@ -30,10 +30,13 @@ document.addEventListener("click", e => {
 
 // --- Menu, accueil, onglets ---------------------------------------------------
 const visible = t => enabled(t.id) && (!t.admin || isAdmin());
+// Au menu : les vrais outils dans Bêta Tool, les outils du quotidien quand Bêta Tool est ouvert dans Bêta Hub
+const auMenu = t => visible(t) && (ESPACE === "hub" ? t.espace === "hub" : t.espace !== "hub");
 
 function buildNav() {
-  const groups = themeGroups(visible).map(([, label, , , items]) => `<div class="nav-label">${esc(label)}</div>` + items.map(navLink).join("")).join("");
-  $("#nav").innerHTML = `<a href="#/" data-route="home" title="Accueil">${icon("home")}<span>Accueil</span></a>` + groups
+  const groups = themeGroups(auMenu).map(([, label, , , items]) => `<div class="nav-label">${esc(label)}</div>` + items.map(navLink).join("")).join("");
+  const hub = ESPACE === "tool" ? `<a href="${hubUrl()}" target="_top" title="Mails, agenda, tâches, notes, recettes, colis, papiers, fichiers, photos">${icon("sun")}<span>Bêta Hub (le quotidien)</span></a>` : "";
+  $("#nav").innerHTML = `<a href="#/" data-route="home" title="Accueil">${icon("home")}<span>Accueil</span></a>` + hub + groups
     + `<div class="nav-label">Bêta Tool</div>` + SYSTEM.map(navLink).join("");
   const u = state.config.user;
   $("#side-user").innerHTML = `
@@ -47,8 +50,8 @@ function buildNav() {
       <button data-theme-set="dark" title="Sombre">${icon("moon")}</button>
     </div>`;
   setTheme(getTheme());
-  $("#tab-files").hidden = !enabled("fichiers");
-  $("#sheet-body").innerHTML = themeGroups(visible).map(([, label, , , items]) => `<div class="nav-label">${esc(label)}</div><div class="sheet-grid">${items.map(sheetLink).join("")}</div>`).join("") + `<div class="nav-label">Bêta Tool</div><div class="sheet-grid">${SYSTEM.map(sheetLink).join("")}</div>`
+  $("#tab-files").hidden = !enabled("fichiers") || ESPACE !== "hub";  // Fichiers vit dans Bêta Hub
+  $("#sheet-body").innerHTML = themeGroups(auMenu).map(([, label, , , items]) => `<div class="nav-label">${esc(label)}</div><div class="sheet-grid">${items.map(sheetLink).join("")}</div>`).join("") + `<div class="nav-label">Bêta Tool</div><div class="sheet-grid">${SYSTEM.map(sheetLink).join("")}</div>`
     + $("#side-user").innerHTML;
   $("#suggest-tool").innerHTML = `<option value="general">Le site en général</option>`
     + [...TOOLS, ...SYSTEM.filter(t => t.id === "reglages")].map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join("");
@@ -58,12 +61,12 @@ const navLink = t => `<a href="#/${t.id}" data-route="${t.id}" title="${esc(t.na
 const sheetLink = t => `<a href="#/${t.id}" data-route="${t.id}"><span class="tile ${t.tile}">${icon(t.icon)}</span>${esc(t.name)}</a>`;
 
 function buildHome() {
-  const pins = (state.config.prefs?.pins || []).map(byId).filter(t => t && TOOLS.includes(t) && visible(t));
+  const pins = (state.config.prefs?.pins || []).map(byId).filter(t => t && TOOLS.includes(t) && auMenu(t));
   const open = !pins.length || state.config.prefs?.all_open;
   renderPins();
   $("#home-tools").innerHTML = `
-    <details class="all-tools" id="all-tools" ${open ? "open" : ""}><summary>${icon("grid")}Tous les outils <span class="count">${TOOLS.filter(visible).length}</span></summary>
-    ${themeGroups(visible).map(([, label, ic, tile, items]) => {
+    <details class="all-tools" id="all-tools" ${open ? "open" : ""}><summary>${icon("grid")}Tous les outils <span class="count">${TOOLS.filter(auMenu).length}</span></summary>
+    ${themeGroups(auMenu).map(([, label, ic, tile, items]) => {
       return `<div class="home-cat"><span class="tile ${tile} home-cat-ic">${icon(ic)}</span>${esc(label)}</div><div class="tools">${items.map(t => `
         <a class="card tool" href="#/${t.id}">
           <button class="pin-btn ${pins.includes(t) ? "on" : ""}" data-pin="${t.id}" title="${pins.includes(t) ? "Désépingler" : "Épingler sur l'accueil"}">${icon("pin")}</button>
@@ -78,7 +81,7 @@ function buildHome() {
 
 /** Outils épinglés : sous la carte « Stockage » du tableau de bord (ou en haut des outils s'il n'est pas chargé). */
 function renderPins() {
-  const pins = (state.config.prefs?.pins || []).map(byId).filter(t => t && TOOLS.includes(t) && visible(t));
+  const pins = (state.config.prefs?.pins || []).map(byId).filter(t => t && TOOLS.includes(t) && auMenu(t));
   const slot = $("#pins-slot") || (() => { const d = document.createElement("div"); d.id = "pins-slot"; d.className = "pins-fallback"; $("#home-tools").before(d); return d; })();
   slot.innerHTML = `<div class="card widget pins-card"><div class="w-head">${icon("pin")}<b>Mes outils</b>${pins.length > 1 ? `<span class="meta">glisse pour réordonner</span>` : ""}</div>
     ${pins.length ? `<div class="pins" id="pins">${pins.map(t => `<a class="pin-tile" href="#/${t.id}" draggable="true" data-id="${t.id}">
@@ -147,7 +150,7 @@ async function loadDashboard() {
     const labels = { prix: ["Prix suivis", "tag", "#/prix"], entretien: ["Entretiens à prévoir", "settings", "#/entretien"], taches: ["Tâches du jour", "check", "#/taches"], inventaire: ["Objets à surveiller", "archive", "#/inventaire"], colis: ["Colis en route", "send", "#/colis"], mails: ["Mails non lus", "mail", "#/mails"], contacts: ["Contacts", "users", "#/contacts"], recettes: ["Recettes", "utensils", "#/recettes"], paperasse: ["Papiers à valider", "receipt", "#/paperasse"], abonnements: ["Chaînes suivies", "rss", "#/abonnements"], documents: ["Documents", "briefcase", "#/work"], notes: ["Notes", "notebook", "#/notes"], partages: ["Partages actifs", "send", "#/drop"],
                      questionnaires: ["Questionnaires", "form", "#/questionnaires"], liens: ["Liens courts", "link", "#/liens"] };
     const toolOf = { documents: "work", partages: "drop", liens: "liens", questionnaires: "questionnaires" };
-    const counts = Object.entries(d.counts).filter(([k, v]) => v != null && labels[k] && state.config.tools[toolOf[k] || k] !== false).map(([k, v]) =>
+    const counts = Object.entries(d.counts).filter(([k, v]) => v != null && labels[k] && state.config.tools[toolOf[k] || k] !== false && byId(toolOf[k] || k)?.espace !== "hub").map(([k, v]) =>
       `<a class="stat" href="${labels[k][2]}">${icon(labels[k][1])}<b>${v}</b><span>${labels[k][0]}</span></a>`).join("");
     const acts = d.activity.length ? d.activity.map(activityRow).join("") : `<p class="hint">Rien pour l'instant.</p>`;
     $("#dash").innerHTML = `<div class="dash-col">${state.config.child ? "" : disks}<div id="pins-slot"></div></div>` + (counts ? `<div class="card widget"><div class="w-head">${icon("chart")}<b>En bref</b></div><div class="stats">${counts}</div></div>` : "")
@@ -193,6 +196,14 @@ async function route() {
   if (state.config.child?.blocked) return childLock();
   const t = current.tool;
   if (t && !visible(t)) return disabledPage(t);
+  if (t && t.espace === "hub" && ESPACE === "tool") return demenagePage(t);
+  if (ESPACE === "hub") {
+    // Dans Bêta Hub : on garde l'écran ouvert (retrouvé après la connexion, qui revient sur l'accueil)
+    let garde = null;
+    try { garde = sessionStorage.getItem("bt-hub-route"); } catch {}
+    if (current.view === "home") { location.replace(garde && garde !== "#/" ? garde : "#/journee"); return; }
+    try { sessionStorage.setItem("bt-hub-route", location.hash); } catch {}
+  }
   if (t && TOOLS.includes(t) && t.view) {  // en-têtes écrits dans index.html : on y ajoute l'épingle
     const head = $(`main > section[data-view="${t.view}"] .page-head`);
     const help = head?.querySelector("[data-help]");
@@ -300,6 +311,16 @@ function disabledPage(t) {
     ${isAdmin() ? `<a class="btn small" href="#/reglages/outils">${icon("settings")}Gérer les outils</a>` : state.config.child ? "Cet outil n'est pas autorisé sur ton compte : demande à un parent." : "Demande à un administrateur de l'activer."}</div>`;
 }
 
+/** Outil du quotidien ouvert dans Bêta Tool : il a déménagé dans Bêta Hub. */
+function demenagePage(t) {
+  $$("main > section").forEach(s => { s.hidden = s.dataset.view !== "dyn"; });
+  $("#dyn-root").dataset.tool = "";
+  const chemin = location.hash.replace(/^#\/?/, "");
+  $("#dyn-root").innerHTML = `<div class="demenage"><span class="tile ${t.tile}">${icon(t.icon)}</span><h2>${esc(t.name)} est dans Bêta Hub</h2>
+    <p>Bêta Tool garde les outils (PDF, conversion, retouche, téléchargement…). Le quotidien (mails, agenda, tâches, notes, recettes, colis, papiers, scanner, fichiers, médias et photos) se trouve dans Bêta Hub.</p>
+    <a class="btn" href="${esc(hubUrl(chemin))}" target="_top">${icon("home")}Ouvrir dans Bêta Hub</a></div>`;
+}
+
 /** En-tête standard d'un outil chargé à la demande. */
 export function pageHead(tool, extra = "") {
   const t = typeof tool === "string" ? byId(tool) : tool;
@@ -395,7 +416,7 @@ const TYPE_LABEL = { contact: "Contacts", sub: "Abonnements", clip: "Presse-papi
 const fold = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 function palette(q, remote = []) {
   const n = fold(q);
-  const tools = [...TOOLS.filter(visible), ...SYSTEM].filter(t => !n || fold(t.name).includes(n) || fold(t.desc).includes(n))
+  const tools = [...TOOLS.filter(auMenu), ...SYSTEM].filter(t => !n || fold(t.name).includes(n) || fold(t.desc).includes(n))
     .map(t => ({ type: "tool", title: t.name, sub: t.desc || "", link: "#/" + t.id, icon: t.icon, tile: t.tile }));
   palItems = [...tools.slice(0, n ? 6 : 20), ...remote];
   palIndex = 0;
@@ -531,7 +552,7 @@ export async function reloadConfig() {
   if (state.config.prefs?.theme && state.config.prefs.theme !== getTheme()) setTheme(state.config.prefs.theme);
   const start = state.config.prefs?.start;
   try {
-    if (start && start !== "home" && (!location.hash || location.hash === "#/" || location.hash === "#") && !sessionStorage.getItem("bt-started")) {
+    if (start && start !== "home" && ESPACE === "tool" && byId(start)?.espace !== "hub" && (!location.hash || location.hash === "#/" || location.hash === "#") && !sessionStorage.getItem("bt-started")) {
       sessionStorage.setItem("bt-started", "1");
       history.replaceState(null, "", "#/" + start);
     }

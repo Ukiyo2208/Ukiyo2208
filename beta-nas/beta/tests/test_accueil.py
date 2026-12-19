@@ -132,5 +132,5 @@ def test_ancienne_page_du_tri_renvoie_vers_paperasse(monkeypatch, tmp_path):
         main.etat["routeur"] = routeur()
         for chemin in ("/tri", "/tri/"):
             r = client.get(chemin, follow_redirects=False)
-            assert r.status_code == 307 and r.headers["location"].endswith(":8080/#/paperasse/nas")
+            assert r.status_code == 307 and r.headers["location"] == "/hub/#outil/paperasse/nas"
         assert "trieur" not in client.get("/v1/stats").json()["services"]

@@ -567,7 +567,7 @@ async def basculer(demande: Bascule):
 
 
 # ---------------------------------------------------------------- Papiers (Paperasse de Bêta Tool)
-# Le tri des documents est fait par Paperasse (Bêta Tool › Paperasse) : Bêta affiche seulement son état.
+# Le tri des documents est fait par Paperasse (Bêta Hub › Paperasse, servi par Bêta Tool) : Bêta affiche seulement son état.
 
 @app.get("/v1/papiers", dependencies=[Depends(verifier_jeton)])
 @app.get("/v1/tri/etat", dependencies=[Depends(verifier_jeton)], include_in_schema=False)  # ancienne adresse
@@ -588,8 +588,8 @@ async def etat_papiers():
 @app.get("/tri", include_in_schema=False)
 @app.get("/tri/", include_in_schema=False)
 async def page_tri(request: Request):
-    """Ancienne page du tri : renvoie vers Bêta Tool › Paperasse › Sur le NAS."""
-    return RedirectResponse(f"{request.url.scheme}://{request.url.hostname}:8080/#/paperasse/nas")
+    """Ancienne page du tri : renvoie vers Bêta Hub › Paperasse › Sur le NAS."""
+    return RedirectResponse("/hub/#outil/paperasse/nas")
 
 
 # ---------------------------------------------------------------- Bêta home (http://IP_DU_NAS:8800/home/)

@@ -518,7 +518,7 @@ cat <<EOF
   ${G}Bêta${N}              http://$IP:8800        (accueil, discussion, maison ; sans jeton à la maison)
   ${G}Home Assistant${N}    $(env_lire "$ENV_BETA" HA_URL | sed "s#host.docker.internal#$IP#")
 EOF
-[ "$TRI" = o ] && echo "  ${G}Papiers du NAS${N}    http://$IP:8080/#/paperasse/nas  (Paperasse : les papiers trouvés, à ranger d'un clic)"
+[ "$TRI" = o ] && echo "  ${G}Papiers du NAS${N}    http://$IP:8800/hub/#outil/paperasse/nas  (Paperasse, dans Bêta Hub : les papiers trouvés, à ranger d'un clic)"
 echo "  ${G}Bêta home${N}         http://$IP:8800/home/  (maison, musique, Plex ; Alexa et HomeKit : boutons en haut)"
 echo "  ${G}Bêta Tool${N}         http://$IP:8080        (ta boîte à outils : onglet « Bêta Tool » de la barre)"
 a_profil photos && echo "  ${G}Photos (Immich)${N}   http://$IP:2283        (crée ton compte, puis appli « Immich » sur le téléphone : sauvegarde automatique)"

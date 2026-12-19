@@ -9,8 +9,9 @@
 <link rel="apple-touch-icon" href="/static/home/logo.png">
 <link rel="stylesheet" href="/static/beta.css">
 <style>
-  /* Bêta Hub : le quotidien (mails, agenda, tâches, colis, notes, recettes, courses, médias, photos, fichiers).
-     Tout vient de l'API du Hub (/hub/api/…), la même que Bêta Nova peut appeler avec une clé hub_…. */
+  /* Bêta Hub : le quotidien. L'accueil et les médias viennent de l'API du Hub (/hub/api/…, la même que Bêta Nova
+     appelle avec une clé hub_…) ; les écrans complets (mails, agenda, tâches, notes, recettes, colis, Paperasse,
+     scanner, fichiers, photos) sont ceux de Bêta Tool, affichés dans un cadre (Bêta Tool ?espace=hub). */
   [hidden] { display: none !important; }
   main { max-width: 1200px; margin: 0 auto; padding: max(14px, env(safe-area-inset-top)) 16px calc(40px + var(--barre-bas)); }
   header.tete { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
@@ -102,6 +103,11 @@
   table.journal { width: 100%; font-size: 12px; border-collapse: collapse; margin-top: 6px; }
   table.journal td, table.journal th { text-align: left; padding: 3px 4px; border-bottom: 1px solid rgba(110, 160, 255, .1); }
   .droits label { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; font-size: 14px; }
+  .cadres iframe { width: 100%; height: calc(100dvh - 120px - var(--barre-bas)); min-height: 420px; border: 1px solid var(--bord);
+                   border-radius: var(--rayon); background: var(--fond); display: block; }
+  .carte h2 .ouvrir { margin-left: auto; font-size: 12px; font-weight: 400; }
+  .carte h2 .ouvrir + .n { margin-left: 8px; }
+  .onglets .sep { flex: none; width: 1px; background: var(--bord); margin: 4px 2px; }
   #toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(70px + var(--barre-bas)); background: #0b1236; border: 1px solid var(--bord-fort);
            border-radius: 12px; padding: 9px 14px; z-index: 30; font-size: 14px; }
 </style>
@@ -125,9 +131,19 @@
 
   <nav class="onglets" id="onglets" hidden>
     <button type="button" data-vue="accueil" class="actif">🏠 Accueil</button>
-    <button type="button" data-vue="cuisine">🍳 Notes &amp; cuisine</button>
+    <button type="button" data-vue="mails">✉️ Mails</button>
+    <button type="button" data-vue="agenda">📅 Agenda</button>
+    <button type="button" data-vue="taches">✅ Tâches</button>
+    <button type="button" data-vue="notes">📝 Notes</button>
+    <button type="button" data-vue="recettes">🍳 Recettes &amp; courses</button>
+    <button type="button" data-vue="colis">📦 Colis</button>
+    <button type="button" data-vue="paperasse">📄 Paperasse</button>
+    <button type="button" data-vue="scanner">📷 Scanner</button>
+    <button type="button" data-vue="fichiers">📁 Fichiers</button>
     <button type="button" data-vue="medias">🎬 Médias</button>
-    <button type="button" data-vue="fichiers" hidden>📁 Fichiers</button>
+    <button type="button" data-vue="photos">📸 Album photo</button>
+    <button type="button" data-vue="immich">🖼️ Immich</button>
+    <button type="button" data-vue="journee">☀️ Ma journée</button>
     <button type="button" data-vue="cles" hidden>🗝️ Clés</button>
   </nav>
   <p class="erreur" id="erreurs"></p>
@@ -135,23 +151,19 @@
   <!-- Accueil : la journée -->
   <div class="colonnes" data-vue="accueil">
     <section class="carte"><h2>🏠 La maison</h2><div id="maison"></div></section>
-    <section class="carte"><h2>📅 Agenda <span class="n">7 jours</span></h2><div id="agenda"></div></section>
-    <section class="carte"><h2>✉️ Mails non lus <span class="n" id="mails-n"></span></h2><div id="mails"></div></section>
-    <section class="carte"><h2>✅ Tâches du jour</h2><div id="taches"></div></section>
-    <section class="carte"><h2>📦 Colis</h2><div id="colis"></div></section>
+    <section class="carte"><h2>📅 Agenda <a class="ouvrir" href="#agenda">Ouvrir ›</a><span class="n">7 jours</span></h2><div id="agenda"></div></section>
+    <section class="carte"><h2>✉️ Mails non lus <a class="ouvrir" href="#mails">Ouvrir ›</a><span class="n" id="mails-n"></span></h2><div id="mails"></div></section>
+    <section class="carte"><h2>✅ Tâches du jour <a class="ouvrir" href="#taches">Ouvrir ›</a></h2><div id="taches"></div></section>
+    <section class="carte"><h2>🛒 Courses <a class="ouvrir" href="#recettes">Ouvrir ›</a><span class="n" id="courses-n"></span></h2><div id="courses"></div></section>
+    <section class="carte" id="c-menu" hidden><h2>🍽️ Menu de la semaine</h2><div id="menu"></div></section>
+    <section class="carte"><h2>📦 Colis <a class="ouvrir" href="#colis">Ouvrir ›</a></h2><div id="colis"></div></section>
+    <section class="carte"><h2>📝 Notes <a class="ouvrir" href="#notes">Ouvrir ›</a></h2><div id="notes"></div></section>
     <section class="carte"><h2>🖼️ Souvenirs</h2><div id="souvenirs"></div></section>
-    <section class="carte" id="c-papiers"><h2>📄 Papiers <span class="n" id="papiers-n"></span></h2><div id="papiers"></div></section>
+    <section class="carte" id="c-papiers"><h2>📄 Papiers <a class="ouvrir" href="#paperasse">Ouvrir ›</a><span class="n" id="papiers-n"></span></h2><div id="papiers"></div></section>
   </div>
 
-  <!-- Notes & cuisine -->
-  <div class="colonnes" data-vue="cuisine" hidden>
-    <section class="carte"><h2>🛒 Courses <span class="n" id="courses-n"></span></h2><div id="courses"></div></section>
-    <section class="carte" id="c-menu" hidden><h2>🍽️ Menu de la semaine</h2><div id="menu"></div></section>
-    <section class="carte"><h2>📝 Notes</h2><div id="notes"></div></section>
-    <section class="carte large"><h2>🍳 Recettes <span class="n" id="recettes-n"></span></h2>
-      <input type="search" id="recettes-filtre" placeholder="Chercher une recette…" style="margin-bottom:10px">
-      <div class="tuiles" id="recettes"></div></section>
-  </div>
+  <!-- Écrans complets du quotidien : servis par Bêta Tool (port 8080, connexion de Bêta Tool), affichés ici -->
+  <div class="cadres" data-vue="outil" hidden></div>
 
   <!-- Médias -->
   <div data-vue="medias" hidden>
@@ -171,16 +183,6 @@
       <section class="carte large"><h2>📸 Photos <span class="n"><label class="bouton mini" id="b-photo" hidden>＋ Envoyer<input type="file" accept="image/*,video/*" multiple hidden id="in-photo"></label></span></h2>
         <div class="grille" id="photos"></div></section>
     </div>
-  </div>
-
-  <!-- Fichiers -->
-  <div class="colonnes" data-vue="fichiers" hidden>
-    <section class="carte large"><h2>📁 Fichiers du NAS</h2>
-      <div class="ligne" style="margin-bottom:10px"><label class="bouton mini" id="b-envoyer" hidden>⬆ Envoyer ici<input type="file" multiple hidden id="in-envoyer"></label>
-        <label class="bouton mini secondaire" id="b-scan" hidden>📷 Scanner un papier (Paperasse)<input type="file" accept="image/*,application/pdf" capture="environment" hidden id="in-scan"></label></div>
-      <div class="pastilles" id="racines"></div>
-      <div class="fil" id="fil"></div>
-      <div class="liste fichiers" id="fichiers"><p class="doux">Choisis un dossier.</p></div></section>
   </div>
 
   <!-- Clés (depuis la maison ou avec le BETA_TOKEN) -->
@@ -234,17 +236,43 @@
   const taille = (o) => o == null ? "" : o < 1024 ? `${o} o` : o < 1048576 ? `${Math.round(o / 1024)} Ko` : o < 1073741824 ? `${(o / 1048576).toFixed(1).replace(".", ",")} Mo` : `${(o / 1073741824).toFixed(1).replace(".", ",")} Go`;
 
   // ---------------------------------------------------------------- onglets
+  // Écrans complets venus de Bêta Tool (même machine, port 8080) : onglet du Hub → page de Bêta Tool
+  const OUTILS = { mails: "mails", agenda: "agenda", taches: "taches", notes: "notes", recettes: "recettes", colis: "colis",
+                   paperasse: "paperasse", scanner: "scanner", fichiers: "fichiers", photos: "photos", immich: "immich", journee: "journee" };
+  const TOOL = `${location.protocol}//${location.hostname}:8080`;
   let vue = "accueil";
-  function montrer(v) {
+  function cadre(outil, sous = "") {
+    const zone = document.querySelector('main > [data-vue="outil"]');
+    let f = zone.querySelector(`iframe[data-outil="${outil}"]`);
+    const adresse = `${TOOL}/?espace=hub#/${outil}${sous ? "/" + sous : ""}`;
+    if (!f) {
+      f = document.createElement("iframe");
+      f.dataset.outil = outil; f.title = outil; f.allow = "camera; microphone; clipboard-read; clipboard-write; fullscreen";
+      f.src = adresse; zone.append(f);
+    } else if (sous) f.src = adresse;
+    zone.querySelectorAll("iframe").forEach((x) => { x.hidden = x !== f; });
+  }
+  function montrer(v, sous = "") {
+    if (!document.querySelector(`#onglets [data-vue="${CSS.escape(v)}"]`)) v = "accueil";
     vue = v;
     document.querySelectorAll("#onglets button").forEach((b) => b.classList.toggle("actif", b.dataset.vue === v));
-    document.querySelectorAll("main > [data-vue]").forEach((x) => { x.hidden = x.dataset.vue !== v; });
+    const zone = OUTILS[v] ? "outil" : v;
+    document.querySelectorAll("main > [data-vue]").forEach((x) => { x.hidden = x.dataset.vue !== zone; });
+    if (OUTILS[v]) cadre(OUTILS[v], sous);
     try { sessionStorage.setItem("hub_vue", v); } catch (_) {}
+    if (location.hash.slice(1) !== v) history.replaceState(null, "", "#" + v);
     if (v === "medias" && !medias) chargerMedias();
-    if (v === "fichiers" && !$("racines").children.length) chargerRacines();
     if (v === "cles") chargerCles();
   }
   $("onglets").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-vue]"); if (b) montrer(b.dataset.vue); });
+  /** #mails, ou #outil/paperasse/nas (lien venu de Bêta Tool, d'une alerte ou de l'installateur). */
+  function depuisAdresse() {
+    const h = decodeURIComponent(location.hash.slice(1));
+    if (!h) return false;
+    if (h.startsWith("outil/")) { const [o, ...reste] = h.slice(6).split("/"); montrer(o, reste.join("/")); return true; }
+    montrer(h); return true;
+  }
+  addEventListener("hashchange", () => { if (location.hash.slice(1) !== vue) depuisAdresse(); });
 
   // ---------------------------------------------------------------- accueil
   const JOURS = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long" });
@@ -308,18 +336,6 @@
     for (const i of c) (rayons[i.rayon || "Autres"] ||= []).push(i);
     return `<div class="courses">${Object.entries(rayons).map(([r, items]) => `<div class="rayon">${e(r)}</div>` + items.map((i) => `<label><input type="checkbox"> ${e(i.texte)}</label>`).join("")).join("")}</div>`;
   }
-  function recettes() {
-    const r = donnees && donnees.recettes;
-    if (!r || r.erreur) return $("recettes").innerHTML = erreur(r);
-    const q = $("recettes-filtre").value.trim().toLowerCase();
-    const vues = r.filter((x) => !q || (x.titre + " " + x.categorie + " " + x.etiquettes.join(" ")).toLowerCase().includes(q));
-    $("recettes-n").textContent = r.length || "";
-    $("recettes").innerHTML = vues.length ? vues.map((x) => `<button class="tuile" type="button" data-recette="${e(x.id)}">
-      <span class="img">${x.image ? `<img loading="lazy" src="${e(x.image)}" alt="">` : "🍳"}</span>
-      <span class="txt">${x.favori ? "★ " : ""}${e(x.titre)}<small>${e([x.categorie, x.temps ? x.temps + " min" : ""].filter(Boolean).join(" · "))}</small></span></button>`).join("")
-      : `<p class="doux">${r.length ? "Aucune recette ne correspond." : "Aucune recette (ajoute-les dans Bêta Tool › Recettes)."}</p>`;
-  }
-  $("recettes-filtre").addEventListener("input", recettes);
   function fiche(titre, html) { const d = $("fiche"); d.querySelector("h3").textContent = titre; d.querySelector(".corps").innerHTML = html; d.showModal(); }
   $("fiche").addEventListener("click", (ev) => { if (ev.target.closest("[data-fermer]") || ev.target === $("fiche")) $("fiche").close(); });
 
@@ -330,8 +346,7 @@
       const d = await api("/hub/api/tout");
       donnees = d; droits = d.droits;
       $("connexion").hidden = true; $("onglets").hidden = false; $("oublier").hidden = !cle;
-      document.querySelector('#onglets [data-vue="fichiers"]').hidden = !droits.includes("fichiers") && !droits.includes("envoi");
-      $("b-photo").hidden = $("b-envoyer").hidden = $("b-scan").hidden = !droits.includes("envoi");
+      $("b-photo").hidden = !droits.includes("envoi");
       $("quand").textContent = d.quand ? `à ${d.quand}` : "";
       $("erreurs").textContent = (d.erreurs || []).join(" ");
       $("maison").innerHTML = (d.maison.morceaux.length ? d.maison.morceaux : [d.maison.texte || "…"]).map((m) => `<p style="margin:0 0 6px">${e(m)}</p>`).join("");
@@ -345,7 +360,6 @@
       $("c-menu").hidden = !(d.menu && d.menu.plats);
       if (d.menu && d.menu.plats) $("menu").innerHTML = `<div class="liste">${d.menu.plats.map((p) => `<div class="note" data-recette="${e(p.id)}">${e(p.titre)}</div>`).join("")}</div>`;
       $("notes").innerHTML = liste(d.notes, "Aucune note.", (n) => `<div class="note" data-note="${e(n.id)}"><b>${n.epinglee ? "📌 " : ""}${e(n.titre)}</b><small>${e(n.extrait)}</small></div>`);
-      recettes();
       document.querySelector('#onglets [data-vue="cles"]').hidden = !d.maitre;
     } catch (err) {
       if (err.connexion) { $("connexion").hidden = false; $("onglets").hidden = true; $("connexion-erreur").textContent = cle ? "Clé refusée (révoquée, expirée, fausse, ou clé Bêta Home)." : ""; }
@@ -433,44 +447,6 @@
   }
   $("ecoute-fermer").addEventListener("click", () => { const a = $("ecoute").querySelector("audio"); a.pause(); a.removeAttribute("src"); $("ecoute").hidden = true; });
 
-  // ---------------------------------------------------------------- fichiers
-  let ici = { racine: "", chemin: "" };
-  const ICONES = { folder: "📁", image: "🖼️", video: "🎬", audio: "🎵", pdf: "📕", doc: "📄", sheet: "📊", slide: "📽️", archive: "🗜️", text: "📝" };
-  async function chargerRacines() {
-    if (!droits.includes("fichiers")) { $("racines").innerHTML = ""; $("fichiers").innerHTML = `<p class="doux">Cette clé peut envoyer (photos, scans) mais pas parcourir les fichiers.</p>`; return; }
-    try {
-      const { racines } = await api("/hub/api/fichiers/racines");
-      $("racines").innerHTML = racines.map((r) => `<span><button class="bouton mini secondaire" type="button" data-racine="${e(r.id)}">${e(r.label)}</button></span>`).join("");
-      if (racines.length) ouvrir(racines[0].id, "");
-    } catch (err) { $("fichiers").innerHTML = `<p class="erreur">${e(err.message)}</p>`; }
-  }
-  async function ouvrir(racine, chemin) {
-    ici = { racine, chemin };
-    $("fichiers").innerHTML = `<p class="doux">Chargement…</p>`;
-    const nom = (document.querySelector(`[data-racine="${CSS.escape(racine)}"]`) || {}).textContent || racine;
-    const parts = chemin ? chemin.split("/") : [];
-    $("fil").innerHTML = `<button type="button" data-aller="">${e(nom)}</button>` + parts.map((p, i) => ` › <button type="button" data-aller="${e(parts.slice(0, i + 1).join("/"))}">${e(p)}</button>`).join("");
-    try {
-      const d = await api(`/hub/api/fichiers?racine=${encodeURIComponent(racine)}&chemin=${encodeURIComponent(chemin)}`);
-      ici.entrees = d.entrees;
-      $("fichiers").innerHTML = d.entrees.length ? d.entrees.map((x, i) => `<div data-entree="${i}"><span class="ic">${x.dossier ? "📁" : x.miniature && x.genre === "image" ? `<img loading="lazy" src="${e(x.miniature)}" alt="">` : ICONES[x.genre] || "📄"}</span>
-        <span class="nom">${e(x.nom)}<br><small>${x.dossier ? `${x.nombre ?? ""} élément(s)` : e(taille(x.taille))}${x.date ? " · " + e(new Date(x.date * 1000).toLocaleDateString("fr-FR")) : ""}</small></span>
-        ${x.dossier ? "" : `<a class="bouton mini secondaire" href="${e(x.telecharger)}" download title="Télécharger">⬇</a>`}</div>`).join("") : `<p class="doux">Dossier vide.</p>`;
-    } catch (err) { $("fichiers").innerHTML = `<p class="erreur">${e(err.message)}</p>`; }
-  }
-  $("racines").addEventListener("click", (ev) => { const b = ev.target.closest("[data-racine]"); if (b) ouvrir(b.dataset.racine, ""); });
-  $("fil").addEventListener("click", (ev) => { const b = ev.target.closest("[data-aller]"); if (b) ouvrir(ici.racine, b.dataset.aller); });
-  $("fichiers").addEventListener("click", (ev) => {
-    if (ev.target.closest("a")) return;
-    const d = ev.target.closest("[data-entree]");
-    if (!d) return;
-    const x = ici.entrees[+d.dataset.entree];
-    if (x.dossier) return ouvrir(ici.racine, x.chemin);
-    if (x.genre === "image") { $("visionneuse").querySelector("img").src = x.url; $("visionneuse").hidden = false; return; }
-    if (x.genre === "video") { montrer("medias"); return jouerVideo({ titre: x.nom, url: x.url, vignette: x.miniature || "" }); }
-    if (x.genre === "audio") return ecouter(x.url, x.nom);
-    window.open(x.url, "_blank", "noopener");
-  });
   async function envoyer(chemin, fichiers, champs = {}) {
     const fd = new FormData();
     for (const [k, v] of Object.entries(champs)) fd.append(k, v);
@@ -478,15 +454,6 @@
     toast("Envoi…");
     return api(chemin, { method: "POST", body: fd });
   }
-  $("in-envoyer").addEventListener("change", async (ev) => {
-    if (!ev.target.files.length || !ici.racine) return;
-    try { const r = await envoyer("/hub/api/fichiers", ev.target.files, { racine: ici.racine, chemin: ici.chemin }); toast(`Envoyé ✓ ${r.saved.join(", ")}`); ouvrir(ici.racine, ici.chemin); }
-    catch (err) { toast(err.message); } finally { ev.target.value = ""; }
-  });
-  $("in-scan").addEventListener("change", async (ev) => {
-    if (!ev.target.files.length) return;
-    try { toast((await envoyer("/hub/api/scan", [ev.target.files[0]])).message); } catch (err) { toast(err.message); } finally { ev.target.value = ""; }
-  });
   $("in-photo").addEventListener("change", async (ev) => {
     const fichiers = [...ev.target.files];
     let ok = 0;
@@ -542,7 +509,11 @@
   $("rafraichir").addEventListener("click", () => { charger(); if (medias) { medias = null; if (vue === "medias") chargerMedias(); } });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && vue === "accueil") charger(); });
   setInterval(() => { if (!document.hidden && vue === "accueil") charger(); }, 5 * 60 * 1000);
-  charger().then(() => { let v = "accueil"; try { v = sessionStorage.getItem("hub_vue") || v; } catch (_) {} const b = document.querySelector(`#onglets [data-vue="${v}"]`); if (b && !b.hidden) montrer(v); });
+  charger().then(() => {
+    if (depuisAdresse()) return;
+    let v = "accueil"; try { v = sessionStorage.getItem("hub_vue") || v; } catch (_) {}
+    const b = document.querySelector(`#onglets [data-vue="${v}"]`); if (b && !b.hidden) montrer(v);
+  });
 })();
 </script>
 </body>

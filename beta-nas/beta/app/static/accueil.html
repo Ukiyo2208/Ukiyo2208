@@ -431,10 +431,13 @@
   async function afficherOutils() {
     let liens = {};
     try { liens = await api("/v1/liens"); } catch (_) {}
-    $("outils").innerHTML = (liens.immich ? `<a href="${outil}#/immich"><span>🖼️</span>Photos</a>` : "")
-      + OUTILS.map(([ico, nom, page]) => `<a href="${outil}#/${page}"><span>${ico}</span>${e(nom)}</a>`).join("");
+    // Le quotidien est dans Bêta Hub (/hub/), les outils dans Bêta Tool (port 8080)
+    const HUB = ["paperasse", "colis", "agenda", "taches", "journee", "fichiers", "notes", "mails", "recettes", "immich"];
+    const lien = (page) => HUB.includes(page) ? `/hub/#outil/${page}` : `${outil}#/${page}`;
+    $("outils").innerHTML = (liens.immich ? `<a href="${lien("immich")}"><span>🖼️</span>Photos</a>` : "")
+      + OUTILS.map(([ico, nom, page]) => `<a href="${lien(page)}"><span>${ico}</span>${e(nom)}</a>`).join("");
   }
-  $("lien-papiers").href = `${outil}#/paperasse/nas`;
+  $("lien-papiers").href = "/hub/#outil/paperasse/nas";
   $("lien-tool").href = outil;
 
   // ---------------------------------------------------------------- Démarrage

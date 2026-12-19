@@ -45,6 +45,8 @@
   </form>
 </div>
 <script>
+  // Ouvert dans Bêta Hub : on retient l'écran demandé, retrouvé après la connexion
+  try { if (location.hash.startsWith("#/")) sessionStorage.setItem("bt-hub-route", location.hash); } catch {}
   const q = new URLSearchParams(location.search);
   if (q.get("etape") === "code") {
     document.querySelector("form").hidden = true;

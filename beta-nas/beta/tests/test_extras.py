@@ -214,7 +214,7 @@ def test_paperasse_remplace_le_trieur(monkeypatch, tmp_path):
     monkeypatch.delenv("BETA_TOOL_JETON", raising=False)
     with TestClient(main.app, client=("192.168.68.20", 50000), follow_redirects=False) as c:
         r = c.get("/tri/")
-        assert r.status_code == 307 and r.headers["location"].endswith(":8080/#/paperasse/nas")
+        assert r.status_code == 307 and r.headers["location"] == "/hub/#outil/paperasse/nas"
         assert c.get("/v1/tri/etat").json() == {"paperasse": None}  # Bêta Tool pas encore relié
 
 
