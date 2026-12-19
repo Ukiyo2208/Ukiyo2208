@@ -8,6 +8,9 @@
     },
     "8080": {
       "HTTPS": true
+    },
+    "11434": {
+      "HTTPS": true
     }
   },
   "Web": {
@@ -29,6 +32,13 @@
       "Handlers": {
         "/": {
           "Proxy": "http://beta-tool:8080"
+        }
+      }
+    },
+    "${TS_CERT_DOMAIN}:11434": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://ollama:11434"
         }
       }
     }

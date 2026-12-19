@@ -44,7 +44,7 @@ from zoneinfo import ZoneInfo
 
 from dateutil.rrule import rrulestr
 
-VERSION = '1.5'
+VERSION = '1.6'
 CONFIG_PATH = os.environ.get('PONT_CONFIG', '/config/config.json')
 
 
@@ -1205,6 +1205,11 @@ def unique(full):
 
 # ---------------------------------------------------------------- serveur
 
+# L'appli Betanova Mobile, servie à la racine (https://betanova-pont.xxxx.ts.net/) : même adresse que le pont.
+APP_DIR = os.environ.get('PONT_APP') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mobile')
+APP_TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.webmanifest': 'application/manifest+json',
+             '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webp': 'image/webp'}
+
 
 class Handler(BaseHTTPRequestHandler):
     server_version = 'BetanovaPont/' + VERSION
@@ -1234,6 +1239,28 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def app_file(self, path):
+        """Un fichier de l'appli (pas de jeton : ce sont les mêmes fichiers pour tout le monde, les données restent derrière /api/)."""
+        base = os.path.realpath(APP_DIR)
+        rel = urllib.parse.unquote(path).lstrip('/') or 'index.html'
+        full = os.path.realpath(os.path.join(base, rel))
+        ext = os.path.splitext(full)[1].lower()
+        if not full.startswith(base + os.sep) or ext not in APP_TYPES or not os.path.isfile(full) \
+                or any(p.startswith('.') for p in os.path.relpath(full, base).split(os.sep)):
+            return self.reply(404, {'error': 'introuvable'})
+        with open(full, 'rb') as fh:
+            data = fh.read()
+        self.send_response(200)
+        self.send_header('Content-Type', APP_TYPES[ext])
+        self.send_header('Cache-Control', 'no-cache')  # le service worker de l'appli garde la copie hors ligne
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Referrer-Policy', 'no-referrer')
+        if ext == '.js':
+            self.send_header('Service-Worker-Allowed', '/')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_OPTIONS(self):
         self.send_response(204)
         self.cors()
@@ -1242,6 +1269,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urllib.parse.urlsplit(self.path)
         q = dict(urllib.parse.parse_qsl(u.query))
+        if not u.path.startswith('/api/'):
+            return self.app_file(u.path)
         if u.path == '/api/stream':
             return self.stream(q)
         if u.path == '/api/photo':

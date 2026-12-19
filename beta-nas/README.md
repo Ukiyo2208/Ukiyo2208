@@ -1041,7 +1041,8 @@ Trois API séparées, chacune avec ses clés, révocables à tout moment. Une cl
   `betanova-tailscale`. Adresses, en HTTPS, joignables seulement depuis tes appareils Tailscale (ce n'est pas Funnel) :
   `https://betanova-pont.TON-TAILNET.ts.net:8800` (Bêta Home + Bêta Hub) et `…:8080` (Bêta Tool). Une appli web en
   `https://` ne peut pas appeler une adresse en `http://` : c'est pour ça que Tailscale sert du HTTPS. Le même profil
-  lance le pont de Betanova Mobile : voir « Tailscale et pont Betanova » plus bas.
+  lance le pont de Betanova Mobile et **sert l'appli elle-même** sur `https://betanova-pont.TON-TAILNET.ts.net`
+  (Safari › Sur l'écran d'accueil), avec l'IA du NAS sur `…:11434/v1` : voir « Tailscale et pont Betanova » plus bas.
 - **Dans Bêta Nova, sans rien développer** : ouvre `https://betanova-pont.TON-TAILNET.ts.net:8800/hub/` (et « Ajouter à
   l'écran d'accueil »), ou mets-le en `<iframe>`. La page demande la clé `hub_…` une fois (gardée sur le téléphone ;
   `…/hub/?cle=hub_…` la donne directement, puis l'enlève de l'adresse). Dans une iframe, la barre de navigation de Bêta

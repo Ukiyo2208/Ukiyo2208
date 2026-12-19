@@ -525,7 +525,15 @@ a_profil photos && echo "  ${G}Photos (Immich)${N}   http://$IP:2283        (cr�
 echo "  ${G}Guidage (https)${N}   https://$IP:8443/carte/  (une fois : installe http://$IP:8800/certificat sur le téléphone)"
 a_profil carte && echo "  ${G}Bêta Map${N}          http://$IP:8800/carte/  (hébergée sur le NAS ; IGN en attendant la fin de la construction)"
 a_profil matter && echo "  ${G}Matter${N}            http://$IP:8800/dev/  (Matter › colle le code de partage d'un appareil › Associer)"
-a_profil pont && echo "  ${G}Hors de la maison${N} https://$(env_lire "$ENV_BETA" PONT_NOM_TAILSCALE | grep . || echo betanova-pont).TON-TAILNET.ts.net:8800/hub/  (Tailscale ; :8080 Bêta Tool, sans port = pont Betanova)"
+if a_profil pont; then
+  # Le vrai nom Tailscale du NAS (ex. betanova-pont.tail1234.ts.net), une fois connecté ; sinon un modèle à compléter
+  TS_NOM=$(docker exec betanova-tailscale tailscale status --json 2>/dev/null | grep -o '"DNSName": *"[^"]*' | head -n1 | sed 's/.*"//; s/\.$//')
+  [ -n "$TS_NOM" ] || TS_NOM="$(env_lire "$ENV_BETA" PONT_NOM_TAILSCALE | grep . || echo betanova-pont).TON-TAILNET.ts.net"
+  JETON_PONT=$(grep -o '"token": *"[^"]*' "$DEST/beta-nas/data/pont/config.json" 2>/dev/null | sed 's/.*"//')
+  echo "  ${G}Betanova Mobile${N}   https://$TS_NOM  (sur l'iPhone, Tailscale connecté : Safari › Partager › Sur l'écran d'accueil)"
+  echo "                    à la maison : http://$IP:8790 · jeton du pont : ${G}${JETON_PONT:-voir data/pont/config.json}${N}"
+  echo "  ${G}Hors de la maison${N} https://$TS_NOM:8800/hub/  (Bêta Hub ; :8800/home/ Bêta Home, :8080 Bêta Tool, :11434/v1 IA du NAS)"
+fi
 a_profil discord && echo "  ${G}Bot Discord${N}       tape /aide dans ton serveur Discord"
 echo "  ${G}Écran de veille${N}   http://$IP:8800/home/?veille=1&piece=$PIECE  (à ouvrir une fois sur l'écran de la tablette)"
 if [ "${HA_MDP_GENERE:-0}" = 1 ] && [ -z "${HA_ECHEC:-}" ]; then

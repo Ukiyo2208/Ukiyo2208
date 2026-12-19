@@ -3,6 +3,7 @@ RUN pip install --no-cache-dir python-dateutil==2.9.0.post0 tzdata \
  && useradd -r -u 10001 pont
 WORKDIR /app
 COPY pont.py /app/pont.py
+COPY mobile /app/mobile
 USER pont
 ENV PONT_CONFIG=/config/config.json PYTHONUNBUFFERED=1
 EXPOSE 8790

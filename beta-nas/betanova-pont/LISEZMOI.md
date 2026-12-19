@@ -6,7 +6,8 @@ Ce profil ajoute deux conteneurs au Docker de Bêta :
   Depuis le téléphone (appli Tailscale connectée), même hors de la maison :
   - `https://betanova-pont.TON-TAILNET.ts.net:8800` : Bêta (Bêta Home, Bêta Hub `/hub/`, carte…) ;
   - `https://betanova-pont.TON-TAILNET.ts.net:8080` : Bêta Tool ;
-  - `https://betanova-pont.TON-TAILNET.ts.net` : le pont Betanova.
+  - `https://betanova-pont.TON-TAILNET.ts.net` : **l'appli Betanova Mobile** et son pont (`/api/…`) ;
+  - `https://betanova-pont.TON-TAILNET.ts.net:11434/v1` : l'IA du NAS (Ollama), pour Betanova Mobile.
   Rien n'est ouvert sur Internet (ce n'est pas Funnel) : seuls tes appareils Tailscale y arrivent. Par Tailscale, Bêta
   ne te considère jamais « à la maison » : il faut une clé (`bh_…`, `hub_…`) ou un jeton.
 - **`betanova-pont`** : le pont de l'appli Betanova Mobile (iPhone). Il lit ton **agenda** (iCloud, Outlook) et tes
@@ -85,7 +86,25 @@ Garde ce lien secret : n'importe qui qui l'a peut lire l'agenda publié.
   a pas de `.pmtiles` (les itinéraires et les bornes marchent quand même).
 - Le fichier contient des mots de passe : l'installateur le laisse lisible par son seul propriétaire (`chmod 600`).
 
-## Brancher Betanova Mobile
+## Installer Betanova Mobile sur l'iPhone (servie par le NAS)
+
+L'appli est dans ce dossier (`mobile/`) et le pont la sert à sa racine : plus besoin de a-Shell ni d'hébergement.
+
+1. Sur l'iPhone, installe l'appli **Tailscale** (même compte que la console) et **connecte**-la.
+2. Dans **Safari**, ouvre `https://betanova-pont.TON-TAILNET.ts.net` (l'installateur affiche l'adresse exacte à la fin).
+3. **Partager › Sur l'écran d'accueil**, garde « Ouvrir en tant qu'app web », puis lance Betanova Mobile depuis l'icône.
+4. **Connexions › Pont du NAS** : l'adresse Tailscale est déjà remplie ; colle le **jeton** (`"token"` de
+   `data/pont/config.json`, affiché aussi à la fin de l'installateur), puis **Tester**.
+5. **Connexions › IA du NAS** (facultatif) : `https://betanova-pont.TON-TAILNET.ts.net:11434/v1`, sans jeton, puis
+   **Tester** et choisis un modèle (ex. `qwen3.5:9b`, celui de Bêta).
+6. En Wi-Fi : télécharge le modèle du téléphone si tu veux, puis Réglages › « Préparer le scan et le PDF pour le hors-ligne ».
+
+Tes données (agents, conversations, notes…) restent **sur le téléphone**, liées à l'adresse de l'appli. Si tu
+utilisais déjà Betanova par a-Shell (`http://localhost:8000`) : là-bas, Réglages › **Sauvegarde**, puis dans la
+nouvelle, **Restaurer** ce fichier (ou Connexions › Copier / Coller la configuration pour les seuls réglages).
+Mise à jour de l'appli : remplace les fichiers de `mobile/` puis `sudo docker compose up -d --build betanova-pont`.
+
+## Brancher une autre copie de Betanova Mobile
 
 1. Sur l'iPhone, Tailscale doit être **connecté**.
 2. Betanova › Réglages › Connexions › Pont du NAS : adresse `https://betanova-pont.TON-TAILNET.ts.net` et le jeton de
@@ -133,5 +152,5 @@ Le pont sert maintenant à la navigation de Betanova :
 
 ## Tests
 
-`cd beta-nas/betanova-pont && python3 test_pont.py && python3 test_fichiers.py && python3 test_media.py && python3 test_nav.py`
+`cd beta-nas/betanova-pont && python3 test_appli.py && python3 test_pont.py && python3 test_fichiers.py && python3 test_media.py && python3 test_nav.py`
 (de faux serveurs, rien n'est envoyé dehors).
